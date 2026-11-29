@@ -9,7 +9,8 @@
     "lint": "./node_modules/.bin/tslint -c tslint.json src/**/*.ts",
     "watch:lint": "chokidar 'src/**/*.ts' -c 'npm run lint'",
     "watch:build": "chokidar 'src/**/*.ts' -c 'npm run build'",
-    "watch": "chokidar 'src/**/*.ts' -c 'npm run lint && npm run build'"
+    "watch": "chokidar 'src/**/*.ts' -c 'npm run lint && npm run build'",
+    "test": "yarn build && node --test tests/*.test.cjs"
   },
   "repository": {
     "type": "git",
@@ -38,6 +39,7 @@
     "@cycle/dom": "^23.0.0",
     "@cycle/run": "^5.2.0",
     "chokidar-cli": "^3.0.0",
+    "jsdom": "^26.1.0",
     "tslint": "^6.0.0",
     "typescript": "^7.0.2",
     "xstream": "^11.*"
