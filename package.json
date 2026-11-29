@@ -9,7 +9,8 @@
     "lint": "./node_modules/.bin/tslint -c tslint.json src/**/*.ts",
     "watch:lint": "chokidar 'src/**/*.ts' -c 'npm run lint'",
     "watch:build": "chokidar 'src/**/*.ts' -c 'npm run build'",
-    "watch": "chokidar 'src/**/*.ts' -c 'npm run lint && npm run build'"
+    "watch": "chokidar 'src/**/*.ts' -c 'npm run lint && npm run build'",
+    "test": "yarn build && node test/peer-compatibility.cjs"
   },
   "repository": {
     "type": "git",
@@ -30,7 +31,7 @@
     "cropperjs": "^1.7.0"
   },
   "peerDependencies": {
-    "@cycle/dom": "^22.*",
+    "@cycle/dom": "^22.2.0 || ^23.0.0",
     "@cycle/run": "^5.*",
     "xstream": "^11.*"
   },
