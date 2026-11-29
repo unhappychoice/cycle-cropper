@@ -1,3 +1,4 @@
+import Cropper from "cropperjs";
 import sampleCombine from "xstream/extra/sampleCombine";
 import {intent} from "./intent";
 import {Sinks, Sources} from "./interfaces";
@@ -16,9 +17,17 @@ export const CropperComponent = (sources: Sources): Sinks => {
     const cropStart$ = state$.map(state => state.cropStart$).flatten();
     const zoom$ = state$.map(state => state.zoom$).flatten();
 
+    const appliedImages = new WeakMap<Cropper, string>();
     actions.onImageChanged$
         .compose(sampleCombine(state$))
-        .addListener({ next: ([image, state]) => state.cropper && state.cropper.replace(image) });
+        .addListener({
+            next: ([image, {cropper}]) => {
+                if (cropper && appliedImages.get(cropper) !== image) {
+                    cropper.replace(image);
+                    appliedImages.set(cropper, image);
+                }
+            }
+        });
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$ } as Sinks;
 };
