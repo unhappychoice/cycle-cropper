@@ -16,6 +16,7 @@ export interface Sinks {
     cropMove$: Stream<object>;
     cropStart$: Stream<object>;
     zoom$: Stream<object>;
+    dispose(): void;
 }
 
 type HandledEvents = "crop" | "cropend" | "cropmove" | "cropstart" | "zoom";

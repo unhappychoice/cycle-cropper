@@ -16,9 +16,11 @@ export const CropperComponent = (sources: Sources): Sinks => {
     const cropStart$ = state$.map(state => state.cropStart$).flatten();
     const zoom$ = state$.map(state => state.zoom$).flatten();
 
-    actions.onImageChanged$
+    const imageSubscription = actions.onImageChanged$
         .compose(sampleCombine(state$))
-        .addListener({ next: ([image, state]) => state.cropper && state.cropper.replace(image) });
+        .subscribe({ next: ([image, state]) => state.cropper && state.cropper.replace(image) });
 
-    return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$ } as Sinks;
+    const dispose = () => imageSubscription.unsubscribe();
+
+    return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, dispose };
 };
