@@ -7,6 +7,13 @@
 
 cycle-cropper is component for [cropper.js](https://github.com/fengyuanchen/cropperjs)
 
+### Installation
+
+```sh
+npm install cycle-cropper
+```
+
+The published version (1.1.18) expects `@cycle/dom` 19.x, `@cycle/run` 3.x, and `xstream` 11.x.
 
 ### Usage
 
