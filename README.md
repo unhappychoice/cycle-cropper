@@ -10,23 +10,32 @@ cycle-cropper is component for [cropper.js](https://github.com/fengyuanchen/crop
 
 ### Usage
 
+Add a mount point to your page and run the TypeScript with a bundler that handles CSS imports.
+
+```html
+<div id="app"></div>
+```
+
 ```typescript
+import {div, DOMSource, h1, makeDOMDriver} from "@cycle/dom";
+import {run} from "@cycle/run";
 import {CropperComponent} from "cycle-cropper";
+import type {Props} from "cycle-cropper";
+import Stream from "xstream";
 
-const main = (sources: Sources): Sinks => {
-    const imageInput$ = sources.DOM.select(".image");
+const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240">' +
+    '<rect width="320" height="240" fill="steelblue"/>' +
+    '<circle cx="160" cy="120" r="80" fill="gold"/></svg>';
+const image$ = Stream.of(`data:image/svg+xml,${encodeURIComponent(svg)}`);
 
+const main = (sources: { DOM: DOMSource }) => {
     const cropperSinks = CropperComponent({
         DOM: sources.DOM,
-        image$: imageInput$,
-        props$: Stream.of({ aspectRatio: 1 }) // cropper options
+        image$,
+        props$: Stream.of<Props | null | undefined>({ aspectRatio: 1 })
     });
 
-    const imageData$ = cropperSinks.crop$
-        .compose(sampleCombine(cropperSinks.cropper$))
-        .map(([_, cropper]) => cropper.getCroppedCanvas().toDataURL())
-
-    const dom$ = Stream.of([p("Image Cropper")].concat(cropperSinks.DOM));
+    const dom$ = cropperSinks.DOM.map(cropper => div([h1("Image Cropper"), cropper]));
 
     return { DOM: dom$ };
 };
@@ -34,7 +43,6 @@ const main = (sources: Sources): Sinks => {
 run(main, {
     DOM: makeDOMDriver("#app")
 });
-
 ```
 
 ### Props
