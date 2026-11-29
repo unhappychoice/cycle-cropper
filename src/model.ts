@@ -5,7 +5,7 @@ import {Actions} from "./intent";
 import {toCropperOptions} from "./options";
 
 export interface State {
-    cropper?: any;
+    cropper?: Cropper;
     crop$: Stream<object>;
     cropEnd$: Stream<object>;
     cropMove$: Stream<object>;
