@@ -1,11 +1,13 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
+import dropRepeats from "xstream/extra/dropRepeats";
 import sampleCombine from "xstream/extra/sampleCombine";
 import {Actions} from "./intent";
+import {Props} from "./interfaces";
 import {toCropperOptions} from "./options";
 
 export interface State {
-    cropper?: any;
+    cropper?: Cropper;
     crop$: Stream<object>;
     cropEnd$: Stream<object>;
     cropMove$: Stream<object>;
@@ -13,41 +15,52 @@ export interface State {
     zoom$: Stream<object>;
 }
 
-export const model = (actions: Actions): Stream<State> =>
-    actions.onImageElementLoaded$
+export const model = (actions: Actions): Stream<State> => {
+    const imageElementWithProps$ = actions.onImageElementLoaded$
         .take(1)
-        .compose(sampleCombine(actions.onPropsLoaded$))
-        .map(([element, props]) => {
-            const crop$ = Stream.never();
-            const cropEnd$ = Stream.never();
-            const cropMove$ = Stream.never();
-            const cropStart$ = Stream.never();
-            const zoom$ = Stream.never();
+        .compose(sampleCombine(actions.onPropsLoaded$));
 
-            const crop = (e: CustomEvent) => crop$.shamefullySendNext(e);
-            const cropend = (e: CustomEvent) => cropEnd$.shamefullySendNext(e);
-            const cropmove = (e: CustomEvent) => cropMove$.shamefullySendNext(e);
-            const cropstart = (e: CustomEvent) => cropStart$.shamefullySendNext(e);
-            const zoom = (e: CustomEvent) => zoom$.shamefullySendNext(e);
+    // Keep the initialized state available after a finite image stream completes.
+    const image$ = Stream.merge(actions.onImageChanged$, Stream.never<string>())
+        .filter(image => !!image);
 
-            const options = {
-                ...toCropperOptions(props),
-                crop,
-                cropend,
-                cropmove,
-                cropstart,
-                zoom
-            };
+    return Stream.combine(image$, imageElementWithProps$)
+        .fold((state, [image, [element, props]]) => {
+            if (state.cropper) {
+                state.cropper.replace(image);
+                return state;
+            }
 
-            const cropper = new Cropper(element as HTMLImageElement, options);
-
-            return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
-        })
-        .startWith({
+            element.setAttribute("src", image);
+            return createState(element, props);
+        }, {
             crop$: Stream.never(),
             cropEnd$: Stream.never(),
             cropMove$: Stream.never(),
             cropStart$: Stream.never(),
             cropper: undefined,
             zoom$: Stream.never()
-        });
+        } as State)
+        .compose(dropRepeats())
+        .remember();
+};
+
+const createState = (element: HTMLImageElement, props: Props): State => {
+    const crop$ = Stream.never<object>();
+    const cropEnd$ = Stream.never<object>();
+    const cropMove$ = Stream.never<object>();
+    const cropStart$ = Stream.never<object>();
+    const zoom$ = Stream.never<object>();
+
+    const options = {
+        ...toCropperOptions(props),
+        crop: (e: CustomEvent) => crop$.shamefullySendNext(e),
+        cropend: (e: CustomEvent) => cropEnd$.shamefullySendNext(e),
+        cropmove: (e: CustomEvent) => cropMove$.shamefullySendNext(e),
+        cropstart: (e: CustomEvent) => cropStart$.shamefullySendNext(e),
+        zoom: (e: CustomEvent) => zoom$.shamefullySendNext(e)
+    };
+
+    const cropper = new Cropper(element, options);
+    return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
+};
