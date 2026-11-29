@@ -1,4 +1,3 @@
-import sampleCombine from "xstream/extra/sampleCombine";
 import {intent} from "./intent";
 import {Sinks, Sources} from "./interfaces";
 import {model} from "./model";
@@ -15,10 +14,6 @@ export const CropperComponent = (sources: Sources): Sinks => {
     const cropMove$ = state$.map(state => state.cropMove$).flatten();
     const cropStart$ = state$.map(state => state.cropStart$).flatten();
     const zoom$ = state$.map(state => state.zoom$).flatten();
-
-    actions.onImageChanged$
-        .compose(sampleCombine(state$))
-        .addListener({ next: ([image, state]) => state.cropper && state.cropper.replace(image) });
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$ } as Sinks;
 };

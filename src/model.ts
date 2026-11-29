@@ -13,8 +13,9 @@ export interface State {
     zoom$: Stream<object>;
 }
 
-export const model = (actions: Actions): Stream<State> =>
-    actions.onImageElementLoaded$
+export const model = (actions: Actions): Stream<State> => {
+    let latestImage: string | undefined;
+    const state$ = actions.onImageElementLoaded$
         .take(1)
         .compose(sampleCombine(actions.onPropsLoaded$))
         .map(([element, props]) => {
@@ -39,7 +40,11 @@ export const model = (actions: Actions): Stream<State> =>
                 zoom
             };
 
-            const cropper = new Cropper(element as HTMLImageElement, options);
+            const imageElement = element as HTMLImageElement;
+            if (latestImage !== undefined) {
+                imageElement.src = latestImage;
+            }
+            const cropper = new Cropper(imageElement, options);
 
             return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
         })
@@ -51,3 +56,17 @@ export const model = (actions: Actions): Stream<State> =>
             cropper: undefined,
             zoom$: Stream.never()
         });
+
+    actions.onImageChanged$
+        .compose(sampleCombine(state$))
+        .addListener({
+            next: ([image, state]) => {
+                latestImage = image;
+                if (state.cropper) {
+                    state.cropper.replace(image);
+                }
+            }
+        });
+
+    return state$;
+};
