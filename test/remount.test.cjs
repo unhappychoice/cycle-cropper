@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
+const {setImmediate} = require("node:timers/promises");
 const Stream = require("xstream").default;
 
 const cropperModule = require.resolve("cropperjs");
@@ -23,7 +24,7 @@ require.cache[cropperModule].exports = class {
 
 const {CropperComponent} = require("../dist/component");
 
-const setup = () => {
+const setup = (export$) => {
     const elements$ = Stream.create();
     const image$ = Stream.create();
     const props$ = Stream.create();
@@ -33,7 +34,7 @@ const setup = () => {
             return { elements: () => elements$ };
         }
     };
-    const sinks = CropperComponent({ DOM, image$, props$ });
+    const sinks = CropperComponent({ DOM, image$, props$, export$ });
     const croppers = [];
     sinks.cropper$.addListener({ next: cropper => croppers.push(cropper) });
 
@@ -89,4 +90,31 @@ test("only recreates the cropper when the selected element changes", () => {
     assert.equal(firstCropper.destroyed, true);
     assert.equal(croppers.at(-1).element, secondImage);
     assert.equal(croppers.at(-1).options.aspectRatio, 2);
+});
+
+test("exports from the current cropper after remounting", async () => {
+    const export$ = Stream.never();
+    const {elements$, props$, sinks, croppers} = setup(export$);
+    const results = [];
+    const blob = new Blob(["current"], { type: "image/png" });
+    sinks.exportResult$.addListener({ next: result => results.push(result) });
+
+    props$.shamefullySendNext({});
+    elements$.shamefullySendNext([{}]);
+    const firstCropper = croppers.at(-1);
+    firstCropper.getCroppedCanvas = () => assert.fail("The previous cropper was used");
+    elements$.shamefullySendNext([]);
+    export$.shamefullySendNext(null);
+
+    elements$.shamefullySendNext([{}]);
+    croppers.at(-1).getCroppedCanvas = () => ({
+        toBlob(callback, type) {
+            assert.equal(type, "image/png");
+            callback(blob);
+        }
+    });
+    export$.shamefullySendNext(null);
+
+    await setImmediate();
+    assert.deepEqual(results, [{ ok: false, reason: "not-ready" }, { ok: true, blob }]);
 });

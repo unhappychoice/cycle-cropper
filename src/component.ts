@@ -1,6 +1,9 @@
+import Cropper from "cropperjs";
 import Stream from "xstream";
+import flattenConcurrently from "xstream/extra/flattenConcurrently";
+import sampleCombine from "xstream/extra/sampleCombine";
 import {intent} from "./intent";
-import {Sinks, Sources} from "./interfaces";
+import {ExportResult, Sinks, Sources} from "./interfaces";
 import {model} from "./model";
 import {view} from "./view";
 
@@ -15,9 +18,29 @@ export const CropperComponent = (sources: Sources): Sinks => {
     const cropMove$ = state$.map(state => state.cropMove$).flatten();
     const cropStart$ = state$.map(state => state.cropStart$).flatten();
     const zoom$ = state$.map(state => state.zoom$).flatten();
+    const exports$ = (sources.export$ || Stream.empty())
+        .compose(sampleCombine(state$))
+        .map(([, state]) => exportCrop(state.cropper));
+    // Give each subscription cycle its own set of pending encodes.
+    const exportResult$ = Stream.of(exports$)
+        .map(flattenConcurrently)
+        .flatten();
 
     Stream.combine(actions.onImageChanged$, state$)
         .addListener({ next: ([image, state]) => state.cropper && state.cropper.replace(image) });
 
-    return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$ } as Sinks;
+    return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$ };
+};
+
+const exportCrop = (cropper?: Cropper): Stream<ExportResult> => {
+    const encodingFailed: ExportResult = { ok: false, reason: "encoding-failed" };
+    const result = new Promise<ExportResult>(resolve => {
+        const canvas = cropper?.getCroppedCanvas();
+        if (!canvas) {
+            resolve({ ok: false, reason: "not-ready" });
+            return;
+        }
+        canvas.toBlob(blob => resolve(blob ? { ok: true, blob } : encodingFailed), "image/png");
+    });
+    return Stream.fromPromise(result).replaceError(() => Stream.of(encodingFailed));
 };

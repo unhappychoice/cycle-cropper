@@ -17,6 +17,8 @@ export interface State {
 export const model = (actions: Actions): Stream<State> =>
     Stream.combine(actions.onImageElementLoaded$, actions.onPropsLoaded$)
         .compose(dropRepeats(([previous], [current]) => previous === current))
+        // Keep the latest state available even after the inputs complete.
+        .compose(mounts$ => Stream.merge(mounts$, Stream.never()))
         .fold((state: State, [element, props]) => {
             if (state.cropper) { state.cropper.destroy(); }
             return createState(element, props);
