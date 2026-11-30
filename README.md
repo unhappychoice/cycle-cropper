@@ -7,6 +7,13 @@
 
 cycle-cropper is component for [cropper.js](https://github.com/fengyuanchen/cropperjs)
 
+### Installation
+
+```sh
+npm install cycle-cropper
+```
+
+The published version (1.1.18) expects `@cycle/dom` 19.x, `@cycle/run` 3.x, and `xstream` 11.x.
 
 ### Usage
 
@@ -45,6 +52,11 @@ typed as `Cropper.Options`. The `crop`, `cropend`, `cropmove`, `cropstart` and `
 because the component exposes them as the `crop$`, `cropEnd$`, `cropMove$`, `cropStart$` and `zoom$` sinks.
 
 `wheelZoomRation` (a misspelling of `wheelZoomRatio`) still works but is deprecated.
+
+### Tests
+
+Use Node.js 24 and Yarn 1.22.22. Run `yarn install --frozen-lockfile` to install dependencies,
+then `yarn test` to build the package, run the full suite, and report coverage.
 
 ### License
 
