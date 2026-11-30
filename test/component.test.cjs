@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { setImmediate, setTimeout } = require("node:timers/promises");
 const Cropper = require("cropperjs");
 const { default: Stream } = require("xstream");
 
@@ -13,7 +14,7 @@ function capture(stream) {
     return values;
 }
 
-function setup(props$) {
+function setup(props$, export$) {
     const element = { tagName: "IMG", getAttribute: () => null };
     const element$ = Stream.never();
     const image$ = Stream.never();
@@ -26,14 +27,15 @@ function setup(props$) {
             }
         },
         image$,
-        props$
+        props$,
+        export$
     });
-    const croppers = capture(sinks.cropper$);
-    return { croppers, element, element$, image$, selectors, sinks };
+    return { element, element$, image$, selectors, sinks };
 }
 
-function mount(props) {
-    const { croppers, element, element$, image$, selectors, sinks } = setup(Stream.of(props));
+function mount(props, export$) {
+    const { element, element$, image$, selectors, sinks } = setup(Stream.of(props), export$);
+    const croppers = capture(sinks.cropper$);
     element$.shamefullySendNext(element);
 
     const cropper = croppers.at(-1);
@@ -58,6 +60,114 @@ test("renders the image and applies URL changes to the mounted cropper", t => {
     assert.deepEqual(load.mock.calls.map(call => call.arguments), [[url]]);
 });
 
+test("reports requests before mounting and while the image is loading", async () => {
+    const export$ = Stream.never();
+    const { element, element$, sinks } = setup(Stream.of(null), export$);
+    const results = capture(sinks.exportResult$);
+    export$.shamefullySendNext(null);
+    element$.shamefullySendNext(element);
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(results, [
+        { ok: false, reason: "not-ready" },
+        { ok: false, reason: "not-ready" }
+    ]);
+});
+
+test("completes the result stream without an export source", () => {
+    const { sinks } = mount(null);
+    const events = [];
+    sinks.exportResult$.addListener({
+        next: result => events.push(result),
+        complete: () => events.push("complete")
+    });
+    assert.deepEqual(events, ["complete"]);
+});
+
+test("captures only on request and delivers overlapping PNG exports", async t => {
+    const export$ = Stream.never();
+    const { cropper, sinks } = mount(null, export$);
+    const callbacks = [];
+    const toBlob = t.mock.fn(callback => callbacks.push(callback));
+    const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({ toBlob }));
+    const results = capture(sinks.exportResult$);
+
+    cropper.options.crop({ type: "crop" });
+    assert.equal(getCanvas.mock.callCount(), 0);
+    export$.shamefullySendNext(null);
+    export$.shamefullySendNext(null);
+    assert.equal(getCanvas.mock.callCount(), 2);
+    assert.deepEqual(toBlob.mock.calls.map(call => call.arguments[1]), ["image/png", "image/png"]);
+    assert.deepEqual(results, []);
+
+    const first = new Blob(["first"], { type: "image/png" });
+    const second = new Blob(["second"], { type: "image/png" });
+    callbacks[1](second);
+    callbacks[0](first);
+    await setImmediate();
+    assert.deepEqual(results, [{ ok: true, blob: second }, { ok: true, blob: first }]);
+});
+
+test("ignores pending PNG exports from a stopped subscription", async t => {
+    const export$ = Stream.never();
+    const { cropper, sinks } = mount(null, export$);
+    const callbacks = [];
+    t.mock.method(cropper, "getCroppedCanvas", () => ({
+        toBlob: callback => callbacks.push(callback)
+    }));
+    const previousResults = [];
+    const previousListener = { next: result => previousResults.push(result) };
+    sinks.exportResult$.addListener(previousListener);
+    export$.shamefullySendNext(null);
+    sinks.exportResult$.removeListener(previousListener);
+    await setTimeout(0);
+
+    const events = [];
+    sinks.exportResult$.addListener({
+        next: result => events.push(result),
+        complete: () => events.push("complete")
+    });
+    export$.shamefullySendNext(null);
+    export$.shamefullySendComplete();
+    assert.equal(callbacks.length, 2);
+
+    callbacks[0](new Blob(["previous"], { type: "image/png" }));
+    await setImmediate();
+    assert.deepEqual(previousResults, []);
+    assert.deepEqual(events, []);
+
+    const blob = new Blob(["current"], { type: "image/png" });
+    callbacks[1](blob);
+    await setImmediate();
+    assert.deepEqual(events, [{ ok: true, blob }, "complete"]);
+});
+
+test("reports failed encoding and allows a later request to succeed", async t => {
+    const export$ = Stream.never();
+    const { cropper, sinks } = mount(null, export$);
+    const blob = new Blob(["crop"], { type: "image/png" });
+    const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({
+        toBlob(callback) { callback(blob); }
+    }));
+    getCanvas.mock.mockImplementationOnce(() => ({ toBlob: callback => callback(null) }), 0);
+    getCanvas.mock.mockImplementationOnce(() => ({
+        toBlob() { throw new Error("Canvas is tainted"); }
+    }), 1);
+    const results = capture(sinks.exportResult$);
+
+    export$.shamefullySendNext(null);
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(results, [
+        { ok: false, reason: "encoding-failed" },
+        { ok: false, reason: "encoding-failed" }
+    ]);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(results.at(-1), { ok: true, blob });
+});
+
 test("accepts null props and preserves the legacy wheel zoom option", () => {
     const defaultRatio = mount(null).cropper.options.wheelZoomRatio;
     assert.equal(mount().cropper.options.wheelZoomRatio, defaultRatio);
@@ -68,9 +178,24 @@ test("accepts null props and preserves the legacy wheel zoom option", () => {
     );
 });
 
+test("preserves explicit zero and false cropper options", () => {
+    const { cropper } = mount({
+        autoCrop: false,
+        zoomOnWheel: false,
+        wheelZoomRation: 0.25,
+        wheelZoomRatio: 0
+    });
+
+    assert.equal(cropper.options.autoCrop, false);
+    assert.equal(cropper.options.zoomOnWheel, false);
+    assert.equal(cropper.options.wheelZoomRatio, 0);
+    assert.equal(mount({ wheelZoomRation: 0 }).cropper.options.wheelZoomRatio, 0);
+});
+
 test("initializes once when props arrive after the image mounts", () => {
     const props$ = Stream.never();
-    const { croppers, element, element$ } = setup(props$);
+    const { element, element$, sinks } = setup(props$);
+    const croppers = capture(sinks.cropper$);
 
     element$.shamefullySendNext(element);
     element$.shamefullySendNext({ ...element });
@@ -89,7 +214,8 @@ test("initializes once when props arrive after the image mounts", () => {
 
 test("initializes with the first props when they arrive before the image", () => {
     const props$ = Stream.never();
-    const { croppers, element, element$ } = setup(props$);
+    const { element, element$, sinks } = setup(props$);
+    const croppers = capture(sinks.cropper$);
 
     props$.shamefullySendNext({ aspectRatio: 2 });
     props$.shamefullySendNext({ aspectRatio: 3 });

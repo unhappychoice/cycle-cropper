@@ -4,7 +4,7 @@ import {Actions} from "./intent";
 import {toCropperOptions} from "./options";
 
 export interface State {
-    cropper?: any;
+    cropper?: Cropper;
     crop$: Stream<object>;
     cropEnd$: Stream<object>;
     cropMove$: Stream<object>;
@@ -41,6 +41,8 @@ export const model = (actions: Actions): Stream<State> =>
 
             return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
         })
+        // Keep the mounted cropper available to sinks subscribed after initialization.
+        .compose(state$ => Stream.merge(state$, Stream.never<State>()))
         .startWith({
             crop$: Stream.never(),
             cropEnd$: Stream.never(),

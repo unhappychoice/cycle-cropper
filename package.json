@@ -6,8 +6,8 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "test": "yarn build && node --test --experimental-test-coverage --test-coverage-include=\"dist/**/*.js\" --test-coverage-lines=96 --test-coverage-branches=81 --test-coverage-functions=59",
-    "lint": "./node_modules/.bin/tslint -c tslint.json src/**/*.ts",
+    "test": "yarn build && node --test --experimental-test-coverage --test-coverage-include=\"dist/**/*.js\" --test-coverage-lines=96 --test-coverage-branches=81 --test-coverage-functions=59 \"test/**/*.test.cjs\" && node test/peer-compatibility.cjs",
+    "lint": "oxlint --deny correctness src",
     "watch:lint": "chokidar 'src/**/*.ts' -c 'npm run lint'",
     "watch:build": "chokidar 'src/**/*.ts' -c 'npm run build'",
     "watch": "chokidar 'src/**/*.ts' -c 'npm run lint && npm run build'"
@@ -31,7 +31,7 @@
     "cropperjs": "^1.7.0"
   },
   "peerDependencies": {
-    "@cycle/dom": "^22.*",
+    "@cycle/dom": "^22.2.0 || ^23.0.0",
     "@cycle/run": "^5.*",
     "xstream": "^11.*"
   },
@@ -39,7 +39,7 @@
     "@cycle/dom": "^23.0.0",
     "@cycle/run": "^5.2.0",
     "chokidar-cli": "^3.0.0",
-    "tslint": "^6.0.0",
+    "oxlint": "^1.95.0",
     "typescript": "^7.0.2",
     "xstream": "^11.*"
   }
