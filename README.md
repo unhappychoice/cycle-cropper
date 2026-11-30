@@ -17,7 +17,14 @@ The published version (1.1.18) expects `@cycle/dom` 19.x, `@cycle/run` 3.x, and 
 
 ### Usage
 
+The JavaScript entry point loads independently of the stylesheet. In browser apps, add
+Cropper.js 1.x as a direct dependency (`npm install cropperjs@^1.7.0`) and import its
+stylesheet once in your browser entry point using a bundler that handles CSS imports.
+If your app previously relied on cycle-cropper to load the stylesheet automatically,
+add the explicit CSS import shown below.
+
 ```typescript
+import "cropperjs/dist/cropper.css";
 import {CropperComponent} from "cycle-cropper";
 
 const main = (sources: Sources): Sinks => {

@@ -1,11 +1,8 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { CropperComponent } = require("..");
 const Cropper = require("cropperjs");
 const { default: Stream } = require("xstream");
-
-require.extensions[".css"] = () => {};
-const { CropperComponent } = require("..");
-delete require.extensions[".css"];
 
 function capture(stream) {
     const values = [];
