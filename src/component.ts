@@ -18,10 +18,13 @@ export const CropperComponent = (sources: Sources): Sinks => {
     const cropMove$ = state$.map(state => state.cropMove$).flatten();
     const cropStart$ = state$.map(state => state.cropStart$).flatten();
     const zoom$ = state$.map(state => state.zoom$).flatten();
-    const exportResult$ = (sources.export$ || Stream.empty())
+    const exports$ = (sources.export$ || Stream.empty())
         .compose(sampleCombine(state$))
-        .map(([, state]) => exportCrop(state.cropper))
-        .compose(flattenConcurrently);
+        .map(([, state]) => exportCrop(state.cropper));
+    // Give each subscription cycle its own set of pending encodes.
+    const exportResult$ = Stream.of(exports$)
+        .map(flattenConcurrently)
+        .flatten();
 
     actions.onImageChanged$
         .compose(sampleCombine(state$))

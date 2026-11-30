@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { setImmediate } = require("node:timers/promises");
+const { setImmediate, setTimeout } = require("node:timers/promises");
 const Cropper = require("cropperjs");
 const { default: Stream } = require("xstream");
 
@@ -106,6 +106,40 @@ test("captures only on request and delivers overlapping PNG exports", async t =>
     callbacks[0](first);
     await setImmediate();
     assert.deepEqual(results, [{ ok: true, blob: second }, { ok: true, blob: first }]);
+});
+
+test("ignores pending PNG exports from a stopped subscription", async t => {
+    const export$ = Stream.never();
+    const { cropper, sinks } = mount(null, export$);
+    const callbacks = [];
+    t.mock.method(cropper, "getCroppedCanvas", () => ({
+        toBlob: callback => callbacks.push(callback)
+    }));
+    const previousResults = [];
+    const previousListener = { next: result => previousResults.push(result) };
+    sinks.exportResult$.addListener(previousListener);
+    export$.shamefullySendNext(null);
+    sinks.exportResult$.removeListener(previousListener);
+    await setTimeout(0);
+
+    const events = [];
+    sinks.exportResult$.addListener({
+        next: result => events.push(result),
+        complete: () => events.push("complete")
+    });
+    export$.shamefullySendNext(null);
+    export$.shamefullySendComplete();
+    assert.equal(callbacks.length, 2);
+
+    callbacks[0](new Blob(["previous"], { type: "image/png" }));
+    await setImmediate();
+    assert.deepEqual(previousResults, []);
+    assert.deepEqual(events, []);
+
+    const blob = new Blob(["current"], { type: "image/png" });
+    callbacks[1](blob);
+    await setImmediate();
+    assert.deepEqual(events, [{ ok: true, blob }, "complete"]);
 });
 
 test("reports failed encoding and allows a later request to succeed", async t => {
