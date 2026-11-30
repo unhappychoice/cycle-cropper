@@ -1,72 +1,97 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const Stream = require("xstream").default;
+const Cropper = require("cropperjs");
+const { default: Stream } = require("xstream");
 
-const cropperPath = require.resolve("cropperjs");
-const cssPath = require.resolve("cropperjs/dist/cropper.css");
-require.cache[cropperPath] = {
-    exports: class {
-        constructor(element) {
-            this.initialImage = element.src;
-            this.replacements = [];
-        }
+require.extensions[".css"] = () => {};
+const { CropperComponent } = require("..");
+delete require.extensions[".css"];
 
-        replace(image) {
-            this.replacements.push(image);
-        }
-    }
-};
-require.cache[cssPath] = { exports: {} };
+function capture(stream) {
+    const values = [];
+    stream.addListener({ next: value => values.push(value) });
+    return values;
+}
 
-const { CropperComponent } = require("../dist/component");
-
-const firstImage = "https://example.com/first.png";
-const latestImage = "https://example.com/latest.png";
-
-test("uses a one-shot URL emitted before the image element mounts", () => {
-    const cropper = mountCropper(Stream.of(firstImage));
-
-    assert.equal(cropper.initialImage, firstImage);
-    assert.deepEqual(cropper.replacements, []);
-});
-
-test("uses the latest of several URLs emitted before mount", () => {
-    const cropper = mountCropper(Stream.of(firstImage, latestImage));
-
-    assert.equal(cropper.initialImage, latestImage);
-    assert.deepEqual(cropper.replacements, []);
-});
-
-test("replaces the image for URLs emitted after initialization", () => {
-    const image$ = Stream.create();
-    const cropper = mountCropper(image$);
-
-    image$.shamefullySendNext(latestImage);
-
-    assert.deepEqual(cropper.replacements, [latestImage]);
-    image$.shamefullySendComplete();
-});
-
-function mountCropper(image$) {
-    const element$ = Stream.create();
-    const DOM = {
-        select(selector) {
-            assert.equal(selector, "#cropper-image");
-            return { element: () => element$ };
+function mount(props, image$ = Stream.never()) {
+    const element = {
+        tagName: "IMG",
+        getAttribute(name) {
+            return name === "src" ? this.src ?? null : null;
         }
     };
-    const sinks = CropperComponent({ DOM, image$, props$: Stream.of({}) });
-
-    let cropper;
-    sinks.cropper$.addListener({ next: value => { cropper = value; } });
-    assert.equal(cropper, undefined);
-
-    sinks.DOM.addListener({
-        next: vnode => {
-            assert.equal(vnode.children[0].sel, "img#cropper-image");
-            element$.shamefullySendNext({});
-        }
+    const element$ = Stream.never();
+    const selectors = [];
+    const sinks = CropperComponent({
+        DOM: {
+            select(selector) {
+                selectors.push(selector);
+                return { element: () => element$ };
+            }
+        },
+        image$,
+        props$: Stream.of(props)
     });
-    assert.ok(cropper);
-    return cropper;
+    const croppers = capture(sinks.cropper$);
+    const crops = capture(sinks.crop$);
+    element$.shamefullySendNext(element);
+
+    const cropper = croppers.at(-1);
+    assert.ok(cropper instanceof Cropper);
+    assert.equal(cropper.element, element);
+    return { cropper, crops, element, image$, selectors, sinks };
 }
+
+test("renders the image and applies URL changes to the mounted cropper", t => {
+    const { cropper, element, image$, selectors, sinks } = mount({ aspectRatio: 2 });
+    const [view] = capture(sinks.DOM);
+    assert.equal(view.sel, "div.cropper-container");
+    assert.equal(view.children[0].sel, "img#cropper-image");
+    assert.deepEqual(selectors, ["#cropper-image"]);
+    assert.equal(cropper.options.aspectRatio, 2);
+
+    // Stop at the image-loading boundary so the test needs no browser or network.
+    const load = t.mock.method(cropper, "load", () => {});
+    const url = "https://example.test/image.png";
+    image$.shamefullySendNext(url);
+    assert.equal(element.src, url);
+    assert.deepEqual(load.mock.calls.map(call => call.arguments), [[url]]);
+});
+
+test("accepts null props and preserves the legacy wheel zoom option", () => {
+    const defaultRatio = mount(null).cropper.options.wheelZoomRatio;
+    assert.equal(mount().cropper.options.wheelZoomRatio, defaultRatio);
+    assert.equal(mount({ wheelZoomRation: 0.25 }).cropper.options.wheelZoomRatio, 0.25);
+    assert.equal(
+        mount({ wheelZoomRation: 0.25, wheelZoomRatio: 0.5 }).cropper.options.wheelZoomRatio,
+        0.5
+    );
+});
+
+test("forwards crop events from the mounted cropper", () => {
+    const { cropper, crops } = mount({});
+    const event = { type: "crop" };
+
+    cropper.options.crop(event);
+
+    assert.deepEqual(crops, [event]);
+});
+
+const firstImage = "https://example.test/first.png";
+const latestImage = "https://example.test/latest.png";
+
+test("loads a one-shot URL emitted before the image element mounts", t => {
+    const load = t.mock.method(Cropper.prototype, "load", () => {});
+    const { element } = mount({}, Stream.of(firstImage));
+
+    assert.equal(element.src, firstImage);
+    assert.deepEqual(load.mock.calls.map(call => call.arguments), [[firstImage]]);
+});
+
+test("loads only the latest URL emitted before mount", t => {
+    const load = t.mock.method(Cropper.prototype, "load", () => {});
+    const { element } = mount({}, Stream.of(firstImage, latestImage));
+
+    assert.equal(element.src, latestImage);
+    assert.deepEqual(load.mock.calls.map(call => call.arguments), [[latestImage]]);
+});
