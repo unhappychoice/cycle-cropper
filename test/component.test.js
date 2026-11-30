@@ -60,6 +60,7 @@ test("rebinds the cropper and its events when the image is remounted", () => {
     elements$.shamefullySendNext([secondImage]);
     const secondCropper = croppers.at(-1);
     assert.notEqual(secondCropper, firstCropper);
+    assert.equal(secondImage.src, "/hidden.png");
     image$.shamefullySendNext("/second.png");
     assert.equal(firstImage.src, "/first.png");
     assert.equal(secondImage.src, "/second.png");
