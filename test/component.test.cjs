@@ -62,3 +62,17 @@ test("accepts null props and preserves the legacy wheel zoom option", () => {
         0.5
     );
 });
+
+test("preserves explicit zero and false cropper options", () => {
+    const { cropper } = mount({
+        autoCrop: false,
+        zoomOnWheel: false,
+        wheelZoomRation: 0.25,
+        wheelZoomRatio: 0
+    });
+
+    assert.equal(cropper.options.autoCrop, false);
+    assert.equal(cropper.options.zoomOnWheel, false);
+    assert.equal(cropper.options.wheelZoomRatio, 0);
+    assert.equal(mount({ wheelZoomRation: 0 }).cropper.options.wheelZoomRatio, 0);
+});
