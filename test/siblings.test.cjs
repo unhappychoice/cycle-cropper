@@ -31,8 +31,9 @@ test("sibling croppers load their own URLs and emit their own crop events", asyn
     const { run } = require("@cycle/run");
     const { CropperComponent } = require("..");
     const urls = ["/first.png", "/second.png"];
-    const props$ = Stream.of({ checkOrientation: false, autoCrop: false });
-    const imageStreams = urls.map(() => Stream.create());
+    const data = { x: 10, y: 15, width: 30, height: 40 };
+    const props$ = Stream.of({ checkOrientation: false, autoCrop: false, data });
+    const imageStreams = [Stream.create(), Stream.of(urls[1])];
     const events = urls.map(() => []);
     const croppers = [];
     const dispose = run(({ DOM }) => {
@@ -40,7 +41,7 @@ test("sibling croppers load their own URLs and emit their own crop events", asyn
             const sinks = CropperComponent({ DOM, image$, props$ });
             sinks.cropper$.filter(Boolean).addListener({ next: cropper => { croppers[index] = cropper; } });
             sinks.crop$.addListener({ next: event => events[index].push(event) });
-            image$.shamefullySendNext(urls[index]);
+            if (index === 0) image$.shamefullySendNext(urls[0]);
             return sinks;
         });
         return { DOM: Stream.combine(...siblings.map(sinks => sinks.DOM)).map(children => div(children)) };
@@ -53,10 +54,8 @@ test("sibling croppers load their own URLs and emit their own crop events", asyn
         assert.deepEqual(croppers.map(cropper => cropper.element), images);
         assert.deepEqual(images.map(image => image.getAttribute("src")), urls);
 
-        imageStreams[0].shamefullySendNext("/updated.png");
-        assert.deepEqual(images.map(image => image.getAttribute("src")), ["/updated.png", urls[1]]);
-
         // jsdom does not decode images. Supply the load events and size Cropper.js waits for.
+        const setData = croppers.map(cropper => context.mock.method(cropper, "setData"));
         croppers.forEach(cropper => {
             cropper.image.dispatchEvent(new window.Event("load"));
             cropper.sizingImage.width = 100;
@@ -64,12 +63,16 @@ test("sibling croppers load their own URLs and emit their own crop events", asyn
             cropper.sizingImage.dispatchEvent(new window.Event("load"));
         });
         croppers.forEach(cropper => assert.equal(cropper.ready, true));
+        setData.forEach(method => assert.deepEqual(method.mock.calls.map(call => call.arguments), [[data]]));
 
         croppers[0].crop();
         assert.deepEqual(events.map(received => received.length), [1, 0]);
         croppers[1].crop();
         assert.deepEqual(events.map(received => received.length), [1, 1]);
         assert.deepEqual(events.map(([event]) => event.target), images);
+
+        imageStreams[0].shamefullySendNext("/updated.png");
+        assert.deepEqual(images.map(image => image.getAttribute("src")), ["/updated.png", urls[1]]);
     } finally {
         croppers.forEach(cropper => cropper.destroy());
         dispose();
