@@ -10,7 +10,7 @@ cycle-cropper is component for [cropper.js](https://github.com/fengyuanchen/crop
 ### Installation
 
 ```sh
-npm install cycle-cropper
+npm install cycle-cropper@1.1.18
 ```
 
 The published version (1.1.18) expects `@cycle/dom` 19.x, `@cycle/run` 3.x, and `xstream` 11.x.
@@ -18,40 +18,38 @@ The published version (1.1.18) expects `@cycle/dom` 19.x, `@cycle/run` 3.x, and 
 ### Usage
 
 ```typescript
-import {CropperComponent} from "cycle-cropper";
+import { DOMSource } from "@cycle/dom";
+import { CropperComponent, Props } from "cycle-cropper";
+import Stream from "xstream";
 
-const main = (sources: Sources): Sinks => {
-    const imageInput$ = sources.DOM.select(".image");
+const props: Props = { viewMode: 1, autoCropArea: 0.8 };
 
-    const cropperSinks = CropperComponent({
-        DOM: sources.DOM,
-        image$: imageInput$,
-        props$: Stream.of({ aspectRatio: 1 }) // cropper options
-    });
-
-    const imageData$ = cropperSinks.crop$
-        .compose(sampleCombine(cropperSinks.cropper$))
-        .map(([_, cropper]) => cropper.getCroppedCanvas().toDataURL())
-
-    const dom$ = Stream.of([p("Image Cropper")].concat(cropperSinks.DOM));
-
-    return { DOM: dom$ };
-};
-
-run(main, {
-    DOM: makeDOMDriver("#app")
-});
-
+export const createCropper = (DOM: DOMSource, image$: Stream<string>) =>
+    CropperComponent({ DOM, image$, props$: Stream.of<Props | null | undefined>(props) });
 ```
 
-### Props
+Pass a stream of image URLs as `image$` and use the component's `DOM` sink to render the cropper.
 
-`props$` takes every [cropper.js 1.x option](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
-(`aspectRatio`, `initialAspectRatio`, `data`, `dragMode`, `viewMode`, `preview`, `wheelZoomRatio`, ...),
-typed as `Cropper.Options`. The `crop`, `cropend`, `cropmove`, `cropstart` and `zoom` callbacks are left out
-because the component exposes them as the `crop$`, `cropEnd$`, `cropMove$`, `cropStart$` and `zoom$` sinks.
+### Props in 1.1.18
 
-`wheelZoomRation` (a misspelling of `wheelZoomRatio`) still works but is deprecated.
+The published `Props` type supports these options:
+
+- Crop box: `autoCrop`, `autoCropArea`, `cropBoxMovable`, `cropBoxResizable`
+- Appearance: `background`, `center`, `guides`, `highlight`, `modal`, `preview` (a selector string)
+- Image loading and layout: `checkCrossOrigin`, `checkOrientation`, `responsive`, `restore`, `viewMode`
+- Minimum dimensions: `minContainerWidth`, `minContainerHeight`, `minCanvasWidth`, `minCanvasHeight`, `minCropBoxWidth`, `minCropBoxHeight`
+- Interaction: `movable`, `rotatable`, `scalable`, `toggleDragModeOnDblclick`, `zoomable`, `zoomOnTouch`, `zoomOnWheel`
+
+The 1.1.18 type also declares the misspelling `wheelZoomRation`. This release forwards it unchanged, so it has no effect on Cropper.js wheel zoom.
+
+### Unreleased props
+
+The current source expands `Props` to cover [Cropper.js 1.x options](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
+such as `aspectRatio`, `initialAspectRatio`, `data`, `dragMode`, and `wheelZoomRatio`. These options require a build from the current source until a newer release includes them.
+
+The current source also converts the deprecated `wheelZoomRation` alias to `wheelZoomRatio` before passing options to Cropper.js. When both spellings are supplied, `wheelZoomRatio` takes precedence.
+
+The component exposes the `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom` events as the `crop$`, `cropEnd$`, `cropMove$`, `cropStart$`, and `zoom$` sinks.
 
 ### Tests
 

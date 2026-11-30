@@ -56,7 +56,9 @@ test("renders the image and applies URL changes to the mounted cropper", t => {
 test("accepts null props and preserves the legacy wheel zoom option", () => {
     const defaultRatio = mount(null).cropper.options.wheelZoomRatio;
     assert.equal(mount().cropper.options.wheelZoomRatio, defaultRatio);
-    assert.equal(mount({ wheelZoomRation: 0.25 }).cropper.options.wheelZoomRatio, 0.25);
+    const legacyOptions = mount({ wheelZoomRation: 0.25 }).cropper.options;
+    assert.equal(legacyOptions.wheelZoomRatio, 0.25);
+    assert.equal(Object.hasOwn(legacyOptions, "wheelZoomRation"), false);
     assert.equal(
         mount({ wheelZoomRation: 0.25, wheelZoomRatio: 0.5 }).cropper.options.wheelZoomRatio,
         0.5
