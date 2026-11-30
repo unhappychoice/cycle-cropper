@@ -6,6 +6,7 @@ export interface Sources {
     DOM: DOMSource;
     props$: Stream<Props|null|undefined>;
     image$: Stream<string>;
+    export$?: Stream<unknown>;
 }
 
 export interface Sinks {
@@ -16,8 +17,12 @@ export interface Sinks {
     cropMove$: Stream<object>;
     cropStart$: Stream<object>;
     zoom$: Stream<object>;
-    dispose(): void;
+    exportResult$: Stream<ExportResult>;
 }
+
+export type ExportResult =
+    | { ok: true; blob: Blob }
+    | { ok: false; reason: "not-ready" | "encoding-failed" };
 
 type HandledEvents = "crop" | "cropend" | "cropmove" | "cropstart" | "zoom";
 
