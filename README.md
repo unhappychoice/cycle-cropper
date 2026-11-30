@@ -49,7 +49,41 @@ such as `aspectRatio`, `initialAspectRatio`, `data`, `dragMode`, and `wheelZoomR
 
 The current source also converts the deprecated `wheelZoomRation` alias to `wheelZoomRatio` before passing options to Cropper.js. When both spellings are supplied, `wheelZoomRatio` takes precedence.
 
-The component exposes the `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom` events as the `crop$`, `cropEnd$`, `cropMove$`, `cropStart$`, and `zoom$` sinks.
+The current `Props` type excludes the `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom` callbacks. The component exposes these events as the `crop$`, `cropEnd$`, `cropMove$`, `cropStart$`, and `zoom$` sinks.
+
+### Export a PNG on demand (unreleased)
+
+This example requires a build from the current source.
+
+Pass a Save button's click stream as `export$` and consume `exportResult$`
+through a sink in your app. Render a button such as
+`<button type="button" class="save">Save</button>`. Each click captures the current crop at its default
+dimensions and encodes it as a PNG. Results arrive as encoding finishes.
+
+```typescript
+const cropperSinks = CropperComponent({
+    DOM: sources.DOM,
+    image$,
+    props$: Stream.of({ aspectRatio: 1 }),
+    export$: sources.DOM.select(".save").events("click")
+});
+
+const uploadBody$ = cropperSinks.exportResult$
+    .filter(result => result.ok)
+    .map(result => {
+        const body = new FormData();
+        body.append("avatar", result.blob, "avatar.png");
+        return body;
+    });
+
+const exportError$ = cropperSinks.exportResult$
+    .filter(result => result.ok === false)
+    .map(result => result.reason);
+```
+
+`not-ready` means the cropper has no canvas available yet. `encoding-failed`
+means the canvas could not be captured or encoded. In either case, the user can
+retry with another click. `export$` is optional.
 
 ### Tests
 
