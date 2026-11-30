@@ -6,12 +6,11 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "test": "yarn build && node --test --experimental-test-coverage --test-coverage-include=\"dist/**/*.js\" --test-coverage-lines=96 --test-coverage-branches=81 --test-coverage-functions=59",
+    "test": "yarn build && node --test --experimental-test-coverage --test-coverage-include=\"dist/**/*.js\" --test-coverage-lines=96 --test-coverage-branches=81 --test-coverage-functions=59 \"test/**/*.test.cjs\" && node test/peer-compatibility.cjs",
     "lint": "./node_modules/.bin/tslint -c tslint.json src/**/*.ts",
     "watch:lint": "chokidar 'src/**/*.ts' -c 'npm run lint'",
     "watch:build": "chokidar 'src/**/*.ts' -c 'npm run build'",
-    "watch": "chokidar 'src/**/*.ts' -c 'npm run lint && npm run build'",
-    "test": "yarn build && node test/peer-compatibility.cjs"
+    "watch": "chokidar 'src/**/*.ts' -c 'npm run lint && npm run build'"
   },
   "repository": {
     "type": "git",

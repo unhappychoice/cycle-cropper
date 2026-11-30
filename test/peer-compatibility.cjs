@@ -3,7 +3,7 @@ const { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require(
 const path = require("node:path");
 
 const root = path.join(__dirname, "..");
-const workspace = mkdtempSync(path.join(__dirname, "consumer-"));
+const workspace = mkdtempSync(path.join(root, "node_modules", ".consumer-"));
 const env = { ...process.env, npm_config_cache: path.join(workspace, "cache") };
 const compiler = path.join(root, "node_modules", ".bin", "tsc");
 const versions = [
