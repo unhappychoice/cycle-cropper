@@ -53,6 +53,11 @@ because the component exposes them as the `crop$`, `cropEnd$`, `cropMove$`, `cro
 
 `wheelZoomRation` (a misspelling of `wheelZoomRatio`) still works but is deprecated.
 
+### Tests
+
+Use Node.js 24 and Yarn 1.22.22. Run `yarn install --frozen-lockfile` to install dependencies,
+then `yarn test` to build the package, run the full suite, and report coverage.
+
 ### License
 
 see [LICENSE](./LICENSE)
