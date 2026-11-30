@@ -1,3 +1,4 @@
+import Stream from "xstream";
 import sampleCombine from "xstream/extra/sampleCombine";
 import {intent} from "./intent";
 import {Sinks, Sources} from "./interfaces";
@@ -6,7 +7,8 @@ import {view} from "./view";
 
 export const CropperComponent = (sources: Sources): Sinks => {
     const actions = intent(sources);
-    const state$ = model(actions);
+    // Keep the mounted state available after the model completes.
+    const state$ = Stream.merge(model(actions), Stream.never()).remember();
     const vdom$ = view();
 
     const cropper$ = state$.map(state => state.cropper);
