@@ -30,6 +30,8 @@ export const model = (actions: Actions): Stream<State> => {
             return state;
         }, initialState())
         .compose(dropRepeats())
+        // Keep the mounted cropper available to sinks subscribed after initialization.
+        .compose(state$ => Stream.merge(state$, Stream.never<State>()))
         .remember();
 };
 
