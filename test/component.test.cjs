@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { setImmediate } = require("node:timers/promises");
 const Cropper = require("cropperjs");
 const { default: Stream } = require("xstream");
 
@@ -13,7 +14,7 @@ function capture(stream) {
     return values;
 }
 
-function mount(props) {
+function setup(props, export$) {
     const element = { tagName: "IMG", getAttribute: () => null };
     const element$ = Stream.never();
     const image$ = Stream.never();
@@ -26,8 +27,14 @@ function mount(props) {
             }
         },
         image$,
-        props$: Stream.of(props)
+        props$: Stream.of(props),
+        export$
     });
+    return { element, element$, image$, selectors, sinks };
+}
+
+function mount(props, export$) {
+    const { element, element$, image$, selectors, sinks } = setup(props, export$);
     const croppers = capture(sinks.cropper$);
     element$.shamefullySendNext(element);
 
@@ -51,6 +58,80 @@ test("renders the image and applies URL changes to the mounted cropper", t => {
     image$.shamefullySendNext(url);
     assert.equal(element.src, url);
     assert.deepEqual(load.mock.calls.map(call => call.arguments), [[url]]);
+});
+
+test("reports requests before mounting and while the image is loading", async () => {
+    const export$ = Stream.never();
+    const { element, element$, sinks } = setup(null, export$);
+    const results = capture(sinks.exportResult$);
+    export$.shamefullySendNext(null);
+    element$.shamefullySendNext(element);
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(results, [
+        { ok: false, reason: "not-ready" },
+        { ok: false, reason: "not-ready" }
+    ]);
+});
+
+test("completes the result stream without an export source", () => {
+    const { sinks } = mount(null);
+    const events = [];
+    sinks.exportResult$.addListener({
+        next: result => events.push(result),
+        complete: () => events.push("complete")
+    });
+    assert.deepEqual(events, ["complete"]);
+});
+
+test("captures only on request and delivers overlapping PNG exports", async t => {
+    const export$ = Stream.never();
+    const { cropper, sinks } = mount(null, export$);
+    const callbacks = [];
+    const toBlob = t.mock.fn(callback => callbacks.push(callback));
+    const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({ toBlob }));
+    const results = capture(sinks.exportResult$);
+
+    cropper.options.crop({ type: "crop" });
+    assert.equal(getCanvas.mock.callCount(), 0);
+    export$.shamefullySendNext(null);
+    export$.shamefullySendNext(null);
+    assert.equal(getCanvas.mock.callCount(), 2);
+    assert.deepEqual(toBlob.mock.calls.map(call => call.arguments[1]), ["image/png", "image/png"]);
+    assert.deepEqual(results, []);
+
+    const first = new Blob(["first"], { type: "image/png" });
+    const second = new Blob(["second"], { type: "image/png" });
+    callbacks[1](second);
+    callbacks[0](first);
+    await setImmediate();
+    assert.deepEqual(results, [{ ok: true, blob: second }, { ok: true, blob: first }]);
+});
+
+test("reports failed encoding and allows a later request to succeed", async t => {
+    const export$ = Stream.never();
+    const { cropper, sinks } = mount(null, export$);
+    const blob = new Blob(["crop"], { type: "image/png" });
+    const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({
+        toBlob(callback) { callback(blob); }
+    }));
+    getCanvas.mock.mockImplementationOnce(() => ({ toBlob: callback => callback(null) }), 0);
+    getCanvas.mock.mockImplementationOnce(() => ({
+        toBlob() { throw new Error("Canvas is tainted"); }
+    }), 1);
+    const results = capture(sinks.exportResult$);
+
+    export$.shamefullySendNext(null);
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(results, [
+        { ok: false, reason: "encoding-failed" },
+        { ok: false, reason: "encoding-failed" }
+    ]);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(results.at(-1), { ok: true, blob });
 });
 
 test("accepts null props and preserves the legacy wheel zoom option", () => {

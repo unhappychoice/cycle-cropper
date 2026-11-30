@@ -44,6 +44,38 @@ run(main, {
 
 ```
 
+### Export a PNG on demand
+
+Pass a Save button's click stream as `export$` and consume `exportResult$`
+through a sink in your app. Render a button such as
+`<button type="button" class="save">Save</button>`. Each click captures the current crop at its default
+dimensions and encodes it as a PNG. Results arrive as encoding finishes.
+
+```typescript
+const cropperSinks = CropperComponent({
+    DOM: sources.DOM,
+    image$,
+    props$: Stream.of({ aspectRatio: 1 }),
+    export$: sources.DOM.select(".save").events("click")
+});
+
+const uploadBody$ = cropperSinks.exportResult$
+    .filter(result => result.ok)
+    .map(result => {
+        const body = new FormData();
+        body.append("avatar", result.blob, "avatar.png");
+        return body;
+    });
+
+const exportError$ = cropperSinks.exportResult$
+    .filter(result => result.ok === false)
+    .map(result => result.reason);
+```
+
+`not-ready` means the cropper has no canvas available yet. `encoding-failed`
+means the canvas could not be captured or encoded. In either case, the user can
+retry with another click. `export$` is optional.
+
 ### Props
 
 `props$` takes every [cropper.js 1.x option](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
