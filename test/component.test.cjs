@@ -60,6 +60,35 @@ test("renders the image and applies URL changes to the mounted cropper", t => {
     assert.deepEqual(load.mock.calls.map(call => call.arguments), [[url]]);
 });
 
+test("shares the mounted cropper and its events with late subscribers", t => {
+    const element = { tagName: "IMG", getAttribute: () => null };
+    const image$ = Stream.never();
+    const init = t.mock.method(Cropper.prototype, "init");
+    const sinks = CropperComponent({
+        DOM: { select: () => ({ element: () => Stream.of(element) }) },
+        image$,
+        props$: Stream.of({})
+    });
+    const mountedCropper = element.cropper;
+    assert.ok(mountedCropper instanceof Cropper);
+
+    const croppers = capture(sinks.cropper$);
+    assert.equal(croppers.length, 1);
+    assert.equal(croppers[0], mountedCropper);
+    const events = capture(sinks.crop$);
+
+    const load = t.mock.method(mountedCropper, "load", () => {});
+    const url = "https://example.test/late.png";
+    image$.shamefullySendNext(url);
+    assert.deepEqual(load.mock.calls.map(call => call.arguments), [[url]]);
+    assert.equal(element.src, url);
+
+    const event = { type: "crop" };
+    mountedCropper.options.crop(event);
+    assert.deepEqual(events, [event]);
+    assert.equal(init.mock.callCount(), 1);
+});
+
 test("reports requests before mounting and while the image is loading", async () => {
     const export$ = Stream.never();
     const { element, element$, sinks } = setup(null, export$);
