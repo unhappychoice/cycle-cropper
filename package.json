@@ -6,6 +6,7 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
+    "test": "yarn build && node --test --experimental-test-coverage --test-coverage-include=\"dist/**/*.js\" --test-coverage-lines=96 --test-coverage-branches=81 --test-coverage-functions=59",
     "lint": "./node_modules/.bin/tslint -c tslint.json src/**/*.ts",
     "watch:lint": "chokidar 'src/**/*.ts' -c 'npm run lint'",
     "watch:build": "chokidar 'src/**/*.ts' -c 'npm run build'",
