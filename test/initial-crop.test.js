@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const {setImmediate} = require("node:timers/promises");
 const Cropper = require("cropperjs");
 const {default: Stream} = require("xstream");
 const {CropperComponent} = require("../dist/component");
@@ -52,6 +53,38 @@ test("keeps the cropper available when the image URL arrives before mount", t =>
     assert.deepEqual(load.mock.calls[0].arguments, ["first.png"]);
     assert.deepEqual(instances, [load.mock.calls[0].this]);
     assert.deepEqual(instances[0].options.data, savedCrop);
+});
+
+test("exports from the first cropper after waiting for an image with saved crop data", async t => {
+    const image$ = Stream.create();
+    const export$ = Stream.create();
+    const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
+    const blob = new Blob(["crop"], { type: "image/png" });
+    t.mock.method(Cropper.prototype, "load", () => {});
+    t.mock.method(Cropper.prototype, "getCroppedCanvas", function () {
+        assert.deepEqual(this.options.data, savedCrop);
+        return {
+            toBlob(callback, type) {
+                assert.equal(type, "image/png");
+                callback(blob);
+            }
+        };
+    });
+    const {exportResult$} = CropperComponent({
+        DOM: { select: () => ({ element: () => Stream.of(createImageElement()) }) },
+        image$,
+        props$: Stream.of({ data: savedCrop }),
+        export$
+    });
+    const results = [];
+    exportResult$.addListener({ next: result => results.push(result) });
+
+    export$.shamefullySendNext(null);
+    image$.shamefullySendNext("first.png");
+    export$.shamefullySendNext(null);
+
+    await setImmediate();
+    assert.deepEqual(results, [{ ok: false, reason: "not-ready" }, { ok: true, blob }]);
 });
 
 function createImageElement() {
