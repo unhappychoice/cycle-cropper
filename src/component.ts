@@ -22,7 +22,7 @@ export const CropperComponent = (sources: Sources): Sinks => {
         .compose(sampleCombine(state$))
         .addListener({
             next: ([image, {cropper}]) => {
-                if (cropper && appliedImages.get(cropper) !== image) {
+                if (cropper && !cropper.disabled && image && appliedImages.get(cropper) !== image) {
                     cropper.replace(image);
                     appliedImages.set(cropper, image);
                 }

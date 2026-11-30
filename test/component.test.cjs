@@ -13,10 +13,9 @@ function capture(stream) {
     return values;
 }
 
-function mount(props) {
+function mount(props, image$ = Stream.never()) {
     const element = { tagName: "IMG", getAttribute: () => null };
     const element$ = Stream.never();
-    const image$ = Stream.never();
     const selectors = [];
     const sinks = CropperComponent({
         DOM: {
@@ -51,6 +50,38 @@ test("renders the image and applies URL changes to the mounted cropper", t => {
     image$.shamefullySendNext(url);
     assert.equal(element.src, url);
     assert.deepEqual(load.mock.calls.map(call => call.arguments), [[url]]);
+});
+
+test("rebuilds only when the URL changes and tracks each cropper separately", t => {
+    const { cropper, image$ } = mount();
+    const load = t.mock.method(cropper, "load", () => {});
+    ["A", "A", "B", "B", "A"].forEach(url => image$.shamefullySendNext(url));
+    assert.deepEqual(load.mock.calls.map(call => call.arguments), [["A"], ["B"], ["A"]]);
+
+    const second = mount(undefined, image$);
+    const secondLoad = t.mock.method(second.cropper, "load", () => {});
+    image$.shamefullySendNext("A");
+    assert.equal(load.mock.callCount(), 3);
+    assert.deepEqual(secondLoad.mock.calls.map(call => call.arguments), [["A"]]);
+});
+
+test("retries a URL emitted while the cropper was disabled", t => {
+    const { cropper, element, image$ } = mount();
+    const load = t.mock.method(cropper, "load", () => {});
+    image$.shamefullySendNext("A");
+
+    cropper.ready = true;
+    cropper.cropper = { classList: { add() {}, remove() {} } };
+    cropper.disable();
+    image$.shamefullySendNext("B");
+    assert.equal(element.src, "A");
+
+    cropper.enable();
+    t.mock.method(cropper, "uncreate", () => {});
+    image$.shamefullySendNext("B");
+    image$.shamefullySendNext("B");
+    assert.equal(element.src, "B");
+    assert.deepEqual(load.mock.calls.map(call => call.arguments), [["A"], ["B"]]);
 });
 
 test("accepts null props and preserves the legacy wheel zoom option", () => {
