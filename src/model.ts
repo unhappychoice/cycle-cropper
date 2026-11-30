@@ -5,7 +5,7 @@ import {Sinks} from "./interfaces";
 import {Actions} from "./intent";
 import {toCropperOptions} from "./options";
 
-type EventSinks = Omit<Sinks, "DOM" | "cropper$">;
+type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
 export interface State extends EventSinks {
     cropper?: Cropper;
@@ -41,6 +41,8 @@ export const model = (actions: Actions): Stream<State> =>
 
             return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
         })
+        // Keep the mounted cropper available to sinks subscribed after initialization.
+        .compose(state$ => Stream.merge(state$, Stream.never<State>()))
         .startWith({
             crop$: Stream.never(),
             cropEnd$: Stream.never(),
