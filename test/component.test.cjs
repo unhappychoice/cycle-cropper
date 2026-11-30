@@ -13,7 +13,7 @@ function capture(stream) {
     return values;
 }
 
-function mount(props) {
+function mount(props, onSinks = () => {}) {
     const element = { tagName: "IMG", getAttribute: () => null };
     const element$ = Stream.never();
     const image$ = Stream.never();
@@ -28,6 +28,7 @@ function mount(props) {
         image$,
         props$: Stream.of(props)
     });
+    onSinks(sinks);
     const croppers = capture(sinks.cropper$);
     element$.shamefullySendNext(element);
 
@@ -61,4 +62,28 @@ test("accepts null props and preserves the legacy wheel zoom option", () => {
         mount({ wheelZoomRation: 0.25, wheelZoomRatio: 0.5 }).cropper.options.wheelZoomRatio,
         0.5
     );
+});
+
+test("forwards the original Cropper.js events to their matching sinks", () => {
+    const subscriptions = [];
+    const { cropper } = mount(undefined, sinks => {
+        const events = [
+            ["crop", sinks.crop$, { x: 10, width: 100 }],
+            ["cropend", sinks.cropEnd$, { action: "crop" }],
+            ["cropmove", sinks.cropMove$, { action: "move" }],
+            ["cropstart", sinks.cropStart$, { action: "crop" }],
+            ["zoom", sinks.zoom$, { oldRatio: 1, ratio: 2 }]
+        ];
+        events.forEach(([callback, sink, detail]) => subscriptions.push({
+            callback,
+            received: capture(sink),
+            event: new CustomEvent(callback, { detail })
+        }));
+    });
+
+    subscriptions.forEach(({ callback, event }) => cropper.options[callback](event));
+    subscriptions.forEach(({ received, event }) => {
+        assert.equal(received.length, 1);
+        assert.strictEqual(received[0], event);
+    });
 });

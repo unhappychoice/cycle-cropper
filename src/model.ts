@@ -1,34 +1,32 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import sampleCombine from "xstream/extra/sampleCombine";
+import {Sinks} from "./interfaces";
 import {Actions} from "./intent";
 import {toCropperOptions} from "./options";
 
-export interface State {
-    cropper?: any;
-    crop$: Stream<object>;
-    cropEnd$: Stream<object>;
-    cropMove$: Stream<object>;
-    cropStart$: Stream<object>;
-    zoom$: Stream<object>;
+type EventSinks = Omit<Sinks, "DOM" | "cropper$">;
+
+export interface State extends EventSinks {
+    cropper?: Cropper;
 }
 
 export const model = (actions: Actions): Stream<State> =>
     actions.onImageElementLoaded$
         .take(1)
         .compose(sampleCombine(actions.onPropsLoaded$))
-        .map(([element, props]) => {
-            const crop$ = Stream.never();
-            const cropEnd$ = Stream.never();
-            const cropMove$ = Stream.never();
-            const cropStart$ = Stream.never();
-            const zoom$ = Stream.never();
+        .map<State>(([element, props]) => {
+            const crop$ = Stream.never<Cropper.CropEvent>();
+            const cropEnd$ = Stream.never<Cropper.CropEndEvent>();
+            const cropMove$ = Stream.never<Cropper.CropMoveEvent>();
+            const cropStart$ = Stream.never<Cropper.CropStartEvent>();
+            const zoom$ = Stream.never<Cropper.ZoomEvent>();
 
-            const crop = (e: CustomEvent) => crop$.shamefullySendNext(e);
-            const cropend = (e: CustomEvent) => cropEnd$.shamefullySendNext(e);
-            const cropmove = (e: CustomEvent) => cropMove$.shamefullySendNext(e);
-            const cropstart = (e: CustomEvent) => cropStart$.shamefullySendNext(e);
-            const zoom = (e: CustomEvent) => zoom$.shamefullySendNext(e);
+            const crop = (e: Cropper.CropEvent) => crop$.shamefullySendNext(e);
+            const cropend = (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e);
+            const cropmove = (e: Cropper.CropMoveEvent) => cropMove$.shamefullySendNext(e);
+            const cropstart = (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e);
+            const zoom = (e: Cropper.ZoomEvent) => zoom$.shamefullySendNext(e);
 
             const options = {
                 ...toCropperOptions(props),
