@@ -29,7 +29,7 @@ test("sibling croppers load their own URLs and emit their own crop events", asyn
 
     const { div, makeDOMDriver } = require("@cycle/dom");
     const { run } = require("@cycle/run");
-    const { CropperComponent } = require("../dist");
+    const { CropperComponent } = require("..");
     const urls = ["/first.png", "/second.png"];
     const props$ = Stream.of({ checkOrientation: false, autoCrop: false });
     const imageStreams = urls.map(() => Stream.create());

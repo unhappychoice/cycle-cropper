@@ -41,8 +41,9 @@ test("renders the image and applies URL changes to the mounted cropper", t => {
     const { cropper, element, image$, selectors, sinks } = mount({ aspectRatio: 2 });
     const [view] = capture(sinks.DOM);
     assert.equal(view.sel, "div.cropper-container");
-    assert.equal(view.children[0].sel, "img#cropper-image");
-    assert.deepEqual(selectors, ["#cropper-image"]);
+    assert.equal(selectors.length, 1);
+    assert.match(selectors[0], /^#cropper-image-\d+$/);
+    assert.equal(view.children[0].sel, `img${selectors[0]}`);
     assert.equal(cropper.options.aspectRatio, 2);
 
     // Stop at the image-loading boundary so the test needs no browser or network.
