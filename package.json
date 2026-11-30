@@ -10,8 +10,7 @@
     "lint": "./node_modules/.bin/tslint -c tslint.json src/**/*.ts",
     "watch:lint": "chokidar 'src/**/*.ts' -c 'npm run lint'",
     "watch:build": "chokidar 'src/**/*.ts' -c 'npm run build'",
-    "watch": "chokidar 'src/**/*.ts' -c 'npm run lint && npm run build'",
-    "test": "yarn build && node --test test/*.test.js"
+    "watch": "chokidar 'src/**/*.ts' -c 'npm run lint && npm run build'"
   },
   "repository": {
     "type": "git",

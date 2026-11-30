@@ -23,6 +23,7 @@ test("passes saved crop data to the first load and clears it on replacement", t 
     cropper$.filter(Boolean).addListener({ next: cropper => instances.push(cropper) });
 
     element$.shamefullySendNext(element);
+    assert.deepEqual(instances, []);
     image$.shamefullySendNext("first.png");
     image$.shamefullySendNext("second.png");
 

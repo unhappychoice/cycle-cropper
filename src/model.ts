@@ -22,7 +22,8 @@ export const model = (actions: Actions): Stream<State> => {
 
     // Keep the initialized state available after a finite image stream completes.
     const image$ = Stream.merge(actions.onImageChanged$, Stream.never<string>())
-        .filter(image => !!image);
+        .filter(image => !!image)
+        .startWith("");
 
     return Stream.combine(image$, imageElementWithProps$)
         .fold((state, [image, [element, props]]) => {
@@ -31,7 +32,13 @@ export const model = (actions: Actions): Stream<State> => {
                 return state;
             }
 
-            element.setAttribute("src", image);
+            if (!image && props?.data) {
+                return state;
+            }
+
+            if (image) {
+                element.setAttribute("src", image);
+            }
             return createState(element, props);
         }, {
             crop$: Stream.never(),
