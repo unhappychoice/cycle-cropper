@@ -48,8 +48,8 @@ run(main, {
 
 Pass a Save button's click stream as `export$` and consume `exportResult$`
 through a sink in your app. Render a button such as
-`<button type="button" class="save">Save</button>`. Each click captures the current crop at its default
-dimensions and encodes it as a PNG. Results arrive as encoding finishes.
+`<button type="button" class="save">Save</button>`. Each accepted request captures the current crop at its
+default dimensions and encodes it as a PNG. Results arrive as encoding finishes.
 
 ```typescript
 const cropperSinks = CropperComponent({
@@ -73,8 +73,10 @@ const exportError$ = cropperSinks.exportResult$
 ```
 
 `not-ready` means the cropper has no canvas available yet. `encoding-failed`
-means the canvas could not be captured or encoded. In either case, the user can
-retry with another click. `export$` is optional.
+means the canvas could not be captured or encoded. Each component allows two
+exports in flight. Further requests immediately return `busy` and can be retried
+after an active export finishes. The user can also retry `not-ready` and
+`encoding-failed` with another click. `export$` is optional.
 
 ### Props
 

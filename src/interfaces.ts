@@ -22,7 +22,7 @@ export interface Sinks {
 
 export type ExportResult =
     | { ok: true; blob: Blob }
-    | { ok: false; reason: "not-ready" | "encoding-failed" };
+    | { ok: false; reason: "not-ready" | "encoding-failed" | "busy" };
 
 type HandledEvents = "crop" | "cropend" | "cropmove" | "cropstart" | "zoom";
 
