@@ -19,3 +19,4 @@ jobs:
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn install --frozen-lockfile
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn lint
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn test
+      - run: npm exec --yes --package=yarn@1.22.22 -- yarn test:peer-compatibility

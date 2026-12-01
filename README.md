@@ -88,7 +88,9 @@ because the component exposes them as the `crop$`, `cropEnd$`, `cropMove$`, `cro
 ### Tests
 
 Use Node.js 24 and Yarn 1.22.22. Run `yarn install --frozen-lockfile` to install dependencies,
-then `yarn test` to build the package, run the full suite, and report coverage.
+then `yarn test` to build the package, run the test suite offline, and report coverage.
+Run `yarn test:peer-compatibility` to also check the packed package against supported
+peer dependency versions. This check downloads dependencies from the npm registry.
 
 ### License
 
