@@ -275,17 +275,17 @@ test("initializes once when props arrive after the image mounts", () => {
 
     element$.shamefullySendNext(element);
     element$.shamefullySendNext({ ...element });
-    assert.deepEqual(croppers, [undefined]);
+    assert.deepEqual(croppers, []);
 
     props$.shamefullySendNext({ aspectRatio: 2 });
-    const cropper = croppers[1];
+    const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
     assert.equal(cropper.element, element);
     assert.equal(cropper.options.aspectRatio, 2);
 
     props$.shamefullySendNext({ aspectRatio: 3 });
     element$.shamefullySendNext({ ...element });
-    assert.deepEqual(croppers, [undefined, cropper]);
+    assert.deepEqual(croppers, [cropper]);
 });
 
 test("initializes with the first props when they arrive before the image", () => {
@@ -295,11 +295,11 @@ test("initializes with the first props when they arrive before the image", () =>
 
     props$.shamefullySendNext({ aspectRatio: 2 });
     props$.shamefullySendNext({ aspectRatio: 3 });
-    assert.deepEqual(croppers, [undefined]);
+    assert.deepEqual(croppers, []);
 
     element$.shamefullySendNext(element);
-    assert.equal(croppers.length, 2);
-    const cropper = croppers[1];
+    assert.equal(croppers.length, 1);
+    const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
     assert.equal(cropper.element, element);
     assert.equal(cropper.options.aspectRatio, 2);
