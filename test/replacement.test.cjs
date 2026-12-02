@@ -26,7 +26,11 @@ test("removes canceled sizing images and clones and readies the latest replaceme
         props$: Stream.of({ checkOrientation: false, autoCrop: false })
     });
     let cropper;
-    sinks.cropper$.addListener({ next: value => { cropper = value; } });
+    sinks.cropper$.addListener({
+        next: value => {
+            cropper = value;
+        }
+    });
     const ready = t.mock.fn();
     element.addEventListener("ready", ready);
     image$.shamefullySendNext("first.png");
