@@ -28,7 +28,11 @@ function mountCropper(t, export$) {
         props$: Stream.of({ checkOrientation: false, autoCrop: false })
     });
     let cropper;
-    sinks.cropper$.addListener({ next: value => { cropper = value; } });
+    sinks.cropper$.addListener({
+        next: value => {
+            cropper = value;
+        }
+    });
     return { window, document, element, image$, sinks, cropper };
 }
 
@@ -86,7 +90,13 @@ test("exports only a positive crop and rejects saves before selection and after 
     const drawImage = t.mock.fn();
     const noop = () => {};
     t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({
-        drawImage, fillRect: noop, save: noop, translate: noop, rotate: noop, scale: noop, restore: noop
+        drawImage,
+        fillRect: noop,
+        save: noop,
+        translate: noop,
+        rotate: noop,
+        scale: noop,
+        restore: noop
     }));
     const blob = new Blob(["crop"], { type: "image/png" });
     const toBlob = t.mock.method(window.HTMLCanvasElement.prototype, "toBlob", function (callback, type) {
