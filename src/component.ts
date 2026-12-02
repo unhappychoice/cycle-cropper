@@ -2,10 +2,10 @@ import Cropper from "cropperjs";
 import Stream from "xstream";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
-import {intent} from "./intent";
-import {ExportResult, Sinks, Sources} from "./interfaces";
-import {model} from "./model";
-import {view} from "./view";
+import { intent } from "./intent";
+import { ExportResult, Sinks, Sources } from "./interfaces";
+import { model } from "./model";
+import { view } from "./view";
 
 export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } => {
     const actions = intent(sources);
@@ -22,17 +22,30 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
         .compose(sampleCombine(state$))
         .map(([, state]) => exportCrop(state.cropper));
     // Give each subscription cycle its own set of pending encodes.
-    const exportResult$ = Stream.of(exports$)
-        .map(flattenConcurrently)
-        .flatten();
+    const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
     const imageSubscription = actions.onImageChanged$
         .compose(sampleCombine(state$))
-        .subscribe({ next: ([image, state]) => state.cropper && state.cropper.replace(image) });
+        .subscribe({ next: ([image, state]) => state.cropper && replaceImage(state.cropper, image) });
 
     const dispose = () => imageSubscription.unsubscribe();
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
+};
+
+const replaceImage = (cropper: Cropper, url: string): void => {
+    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
+    const { sizing, sizingImage, image, disabled } = cropper as Cropper & {
+        sizing?: boolean;
+        sizingImage?: HTMLImageElement;
+        image?: HTMLImageElement;
+        disabled?: boolean;
+    };
+    cropper.replace(url);
+    if (sizing && url && !disabled) {
+        sizingImage?.remove();
+        image?.remove();
+    }
 };
 
 const exportCrop = (cropper?: Cropper): Stream<ExportResult> => {
