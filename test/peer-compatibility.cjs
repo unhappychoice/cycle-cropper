@@ -4,7 +4,12 @@ const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const workspace = mkdtempSync(path.join(root, "node_modules", ".consumer-"));
-const env = { ...process.env, npm_config_cache: path.join(workspace, "cache") };
+const cache = process.env.PEER_COMPATIBILITY_NPM_CACHE;
+const env = {
+    ...process.env,
+    npm_config_cache: cache ? path.resolve(cache) : path.join(workspace, "cache")
+};
+const cacheFlags = cache ? ["--prefer-offline"] : [];
 const compiler = path.join(root, "node_modules", ".bin", "tsc");
 const versions = [
     "22.2.0", "22.3.0", "22.4.0", "22.6.0", "22.7.0", "22.8.0",
@@ -26,7 +31,7 @@ try {
         }));
         console.log(`Testing @cycle/dom@${version}`);
         execFileSync("npm", [
-            "install", "--strict-peer-deps", "--no-audit", "--no-fund",
+            "install", "--strict-peer-deps", "--no-audit", "--no-fund", ...cacheFlags,
             tarball, `@cycle/dom@${version}`, "jsdom@26.1.0"
         ], options);
         ["render.cjs", "tsconfig.json"].forEach(file => {
