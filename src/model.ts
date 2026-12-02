@@ -1,7 +1,7 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
-import {Actions} from "./intent";
-import {toCropperOptions} from "./options";
+import { Actions } from "./intent";
+import { toCropperOptions } from "./options";
 
 export interface State {
     cropper?: Cropper;
