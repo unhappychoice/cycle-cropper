@@ -43,6 +43,9 @@ function mount(props, export$) {
     const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
     assert.equal(cropper.element, element);
+    const lateCroppers = capture(sinks.cropper$);
+    assert.equal(lateCroppers.length, 1);
+    assert.equal(lateCroppers[0], cropper);
     return { cropper, element, image$, selectors, sinks };
 }
 

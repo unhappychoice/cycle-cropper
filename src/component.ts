@@ -14,7 +14,8 @@ export const CropperComponent = (sources: Sources): Sinks => {
 
     const cropper$ = state$
         .map(state => state.cropper)
-        .filter(cropper => cropper !== undefined);
+        .filter(cropper => cropper !== undefined)
+        .remember();
     const crop$ = state$.map(state => state.crop$).flatten();
     const cropEnd$ = state$.map(state => state.cropEnd$).flatten();
     const cropMove$ = state$.map(state => state.cropMove$).flatten();
