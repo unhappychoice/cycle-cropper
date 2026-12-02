@@ -221,7 +221,9 @@ test("reports failed canvas capture and allows a later PNG export", async t => {
     const { cropper, sinks } = mount(null, export$);
     const blob = new Blob(["crop"], { type: "image/png" });
     const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({
-        toBlob(callback) { callback(blob); }
+        toBlob(callback) {
+            callback(blob);
+        }
     }));
     getCanvas.mock.mockImplementationOnce(() => {
         throw new Error("Canvas capture failed");
