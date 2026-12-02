@@ -15,17 +15,37 @@ export interface State {
     zoom$: Stream<object>;
 }
 
-export const model = (actions: Actions): Stream<State> =>
-    Stream.combine(actions.onImageElementLoaded$, actions.onPropsLoaded$)
-        .compose(dropRepeats(([previous], [current]) => previous === current))
-        // Keep the latest state available even after the inputs complete.
-        .compose(mounts$ => Stream.merge(mounts$, Stream.never()))
-        .fold((state: State, [element, props]) => {
-            if (state.cropper) {
-                destroyCropper(state.cropper);
-            }
-            return createState(element, props);
-        }, createState());
+export const model = (actions: Actions): Stream<State> => {
+    const props$ = actions.onPropsLoaded$
+        .fold(
+            (options: { first: Props; latest: Props } | undefined, latest) => ({
+                first: options ? options.first : latest,
+                latest
+            }),
+            undefined
+        )
+        .drop(1);
+
+    return (
+        Stream.combine(actions.onImageElementLoaded$, props$)
+            .compose(dropRepeats(([previous], [current]) => previous === current))
+            // Keep the latest state available even after the inputs complete.
+            .compose(mounts$ => Stream.merge(mounts$, Stream.never()))
+            .fold(
+                ({ state, hasMounted }, [element, props]) => {
+                    if (state.cropper) {
+                        destroyCropper(state.cropper);
+                    }
+                    return {
+                        state: createState(element, hasMounted ? props?.latest : props?.first),
+                        hasMounted: hasMounted || element !== undefined
+                    };
+                },
+                { state: createState(), hasMounted: false }
+            )
+            .map(({ state }) => state)
+    );
+};
 
 const createState = (element?: HTMLImageElement, props?: Props): State => {
     const crop$ = Stream.never();

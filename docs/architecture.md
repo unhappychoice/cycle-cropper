@@ -6,7 +6,7 @@
 
 1. Start in [`src/component.ts`](../src/component.ts) at `CropperComponent`. It connects the input streams to the model, returns the DOM stream from the view, and exposes the model's cropper and event streams.
 2. [`src/view.ts`](../src/view.ts) renders `.cropper-container` with an `img#cropper-image`. [`src/intent.ts`](../src/intent.ts) finds that image through the DOM source and passes along `image$` and `props$`.
-3. [`src/model.ts`](../src/model.ts) creates a Cropper with the latest options when the selected image element changes and destroys the previous instance. [`src/options.ts`](../src/options.ts) normalizes the options before the model wires Cropper.js callbacks to the event streams. The model keeps the mounted instance available to later subscribers.
+3. [`src/model.ts`](../src/model.ts) uses the first options for the initial mount and the latest options for subsequent mounts, destroying the previous instance when the selected image element changes. [`src/options.ts`](../src/options.ts) normalizes the options before the model wires Cropper.js callbacks to the event streams. The model keeps the mounted instance available to later subscribers.
 4. Back in `component.ts`, the latest image URL is applied to each newly mounted cropper. URL changes go through `cropper.replace()` with cleanup for canceled image sizing. An optional `export$` emission samples the current instance, calls `getCroppedCanvas()`, and encodes the canvas with `toBlob()`. `exportResult$` emits the resulting PNG blob or an error reason.
 
 The package entry point, [`src/index.ts`](../src/index.ts), exports the component and its public types. See [`src/interfaces.ts`](../src/interfaces.ts) for the source and sink contracts.
