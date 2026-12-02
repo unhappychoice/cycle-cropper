@@ -28,9 +28,24 @@ export const CropperComponent = (sources: Sources): Sinks => {
 
     actions.onImageChanged$
         .compose(sampleCombine(state$))
-        .addListener({ next: ([image, state]) => state.cropper && state.cropper.replace(image) });
+        .addListener({ next: ([image, state]) => state.cropper && replaceImage(state.cropper, image) });
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$ };
+};
+
+const replaceImage = (cropper: Cropper, url: string): void => {
+    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
+    const { sizing, sizingImage, image, disabled } = cropper as Cropper & {
+        sizing?: boolean;
+        sizingImage?: HTMLImageElement;
+        image?: HTMLImageElement;
+        disabled?: boolean;
+    };
+    cropper.replace(url);
+    if (sizing && url && !disabled) {
+        sizingImage?.remove();
+        image?.remove();
+    }
 };
 
 const exportCrop = (cropper?: Cropper): Stream<ExportResult> => {
