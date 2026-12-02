@@ -56,10 +56,23 @@ function compileExample(t, source) {
     mkdirSync(join(directory, "node_modules"));
     symlinkSync(resolve("."), join(directory, "node_modules/cycle-cropper"), "junction");
     writeFileSync(join(directory, "example.ts"), source);
-    execFileSync(process.execPath, [
-        resolve("node_modules/typescript/bin/tsc"), "--ignoreConfig", "--target", "es2015",
-        "--module", "commonjs", "--moduleResolution", "bundler", "--strict",
-        "--noUncheckedSideEffectImports", "false", "example.ts"
-    ], { cwd: directory, stdio: "inherit" });
+    execFileSync(
+        process.execPath,
+        [
+            resolve("node_modules/typescript/bin/tsc"),
+            "--ignoreConfig",
+            "--target",
+            "es2015",
+            "--module",
+            "commonjs",
+            "--moduleResolution",
+            "bundler",
+            "--strict",
+            "--noUncheckedSideEffectImports",
+            "false",
+            "example.ts"
+        ],
+        { cwd: directory, stdio: "inherit" }
+    );
     return join(directory, "example.js");
 }
