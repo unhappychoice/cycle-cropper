@@ -4,6 +4,7 @@ const { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require(
 const path = require("node:path");
 
 const root = path.join(__dirname, "..");
+const jsdomVersion = require("../package.json").devDependencies.jsdom;
 const workspace = mkdtempSync(path.join(root, "node_modules", ".consumer-"));
 const env = { ...process.env, npm_config_cache: path.join(workspace, "cache") };
 const compiler = path.join(root, "node_modules", ".bin", "tsc");
@@ -22,7 +23,7 @@ function installConsumer(tarball, domVersion, runVersion, stdio) {
     }));
     execFileSync("npm", [
         "install", "--strict-peer-deps", "--no-audit", "--no-fund",
-        tarball, `@cycle/dom@${domVersion}`, `@cycle/run@${runVersion}`, "jsdom@26.1.0"
+        tarball, `@cycle/dom@${domVersion}`, `@cycle/run@${runVersion}`, `jsdom@${jsdomVersion}`
     ], { cwd, env, stdio, encoding: "utf8" });
     return cwd;
 }
