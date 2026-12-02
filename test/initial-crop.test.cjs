@@ -35,17 +35,20 @@ test("passes saved crop data to the first load and clears it on replacement", t 
     assert.equal(instances.length, 1);
 });
 
-test("keeps the cropper available when the image URL arrives before mount", t => {
+test("keeps the cropper available when the image URL arrives before mount and props arrive later", t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
     const element$ = Stream.create();
+    const props$ = Stream.create();
     const load = t.mock.method(Cropper.prototype, "load", () => {});
     const { cropper$ } = CropperComponent({
         DOM: { select: () => ({ element: () => element$ }) },
         image$: Stream.of("first.png"),
-        props$: Stream.of({ data: savedCrop })
+        props$
     });
 
     element$.shamefullySendNext(createImageElement());
+    assert.equal(load.mock.callCount(), 0);
+    props$.shamefullySendNext({ data: savedCrop });
     const instances = [];
     cropper$.addListener({ next: cropper => instances.push(cropper) });
 

@@ -1,7 +1,6 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
-import sampleCombine from "xstream/extra/sampleCombine";
 import { Actions } from "./intent";
 import { Props } from "./interfaces";
 import { toCropperOptions } from "./options";
@@ -16,7 +15,10 @@ export interface State {
 }
 
 export const model = (actions: Actions): Stream<State> => {
-    const imageElementWithProps$ = actions.onImageElementLoaded$.take(1).compose(sampleCombine(actions.onPropsLoaded$));
+    const imageElementWithProps$ = Stream.combine(
+        actions.onImageElementLoaded$.take(1),
+        actions.onPropsLoaded$.take(1)
+    ).take(1);
 
     // Keep the initialized state available after a finite image stream completes.
     const image$ = Stream.merge(actions.onImageChanged$, Stream.never<string>())
