@@ -51,7 +51,16 @@ const replaceImage = (cropper: Cropper, url: string): void => {
 const exportCrop = (cropper?: Cropper): Stream<ExportResult> => {
     const encodingFailed: ExportResult = { ok: false, reason: "encoding-failed" };
     const result = new Promise<ExportResult>(resolve => {
-        const canvas = cropper?.getCroppedCanvas();
+        if (!cropper || cropper.getCanvasData().width === undefined) {
+            resolve({ ok: false, reason: "not-ready" });
+            return;
+        }
+        const { width, height } = cropper.getCropBoxData();
+        if (!(width > 0 && height > 0)) {
+            resolve({ ok: false, reason: "no-crop" });
+            return;
+        }
+        const canvas = cropper.getCroppedCanvas();
         if (!canvas) {
             resolve({ ok: false, reason: "not-ready" });
             return;

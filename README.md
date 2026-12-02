@@ -72,9 +72,11 @@ const exportError$ = cropperSinks.exportResult$
     .map(result => result.reason);
 ```
 
-`not-ready` means the cropper has no canvas available yet. `encoding-failed`
-means the canvas could not be captured or encoded. In either case, the user can
-retry with another click. `export$` is optional.
+`not-ready` means the cropper has no canvas available yet. `no-crop` means the
+image is ready but there is no crop with positive width and height, such as
+before the first selection with `autoCrop: false` or after clearing a selection.
+In that case, select a region and click Save again. `encoding-failed` means the
+canvas could not be captured or encoded. `export$` is optional.
 
 ### Props
 

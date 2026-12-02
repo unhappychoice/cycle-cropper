@@ -44,6 +44,17 @@ function mount(props, export$) {
     return { cropper, element, image$, selectors, sinks };
 }
 
+function mountWithCrop(export$) {
+    const mounted = mount(null, export$);
+    Object.assign(mounted.cropper, {
+        ready: true,
+        cropped: true,
+        canvasData: { width: 320 },
+        cropBoxData: { width: 80, height: 60 }
+    });
+    return mounted;
+}
+
 test("renders the image and applies URL changes to the mounted cropper", t => {
     const { cropper, element, image$, selectors, sinks } = mount({ aspectRatio: 2 });
     const [view] = capture(sinks.DOM);
@@ -115,7 +126,7 @@ test("completes the result stream without an export source", () => {
 
 test("captures only on request and delivers overlapping PNG exports", async t => {
     const export$ = Stream.never();
-    const { cropper, sinks } = mount(null, export$);
+    const { cropper, sinks } = mountWithCrop(export$);
     const callbacks = [];
     const toBlob = t.mock.fn(callback => callbacks.push(callback));
     const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({ toBlob }));
@@ -139,7 +150,7 @@ test("captures only on request and delivers overlapping PNG exports", async t =>
 
 test("ignores pending PNG exports from a stopped subscription", async t => {
     const export$ = Stream.never();
-    const { cropper, sinks } = mount(null, export$);
+    const { cropper, sinks } = mountWithCrop(export$);
     const callbacks = [];
     t.mock.method(cropper, "getCroppedCanvas", () => ({
         toBlob: callback => callbacks.push(callback)
@@ -173,7 +184,7 @@ test("ignores pending PNG exports from a stopped subscription", async t => {
 
 test("reports failed encoding and allows a later request to succeed", async t => {
     const export$ = Stream.never();
-    const { cropper, sinks } = mount(null, export$);
+    const { cropper, sinks } = mountWithCrop(export$);
     const blob = new Blob(["crop"], { type: "image/png" });
     const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({
         toBlob(callback) { callback(blob); }
@@ -182,14 +193,17 @@ test("reports failed encoding and allows a later request to succeed", async t =>
     getCanvas.mock.mockImplementationOnce(() => ({
         toBlob() { throw new Error("Canvas is tainted"); }
     }), 1);
+    getCanvas.mock.mockImplementationOnce(() => null, 2);
     const results = capture(sinks.exportResult$);
 
+    export$.shamefullySendNext(null);
     export$.shamefullySendNext(null);
     export$.shamefullySendNext(null);
     await setImmediate();
     assert.deepEqual(results, [
         { ok: false, reason: "encoding-failed" },
-        { ok: false, reason: "encoding-failed" }
+        { ok: false, reason: "encoding-failed" },
+        { ok: false, reason: "not-ready" }
     ]);
 
     export$.shamefullySendNext(null);
