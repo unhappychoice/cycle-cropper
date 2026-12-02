@@ -216,6 +216,32 @@ test("reports failed encoding and allows a later request to succeed", async t =>
     assert.deepEqual(results.at(-1), { ok: true, blob });
 });
 
+test("reports failed canvas capture and allows a later PNG export", async t => {
+    const export$ = Stream.never();
+    const { cropper, sinks } = mount(null, export$);
+    const blob = new Blob(["crop"], { type: "image/png" });
+    const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({
+        toBlob(callback) {
+            callback(blob);
+        }
+    }));
+    getCanvas.mock.mockImplementationOnce(() => {
+        throw new Error("Canvas capture failed");
+    });
+    const results = capture(sinks.exportResult$);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(results, [{ ok: false, reason: "encoding-failed" }]);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(results, [
+        { ok: false, reason: "encoding-failed" },
+        { ok: true, blob }
+    ]);
+});
+
 test("accepts null props and preserves the legacy wheel zoom option", () => {
     const defaultRatio = mount(null).cropper.options.wheelZoomRatio;
     assert.equal(mount().cropper.options.wheelZoomRatio, defaultRatio);
