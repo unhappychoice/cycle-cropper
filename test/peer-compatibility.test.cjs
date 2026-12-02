@@ -5,6 +5,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const root = path.resolve(__dirname, "..");
+const { devDependencies } = require("../package.json");
 const script = require.resolve("./peer-compatibility.cjs");
 
 test("peer checks reuse only the configured cache across runs", t => {
@@ -32,6 +33,7 @@ test("peer checks reuse only the configured cache across runs", t => {
         assert.deepEqual(readdirSync(cwd), ["package.json"]);
         assert.equal(path.dirname(cwd), workspace);
         assert.ok(args.includes(path.join(workspace, "cycle-cropper.tgz")));
+        assert.ok(args.includes(`jsdom@${devDependencies.jsdom}`));
         assert.equal(args.includes("--prefer-offline"), expectedCache === cache);
         mkdirSync(expectedCache, { recursive: true });
         writeFileSync(path.join(expectedCache, "download"), "cached");
