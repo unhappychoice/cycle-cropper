@@ -1,6 +1,5 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
-import sampleCombine from "xstream/extra/sampleCombine";
 import { Actions } from "./intent";
 import { Sinks } from "./interfaces";
 import { toCropperOptions } from "./options";
@@ -12,9 +11,8 @@ export interface State extends EventSinks {
 }
 
 export const model = (actions: Actions): Stream<State> =>
-    actions.onImageElementLoaded$
+    Stream.combine(actions.onImageElementLoaded$.take(1), actions.onPropsLoaded$.take(1))
         .take(1)
-        .compose(sampleCombine(actions.onPropsLoaded$))
         .map<State>(([element, props]) => {
             const crop$ = Stream.never<Cropper.CropEvent>();
             const cropEnd$ = Stream.never<Cropper.CropEndEvent>();
