@@ -1,9 +1,9 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
-import {Actions} from "./intent";
-import {Props} from "./interfaces";
-import {toCropperOptions} from "./options";
+import { Actions } from "./intent";
+import { Props } from "./interfaces";
+import { toCropperOptions } from "./options";
 
 export interface State {
     cropper?: Cropper;
@@ -20,7 +20,9 @@ export const model = (actions: Actions): Stream<State> =>
         // Keep the latest state available even after the inputs complete.
         .compose(mounts$ => Stream.merge(mounts$, Stream.never()))
         .fold((state: State, [element, props]) => {
-            if (state.cropper) { state.cropper.destroy(); }
+            if (state.cropper) {
+                state.cropper.destroy();
+            }
             return createState(element, props);
         }, createState());
 

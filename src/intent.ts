@@ -1,5 +1,5 @@
 import Stream from "xstream";
-import {Props, Sources} from "./interfaces";
+import { Props, Sources } from "./interfaces";
 
 export interface Actions {
     onImageChanged$: Stream<string>;

@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
-const {test} = require("node:test");
-const {setImmediate} = require("node:timers/promises");
+const { test } = require("node:test");
+const { setImmediate } = require("node:timers/promises");
 const Stream = require("xstream").default;
 
 const cropperModule = require.resolve("cropperjs");
@@ -22,9 +22,9 @@ require.cache[cropperModule].exports = class {
     }
 };
 
-const {CropperComponent} = require("../dist/component");
+const { CropperComponent } = require("../dist/component");
 
-const setup = (export$) => {
+const setup = export$ => {
     const elements$ = Stream.create();
     const image$ = Stream.create();
     const props$ = Stream.create();
@@ -42,7 +42,7 @@ const setup = (export$) => {
 };
 
 test("rebinds the cropper and its events when the image is remounted", () => {
-    const {elements$, image$, props$, sinks, croppers} = setup();
+    const { elements$, image$, props$, sinks, croppers } = setup();
     const events = [];
     sinks.crop$.addListener({ next: event => events.push(event) });
 
@@ -73,7 +73,7 @@ test("rebinds the cropper and its events when the image is remounted", () => {
 });
 
 test("only recreates the cropper when the selected element changes", () => {
-    const {elements$, props$, croppers} = setup();
+    const { elements$, props$, croppers } = setup();
     const firstImage = {};
     const secondImage = {};
     elements$.shamefullySendNext([firstImage]);
@@ -94,7 +94,7 @@ test("only recreates the cropper when the selected element changes", () => {
 
 test("exports from the current cropper after remounting", async () => {
     const export$ = Stream.never();
-    const {elements$, props$, sinks, croppers} = setup(export$);
+    const { elements$, props$, sinks, croppers } = setup(export$);
     const results = [];
     const blob = new Blob(["current"], { type: "image/png" });
     sinks.exportResult$.addListener({ next: result => results.push(result) });
@@ -116,5 +116,8 @@ test("exports from the current cropper after remounting", async () => {
     export$.shamefullySendNext(null);
 
     await setImmediate();
-    assert.deepEqual(results, [{ ok: false, reason: "not-ready" }, { ok: true, blob }]);
+    assert.deepEqual(results, [
+        { ok: false, reason: "not-ready" },
+        { ok: true, blob }
+    ]);
 });
