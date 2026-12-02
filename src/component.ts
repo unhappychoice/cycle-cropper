@@ -2,10 +2,10 @@ import Cropper from "cropperjs";
 import Stream from "xstream";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
-import {intent} from "./intent";
-import {ExportResult, Sinks, Sources} from "./interfaces";
-import {model} from "./model";
-import {view} from "./view";
+import { intent } from "./intent";
+import { ExportResult, Sinks, Sources } from "./interfaces";
+import { model } from "./model";
+import { view } from "./view";
 
 export const CropperComponent = (sources: Sources): Sinks => {
     const actions = intent(sources);
@@ -22,25 +22,36 @@ export const CropperComponent = (sources: Sources): Sinks => {
         .compose(sampleCombine(state$))
         .map(([, state]) => exportCrop(state.cropper));
     // Give each subscription cycle its own set of pending encodes.
-    const exportResult$ = Stream.of(exports$)
-        .map(flattenConcurrently)
-        .flatten();
+    const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
     const appliedImages = new WeakMap<Cropper, string>();
-    actions.onImageChanged$
-        .compose(sampleCombine(state$))
-        .addListener({
-            next: ([image, state]) => {
-                // Cropper.js 1.x skips replace while disabled, but omits the flag from its types.
-                const cropper = state.cropper as (Cropper & { disabled?: boolean }) | undefined;
-                if (cropper && !cropper.disabled && image && appliedImages.get(cropper) !== image) {
-                    cropper.replace(image);
-                    appliedImages.set(cropper, image);
-                }
+    actions.onImageChanged$.compose(sampleCombine(state$)).addListener({
+        next: ([image, { cropper }]) => {
+            if (cropper && appliedImages.get(cropper) !== image && replaceImage(cropper, image)) {
+                appliedImages.set(cropper, image);
             }
-        });
+        }
+    });
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$ };
+};
+
+const replaceImage = (cropper: Cropper, url: string): boolean => {
+    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
+    const { sizing, sizingImage, image, disabled } = cropper as Cropper & {
+        sizing?: boolean;
+        sizingImage?: HTMLImageElement;
+        image?: HTMLImageElement;
+        disabled?: boolean;
+    };
+    if (!url || disabled) return false;
+
+    cropper.replace(url);
+    if (sizing) {
+        sizingImage?.remove();
+        image?.remove();
+    }
+    return true;
 };
 
 const exportCrop = (cropper?: Cropper): Stream<ExportResult> => {
