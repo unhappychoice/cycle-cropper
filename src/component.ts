@@ -28,7 +28,7 @@ export const CropperComponent = (sources: Sources): Sinks => {
 
     actions.onImageChanged$
         .compose(sampleCombine(state$))
-        .addListener({ next: ([image, state]) => state.cropper && state.cropper.replace(image) });
+        .addListener({ next: ([image, state]) => state.replaceImage?.(image) });
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$ };
 };

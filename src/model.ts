@@ -6,6 +6,7 @@ import {toCropperOptions} from "./options";
 
 export interface State {
     cropper?: Cropper;
+    replaceImage?: (image: string) => void;
     crop$: Stream<object>;
     cropEnd$: Stream<object>;
     cropMove$: Stream<object>;
@@ -39,9 +40,9 @@ export const model = (actions: Actions): Stream<State> =>
                 zoom
             };
 
-            const cropper = new Cropper(element as HTMLImageElement, options);
+            const { cropper, replaceImage } = createCropper(element as HTMLImageElement, options);
 
-            return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
+            return { cropper, replaceImage, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
         })
         // Keep the mounted cropper available to sinks subscribed after initialization.
         .compose(state$ => Stream.merge(state$, Stream.never<State>()))
@@ -53,3 +54,34 @@ export const model = (actions: Actions): Stream<State> =>
             cropper: undefined,
             zoom$: Stream.never()
         });
+
+const createCropper = (element: HTMLImageElement, options: Cropper.Options) => {
+    const { error } = options;
+    let pendingImages: string[] | undefined;
+
+    const cropper = new Cropper(element, {
+        ...options,
+        error: typeof error === "function" ? function (this: HTMLImageElement, event) {
+            if (!pendingImages) {
+                const images: string[] = [];
+                pendingImages = images;
+                // Cropper stops the failed load after dispatching the error event.
+                queueMicrotask(() => {
+                    pendingImages = undefined;
+                    images.forEach(image => cropper.replace(image));
+                });
+            }
+            error.call(this, event);
+        } : error
+    });
+
+    const replaceImage = (image: string) => {
+        if (pendingImages) {
+            pendingImages.push(image);
+        } else {
+            cropper.replace(image);
+        }
+    };
+
+    return { cropper, replaceImage };
+};

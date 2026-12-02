@@ -89,6 +89,22 @@ test("shares the mounted cropper and its events with late subscribers", t => {
     assert.equal(init.mock.callCount(), 1);
 });
 
+test("applies queued image updates in emission order after the error callback", async t => {
+    const fallback = "https://example.test/fallback.png";
+    const next = "https://example.test/next.png";
+    const { cropper, element, image$ } = mount({
+        error() { image$.shamefullySendNext(fallback); }
+    });
+    const load = t.mock.method(cropper, "load", () => {});
+    cropper.options.error.call(element, { type: "error" });
+    image$.shamefullySendNext(next);
+    assert.equal(load.mock.callCount(), 0);
+
+    await Promise.resolve();
+    assert.deepEqual(load.mock.calls.map(call => call.arguments), [[fallback], [next]]);
+    assert.equal(element.src, next);
+});
+
 test("reports requests before mounting and while the image is loading", async () => {
     const export$ = Stream.never();
     const { element, element$, sinks } = setup(null, export$);

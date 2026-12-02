@@ -1,11 +1,16 @@
 import { DOMSource, VNode, makeDOMDriver } from "@cycle/dom";
-import { run } from "@cycle/run";
+import { setup } from "@cycle/run";
 import { CropperComponent, Sinks, Sources } from "cycle-cropper";
 import xs from "xstream";
 
-export const render = () => run(({ DOM }: { DOM: DOMSource }) => {
-    const sources: Sources = { DOM, image$: xs.never(), props$: xs.of({}) };
-    const sinks: Sinks = CropperComponent(sources);
-    const vnodes: xs<VNode> = sinks.DOM;
-    return { DOM: vnodes };
-}, { DOM: makeDOMDriver("#app") });
+export const render = (inputs: Omit<Sources, "DOM">) => {
+    let exportResult$: Sinks["exportResult$"];
+    const { run } = setup(({ DOM }: { DOM: DOMSource }) => {
+        const sources: Sources = { DOM, ...inputs };
+        const sinks: Sinks = CropperComponent(sources);
+        const vnodes: xs<VNode> = sinks.DOM;
+        exportResult$ = sinks.exportResult$;
+        return { DOM: vnodes };
+    }, { DOM: makeDOMDriver("#app") });
+    return { run, exportResult$ };
+};
