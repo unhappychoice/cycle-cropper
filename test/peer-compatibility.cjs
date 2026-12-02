@@ -3,6 +3,7 @@ const { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require(
 const path = require("node:path");
 
 const root = path.join(__dirname, "..");
+const jsdomVersion = require("../package.json").devDependencies.jsdom;
 const workspace = mkdtempSync(path.join(root, "node_modules", ".consumer-"));
 const env = { ...process.env, npm_config_cache: path.join(workspace, "cache") };
 const compiler = path.join(root, "node_modules", ".bin", "tsc");
@@ -27,7 +28,7 @@ try {
         console.log(`Testing @cycle/dom@${version}`);
         execFileSync("npm", [
             "install", "--strict-peer-deps", "--no-audit", "--no-fund",
-            tarball, `@cycle/dom@${version}`, "jsdom@26.1.0"
+            tarball, `@cycle/dom@${version}`, `jsdom@${jsdomVersion}`
         ], options);
         ["render.cjs", "tsconfig.json"].forEach(file => {
             copyFileSync(path.join(__dirname, file), path.join(cwd, file));

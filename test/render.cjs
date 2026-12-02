@@ -11,9 +11,11 @@ async function main() {
     });
     // Node does not load CSS. A browser build handles the package's stylesheet import.
     require.extensions[".css"] = () => {};
-    await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
-
     try {
+        if (window.document.readyState !== "complete") {
+            await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+        }
+
         const Cropper = require("cropperjs");
         const { run, dispose, cropper$ } = require("./consumer").setupConsumer();
         const { promise, resolve, reject } = Promise.withResolvers();

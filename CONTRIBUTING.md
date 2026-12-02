@@ -2,8 +2,8 @@
 
 ## Set up your checkout
 
-Fork the repository on GitHub and clone your fork. Use Node.js 24 and
-Yarn 1.22.22 to match the test workflow.
+Fork the repository on GitHub and clone your fork. To match the test workflow,
+use Node.js 24.15.0 or later in the 24.x series and Yarn 1.22.22.
 
 ```sh
 yarn install --frozen-lockfile
