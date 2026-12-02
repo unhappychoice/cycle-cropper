@@ -1,8 +1,8 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import sampleCombine from "xstream/extra/sampleCombine";
-import {Actions} from "./intent";
-import {toCropperOptions} from "./options";
+import { Actions } from "./intent";
+import { toCropperOptions } from "./options";
 
 export interface State {
     cropper?: Cropper;

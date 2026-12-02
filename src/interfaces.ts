@@ -1,10 +1,10 @@
-import {DOMSource, VNode} from "@cycle/dom";
+import { DOMSource, VNode } from "@cycle/dom";
 import Cropper from "cropperjs";
 import Stream from "xstream";
 
 export interface Sources {
     DOM: DOMSource;
-    props$: Stream<Props|null|undefined>;
+    props$: Stream<Props | null | undefined>;
     image$: Stream<string>;
     export$?: Stream<unknown>;
 }
@@ -20,9 +20,7 @@ export interface Sinks {
     exportResult$: Stream<ExportResult>;
 }
 
-export type ExportResult =
-    | { ok: true; blob: Blob }
-    | { ok: false; reason: "not-ready" | "encoding-failed" | "busy" };
+export type ExportResult = { ok: true; blob: Blob } | { ok: false; reason: "not-ready" | "encoding-failed" | "busy" };
 
 type HandledEvents = "crop" | "cropend" | "cropmove" | "cropstart" | "zoom";
 
