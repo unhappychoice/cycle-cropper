@@ -13,11 +13,14 @@ yarn install --frozen-lockfile
 
 ```sh
 yarn lint
+yarn format:check
 yarn test
 ```
 
-`yarn lint` runs Oxlint on `src/`. `yarn test` builds the TypeScript package
-and runs the Node.js test suite with coverage thresholds. Component tests
+`yarn lint` runs Oxlint on `src/`. `yarn format:check` checks the TypeScript
+source, root declaration file, and CommonJS tests with Prettier. Run
+`yarn format` to apply the formatting. `yarn test` builds the TypeScript
+package and runs the Node.js test suite with coverage thresholds. Component tests
 live in [test/component.test.cjs](test/component.test.cjs).
 Run `yarn test:peer-compatibility` for the packed-package compatibility check,
 which downloads peer dependencies from the npm registry.
@@ -27,4 +30,5 @@ which downloads peer dependencies from the npm registry.
 Create a branch in your fork, make the change, and run the checks above.
 Open a pull request against `master` in `unhappychoice/cycle-cropper`.
 Describe what changed and how you verified it. GitHub Actions runs
-both test commands on pull requests.
+lint, formatting checks, and both test commands on pull requests and pushes
+to `master`.

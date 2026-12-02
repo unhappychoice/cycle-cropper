@@ -9,37 +9,50 @@ const workspace = mkdtempSync(path.join(root, "node_modules", ".consumer-"));
 const env = { ...process.env, npm_config_cache: path.join(workspace, "cache") };
 const compiler = path.join(root, "node_modules", ".bin", "tsc");
 const runMinimum = "5.2.0";
-const versions = [
-    "22.2.0", "22.3.0", "22.4.0", "22.6.0", "22.7.0", "22.8.0",
-    "23.0.0", "23.1.0"
-];
+const versions = ["22.2.0", "22.3.0", "22.4.0", "22.6.0", "22.7.0", "22.8.0", "23.0.0", "23.1.0"];
 
 function installConsumer(tarball, domVersion, runVersion, stdio) {
     const cwd = path.join(workspace, `dom-${domVersion}-run-${runVersion}`);
     mkdirSync(cwd);
-    writeFileSync(path.join(cwd, "package.json"), JSON.stringify({
-        name: "cycle-cropper-consumer",
-        private: true
-    }));
-    execFileSync("npm", [
-        "install", "--strict-peer-deps", "--no-audit", "--no-fund",
-        tarball, `@cycle/dom@${domVersion}`, `@cycle/run@${runVersion}`, `jsdom@${jsdomVersion}`
-    ], { cwd, env, stdio, encoding: "utf8" });
+    writeFileSync(
+        path.join(cwd, "package.json"),
+        JSON.stringify({
+            name: "cycle-cropper-consumer",
+            private: true
+        })
+    );
+    execFileSync(
+        "npm",
+        [
+            "install",
+            "--strict-peer-deps",
+            "--no-audit",
+            "--no-fund",
+            tarball,
+            `@cycle/dom@${domVersion}`,
+            `@cycle/run@${runVersion}`,
+            `jsdom@${jsdomVersion}`
+        ],
+        { cwd, env, stdio, encoding: "utf8" }
+    );
     return cwd;
 }
 
 try {
-    const [{ filename }] = JSON.parse(execFileSync("npm", [
-        "pack", "--json", "--pack-destination", workspace
-    ], { cwd: root, env, encoding: "utf8" }));
+    const [{ filename }] = JSON.parse(
+        execFileSync("npm", ["pack", "--json", "--pack-destination", workspace], { cwd: root, env, encoding: "utf8" })
+    );
     const tarball = path.join(workspace, filename);
     ["5.0.0", "5.1.0"].forEach(version => {
         console.log(`Checking that @cycle/run@${version} is rejected`);
-        assert.throws(() => installConsumer(tarball, "23.1.0", version, "pipe"), error => {
-            assert.match(error.stderr ?? "", /\bERESOLVE\b/);
-            assert.match(error.stderr, /peer @cycle\/run@"\^5\.2\.0" from cycle-cropper@/);
-            return true;
-        });
+        assert.throws(
+            () => installConsumer(tarball, "23.1.0", version, "pipe"),
+            error => {
+                assert.match(error.stderr ?? "", /\bERESOLVE\b/);
+                assert.match(error.stderr, /peer @cycle\/run@"\^5\.2\.0" from cycle-cropper@/);
+                return true;
+            }
+        );
     });
     versions.forEach(version => {
         console.log(`Testing @cycle/dom@${version} with @cycle/run@${runMinimum}`);
