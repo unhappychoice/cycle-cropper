@@ -33,7 +33,7 @@
   },
   "peerDependencies": {
     "@cycle/dom": "^22.2.0 || ^23.0.0",
-    "@cycle/run": "^5.*",
+    "@cycle/run": "^5.2.0",
     "xstream": "^11.*"
   },
   "devDependencies": {
