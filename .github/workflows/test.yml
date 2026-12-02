@@ -21,4 +21,10 @@ jobs:
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn lint
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn format:check
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn test
+      - uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/cycle-cropper-npm/_cacache
+          key: peer-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'yarn.lock', 'test/peer-compatibility.cjs') }}
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn test:peer-compatibility
+        env:
+          PEER_COMPATIBILITY_NPM_CACHE: ${{ runner.temp }}/cycle-cropper-npm
