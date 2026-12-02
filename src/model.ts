@@ -1,8 +1,8 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import sampleCombine from "xstream/extra/sampleCombine";
-import {Actions} from "./intent";
-import {toCropperOptions} from "./options";
+import { Actions } from "./intent";
+import { toCropperOptions } from "./options";
 
 export interface State {
     cropper?: Cropper;
@@ -59,16 +59,29 @@ export const model = (actions: Actions): Stream<State> => {
             zoom$: Stream.never()
         });
 
-    actions.onImageChanged$
-        .compose(sampleCombine(state$))
-        .addListener({
-            next: ([image, state]) => {
-                latestImage = image;
-                if (state.cropper) {
-                    state.cropper.replace(image);
-                }
+    actions.onImageChanged$.compose(sampleCombine(state$)).addListener({
+        next: ([image, state]) => {
+            latestImage = image;
+            if (state.cropper) {
+                replaceImage(state.cropper, image);
             }
-        });
+        }
+    });
 
     return state$;
+};
+
+const replaceImage = (cropper: Cropper, url: string): void => {
+    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
+    const { sizing, sizingImage, image, disabled } = cropper as Cropper & {
+        sizing?: boolean;
+        sizingImage?: HTMLImageElement;
+        image?: HTMLImageElement;
+        disabled?: boolean;
+    };
+    cropper.replace(url);
+    if (sizing && url && !disabled) {
+        sizingImage?.remove();
+        image?.remove();
+    }
 };
