@@ -87,8 +87,11 @@ retry with another click. `export$` is optional.
 
 ### Tests
 
-Use Node.js 24 and Yarn 1.22.22. Run `yarn install --frozen-lockfile` to install dependencies,
-then `yarn test` to build the package, run the full suite, and report coverage.
+Use Node.js 24.15.0 or later in the 24.x series and Yarn 1.22.22.
+Run `yarn install --frozen-lockfile` to install dependencies, then `yarn test`
+to build the package, run the test suite offline, and report coverage.
+Run `yarn test:peer-compatibility` to also check the packed package against supported
+peer dependency versions. This check downloads dependencies from the npm registry.
 
 ### License
 
