@@ -13,13 +13,16 @@ async function main() {
     });
     // Node does not load CSS. A browser build handles the package's stylesheet import.
     require.extensions[".css"] = () => {};
-    await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
-
     try {
+        if (window.document.readyState !== "complete") {
+            await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+        }
+
         const image$ = xs.never();
         const export$ = xs.never();
         const invalid = "data:image/png;base64,invalid";
-        const fallback = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+        const fallback =
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
         const props$ = xs.of({
             autoCrop: false,
             checkOrientation: false,
@@ -29,15 +32,34 @@ async function main() {
                 image$.shamefullySendNext(fallback);
             }
         });
-        const { run, exportResult$ } = require("./consumer").render({ image$, props$, export$ });
-        const dispose = run();
+        const Cropper = require("cropperjs");
+        const { run, dispose, cropper$, exportResult$ } = require("./consumer").setupConsumer({
+            image$,
+            props$,
+            export$
+        });
+        const { promise, resolve, reject } = Promise.withResolvers();
+        const timeout = setTimeout(() => reject(new Error("Timed out waiting for cropper$ to emit a Cropper")), 2000);
+        const subscription = cropper$
+            .filter(cropper => cropper != null)
+            .take(1)
+            .subscribe({ next: resolve, error: reject });
         try {
-            await new Promise(resolve => setImmediate(resolve));
-            const image = document.querySelector("#app .cropper-container > #cropper-image");
-            assert.ok(image instanceof window.HTMLImageElement);
-            await checkFallback(window, image, image$, invalid, fallback);
-            await checkExport(window, export$, exportResult$, fallback);
+            const stop = run();
+            try {
+                const cropper = await promise;
+                const image = document.querySelector("#app .cropper-container > #cropper-image");
+                assert.ok(image instanceof window.HTMLImageElement);
+                assert.ok(cropper instanceof Cropper);
+                assert.strictEqual(cropper.element, image);
+                await checkFallback(window, image, image$, invalid, fallback);
+                await checkExport(window, export$, exportResult$, fallback);
+            } finally {
+                stop();
+            }
         } finally {
+            clearTimeout(timeout);
+            subscription.unsubscribe();
             dispose();
         }
     } finally {
@@ -47,7 +69,13 @@ async function main() {
 
 async function checkFallback(window, image, image$, invalid, fallback) {
     let ready = false;
-    image.addEventListener("ready", () => { ready = true; }, { once: true });
+    image.addEventListener(
+        "ready",
+        () => {
+            ready = true;
+        },
+        { once: true }
+    );
     image$.shamefullySendNext(invalid);
     const failed = image.nextElementSibling;
     assert.equal(failed.src, invalid);
@@ -68,8 +96,15 @@ async function checkExport(window, export$, exportResult$, fallback) {
     const blob = new window.Blob(["image"], { type: "image/png" });
     const canvas = window.HTMLCanvasElement.prototype;
     canvas.getContext = () => ({
-        fillRect() {}, save() {}, translate() {}, rotate() {}, scale() {}, restore() {},
-        drawImage(image) { assert.equal(image.src, fallback); }
+        fillRect() {},
+        save() {},
+        translate() {},
+        rotate() {},
+        scale() {},
+        restore() {},
+        drawImage(image) {
+            assert.equal(image.src, fallback);
+        }
     });
     canvas.toBlob = (callback, type) => {
         assert.equal(type, "image/png");

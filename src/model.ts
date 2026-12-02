@@ -1,8 +1,8 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import sampleCombine from "xstream/extra/sampleCombine";
-import {Actions} from "./intent";
-import {toCropperOptions} from "./options";
+import { Actions } from "./intent";
+import { toCropperOptions } from "./options";
 
 export interface State {
     cropper?: Cropper;
@@ -61,27 +61,45 @@ const createCropper = (element: HTMLImageElement, options: Cropper.Options) => {
 
     const cropper = new Cropper(element, {
         ...options,
-        error: typeof error === "function" ? function (this: HTMLImageElement, event) {
-            if (!pendingImages) {
-                const images: string[] = [];
-                pendingImages = images;
-                // Cropper stops the failed load after dispatching the error event.
-                queueMicrotask(() => {
-                    pendingImages = undefined;
-                    images.forEach(image => cropper.replace(image));
-                });
-            }
-            error.call(this, event);
-        } : error
+        error:
+            typeof error === "function"
+                ? function (this: HTMLImageElement, event) {
+                      if (!pendingImages) {
+                          const images: string[] = [];
+                          pendingImages = images;
+                          // Cropper stops the failed load after dispatching the error event.
+                          queueMicrotask(() => {
+                              pendingImages = undefined;
+                              images.forEach(replaceImage);
+                          });
+                      }
+                      error.call(this, event);
+                  }
+                : error
     });
 
     const replaceImage = (image: string) => {
         if (pendingImages) {
             pendingImages.push(image);
         } else {
-            cropper.replace(image);
+            replaceCropperImage(cropper, image);
         }
     };
 
     return { cropper, replaceImage };
+};
+
+const replaceCropperImage = (cropper: Cropper, url: string): void => {
+    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
+    const { sizing, sizingImage, image, disabled } = cropper as Cropper & {
+        sizing?: boolean;
+        sizingImage?: HTMLImageElement;
+        image?: HTMLImageElement;
+        disabled?: boolean;
+    };
+    cropper.replace(url);
+    if (sizing && url && !disabled) {
+        sizingImage?.remove();
+        image?.remove();
+    }
 };
