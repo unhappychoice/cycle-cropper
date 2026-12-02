@@ -2,9 +2,9 @@ import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
 import sampleCombine from "xstream/extra/sampleCombine";
-import {Actions} from "./intent";
-import {Props} from "./interfaces";
-import {toCropperOptions} from "./options";
+import { Actions } from "./intent";
+import { Props } from "./interfaces";
+import { toCropperOptions } from "./options";
 
 export interface State {
     cropper?: Cropper;
@@ -21,18 +21,20 @@ export const model = (actions: Actions): Stream<State> => {
         .compose(sampleCombine(actions.onPropsLoaded$))
         .startWith(undefined);
 
-    return Stream.combine(actions.onImageChanged$.startWith(undefined), mount$)
-        .fold((state, [image, mount]) => {
-            if (!mount) return state;
-            if (!state.cropper) return createState(mount[0] as HTMLImageElement, mount[1], image);
+    return (
+        Stream.combine(actions.onImageChanged$.startWith(undefined), mount$)
+            .fold((state, [image, mount]) => {
+                if (!mount) return state;
+                if (!state.cropper) return createState(mount[0] as HTMLImageElement, mount[1], image);
 
-            state.cropper.replace(image);
-            return state;
-        }, initialState())
-        .compose(dropRepeats())
-        // Keep the mounted cropper available to sinks subscribed after initialization.
-        .compose(state$ => Stream.merge(state$, Stream.never<State>()))
-        .remember();
+                if (image !== undefined) replaceImage(state.cropper, image);
+                return state;
+            }, initialState())
+            .compose(dropRepeats())
+            // Keep the mounted cropper available to sinks subscribed after initialization.
+            .compose(state$ => Stream.merge(state$, Stream.never<State>()))
+            .remember()
+    );
 };
 
 const initialState = (): State => ({
@@ -69,4 +71,19 @@ const createState = (element: HTMLImageElement, props: Props, image?: string): S
     const cropper = new Cropper(element, options);
 
     return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
+};
+
+const replaceImage = (cropper: Cropper, url: string): void => {
+    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
+    const { sizing, sizingImage, image, disabled } = cropper as Cropper & {
+        sizing?: boolean;
+        sizingImage?: HTMLImageElement;
+        image?: HTMLImageElement;
+        disabled?: boolean;
+    };
+    cropper.replace(url);
+    if (sizing && url && !disabled) {
+        sizingImage?.remove();
+        image?.remove();
+    }
 };

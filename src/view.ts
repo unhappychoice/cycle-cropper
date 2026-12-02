@@ -1,4 +1,4 @@
-import {div, img, VNode} from "@cycle/dom";
+import { div, img, VNode } from "@cycle/dom";
 import Stream from "xstream";
 
 export const view = (imageSelector: string): Stream<VNode> =>

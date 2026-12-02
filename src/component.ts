@@ -2,10 +2,10 @@ import Cropper from "cropperjs";
 import Stream from "xstream";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
-import {intent} from "./intent";
-import {ExportResult, Sinks, Sources} from "./interfaces";
-import {model} from "./model";
-import {view} from "./view";
+import { intent } from "./intent";
+import { ExportResult, Sinks, Sources } from "./interfaces";
+import { model } from "./model";
+import { view } from "./view";
 
 let nextImageId = 0;
 
@@ -25,9 +25,7 @@ export const CropperComponent = (sources: Sources): Sinks => {
         .compose(sampleCombine(state$))
         .map(([, state]) => exportCrop(state.cropper));
     // Give each subscription cycle its own set of pending encodes.
-    const exportResult$ = Stream.of(exports$)
-        .map(flattenConcurrently)
-        .flatten();
+    const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
     state$.addListener({});
 
