@@ -9,15 +9,33 @@ async function main() {
         Element: window.Element,
         MutationObserver: window.MutationObserver
     });
-    await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
-
     try {
-        const dispose = require("./consumer").render();
+        if (window.document.readyState !== "complete") {
+            await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+        }
+
+        const Cropper = require("cropperjs");
+        const { run, dispose, cropper$ } = require("./consumer").setupConsumer();
+        const { promise, resolve, reject } = Promise.withResolvers();
+        const timeout = setTimeout(() => reject(new Error("Timed out waiting for cropper$ to emit a Cropper")), 2000);
+        const subscription = cropper$
+            .filter(cropper => cropper != null)
+            .take(1)
+            .subscribe({ next: resolve, error: reject });
         try {
-            await new Promise(resolve => setImmediate(resolve));
-            const image = document.querySelector("#app .cropper-container > #cropper-image");
-            assert.ok(image instanceof window.HTMLImageElement);
+            const stop = run();
+            try {
+                const cropper = await promise;
+                const image = document.querySelector("#app .cropper-container > #cropper-image");
+                assert.ok(image instanceof window.HTMLImageElement);
+                assert.ok(cropper instanceof Cropper);
+                assert.strictEqual(cropper.element, image);
+            } finally {
+                stop();
+            }
         } finally {
+            clearTimeout(timeout);
+            subscription.unsubscribe();
             dispose();
         }
     } finally {
