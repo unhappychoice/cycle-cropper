@@ -1,9 +1,9 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import sampleCombine from "xstream/extra/sampleCombine";
-import {Sinks} from "./interfaces";
-import {Actions} from "./intent";
-import {toCropperOptions} from "./options";
+import { Actions } from "./intent";
+import { Sinks } from "./interfaces";
+import { toCropperOptions } from "./options";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
