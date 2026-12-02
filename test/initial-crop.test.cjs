@@ -1,9 +1,9 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {setImmediate} = require("node:timers/promises");
+const { setImmediate } = require("node:timers/promises");
 const Cropper = require("cropperjs");
-const {default: Stream} = require("xstream");
-const {CropperComponent} = require("../dist/component");
+const { default: Stream } = require("xstream");
+const { CropperComponent } = require("../dist/component");
 
 test("passes saved crop data to the first load and clears it on replacement", t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
@@ -15,7 +15,7 @@ test("passes saved crop data to the first load and clears it on replacement", t 
     const element = createImageElement();
     const element$ = Stream.create();
     const image$ = Stream.create();
-    const {cropper$} = CropperComponent({
+    const { cropper$ } = CropperComponent({
         DOM: { select: () => ({ element: () => element$ }) },
         image$,
         props$: Stream.of({ data: savedCrop })
@@ -39,7 +39,7 @@ test("keeps the cropper available when the image URL arrives before mount", t =>
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
     const element$ = Stream.create();
     const load = t.mock.method(Cropper.prototype, "load", () => {});
-    const {cropper$} = CropperComponent({
+    const { cropper$ } = CropperComponent({
         DOM: { select: () => ({ element: () => element$ }) },
         image$: Stream.of("first.png"),
         props$: Stream.of({ data: savedCrop })
@@ -70,7 +70,7 @@ test("exports from the first cropper after waiting for an image with saved crop 
             }
         };
     });
-    const {exportResult$} = CropperComponent({
+    const { exportResult$ } = CropperComponent({
         DOM: { select: () => ({ element: () => Stream.of(createImageElement()) }) },
         image$,
         props$: Stream.of({ data: savedCrop }),
@@ -84,13 +84,20 @@ test("exports from the first cropper after waiting for an image with saved crop 
     export$.shamefullySendNext(null);
 
     await setImmediate();
-    assert.deepEqual(results, [{ ok: false, reason: "not-ready" }, { ok: true, blob }]);
+    assert.deepEqual(results, [
+        { ok: false, reason: "not-ready" },
+        { ok: true, blob }
+    ]);
 });
 
 function createImageElement() {
     return {
         tagName: "IMG",
-        getAttribute(name) { return this[name]; },
-        setAttribute(name, value) { this[name] = value; }
+        getAttribute(name) {
+            return this[name];
+        },
+        setAttribute(name, value) {
+            this[name] = value;
+        }
     };
 }
