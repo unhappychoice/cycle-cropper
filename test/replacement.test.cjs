@@ -90,7 +90,6 @@ test("removes pending sizing images when the cropper is remounted", t => {
 
     element.remove();
     elements$.shamefullySendNext([]);
-    assert.equal(currentCropper(), undefined);
     assert.equal(clone.isConnected, false);
     assert.equal(sizingImage.isConnected, false);
     sizingImage.dispatchEvent(new window.Event("load"));

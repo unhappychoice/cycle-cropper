@@ -36,11 +36,16 @@ function setup(props$, export$) {
 function mount(props, export$) {
     const { element, elements$, image$, selectors, sinks } = setup(Stream.of(props), export$);
     const croppers = capture(sinks.cropper$);
+    assert.deepEqual(croppers, []);
     elements$.shamefullySendNext([element]);
 
-    const cropper = croppers.at(-1);
+    assert.equal(croppers.length, 1);
+    const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
     assert.equal(cropper.element, element);
+    const lateCroppers = capture(sinks.cropper$);
+    assert.equal(lateCroppers.length, 1);
+    assert.equal(lateCroppers[0], cropper);
     return { cropper, element, image$, selectors, sinks };
 }
 
@@ -271,17 +276,17 @@ test("initializes the current image when props arrive after the image mounts", (
 
     elements$.shamefullySendNext([element]);
     elements$.shamefullySendNext([currentElement]);
-    assert.deepEqual(croppers, [undefined]);
+    assert.deepEqual(croppers, []);
 
     props$.shamefullySendNext({ aspectRatio: 2 });
-    const cropper = croppers[1];
+    const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
     assert.equal(cropper.element, currentElement);
     assert.equal(cropper.options.aspectRatio, 2);
 
     props$.shamefullySendNext({ aspectRatio: 3 });
     elements$.shamefullySendNext([currentElement]);
-    assert.deepEqual(croppers, [undefined, cropper]);
+    assert.deepEqual(croppers, [cropper]);
 });
 
 test("initializes with the first props when they arrive before the image", () => {
@@ -291,11 +296,11 @@ test("initializes with the first props when they arrive before the image", () =>
 
     props$.shamefullySendNext({ aspectRatio: 2 });
     props$.shamefullySendNext({ aspectRatio: 3 });
-    assert.deepEqual(croppers, [undefined]);
+    assert.deepEqual(croppers, []);
 
     elements$.shamefullySendNext([element]);
-    assert.equal(croppers.length, 2);
-    const cropper = croppers[1];
+    assert.equal(croppers.length, 1);
+    const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
     assert.equal(cropper.element, element);
     assert.equal(cropper.options.aspectRatio, 2);

@@ -55,12 +55,13 @@ test("rebinds the cropper and its events when the image is remounted", () => {
 
     elements$.shamefullySendNext([]);
     assert.equal(firstCropper.destroyed, true);
-    assert.equal(croppers.at(-1), undefined);
+    assert.deepEqual(croppers, [firstCropper]);
     image$.shamefullySendNext("/hidden.png");
 
     elements$.shamefullySendNext([secondImage]);
     const secondCropper = croppers.at(-1);
     assert.notEqual(secondCropper, firstCropper);
+    assert.deepEqual(croppers, [firstCropper, secondCropper]);
     assert.equal(secondImage.src, "/hidden.png");
     image$.shamefullySendNext("/second.png");
     assert.equal(firstImage.src, "/first.png");
@@ -83,7 +84,7 @@ test("only recreates the cropper when the selected element changes", () => {
 
     elements$.shamefullySendNext([firstImage]);
     props$.shamefullySendNext({ aspectRatio: 2 });
-    assert.deepEqual(croppers, [undefined, firstCropper]);
+    assert.deepEqual(croppers, [firstCropper]);
     assert.equal(firstCropper.destroyed, undefined);
 
     elements$.shamefullySendNext([secondImage]);
