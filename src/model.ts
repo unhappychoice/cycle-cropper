@@ -1,7 +1,6 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
-import sampleCombine from "xstream/extra/sampleCombine";
 import { Actions } from "./intent";
 import { Props } from "./interfaces";
 import { toCropperOptions } from "./options";
@@ -16,16 +15,17 @@ export interface State {
 }
 
 export const model = (actions: Actions): Stream<State> => {
-    const mount$ = actions.onImageElementLoaded$
-        .take(1)
-        .compose(sampleCombine(actions.onPropsLoaded$))
-        .startWith(undefined);
+    // Let a shared synchronous props stream complete for each sibling subscription.
+    const firstProps$ = actions.onPropsLoaded$
+        .fold<{ props: Props } | undefined>((first, props) => first ?? { props }, undefined)
+        .filter(first => first !== undefined);
+    const mount$ = Stream.combine(actions.onImageElementLoaded$.take(1), firstProps$).take(1).startWith(undefined);
 
     return (
         Stream.combine(actions.onImageChanged$.startWith(undefined), mount$)
             .fold((state, [image, mount]) => {
                 if (!mount) return state;
-                if (!state.cropper) return createState(mount[0] as HTMLImageElement, mount[1], image);
+                if (!state.cropper) return createState(mount[0] as HTMLImageElement, mount[1].props, image);
 
                 if (image !== undefined) replaceImage(state.cropper, image);
                 return state;

@@ -14,7 +14,7 @@ function capture(stream) {
     return values;
 }
 
-function setup(props, export$, image$ = Stream.never()) {
+function setup(props$, export$, image$ = Stream.never()) {
     const element = { tagName: "IMG", getAttribute: () => null };
     const element$ = Stream.never();
     const selectors = [];
@@ -26,14 +26,14 @@ function setup(props, export$, image$ = Stream.never()) {
             }
         },
         image$,
-        props$: Stream.of(props),
+        props$,
         export$
     });
     return { element, element$, image$, selectors, sinks };
 }
 
 function mount(props, export$) {
-    const { element, element$, image$, selectors, sinks } = setup(props, export$);
+    const { element, element$, image$, selectors, sinks } = setup(Stream.of(props), export$);
     const croppers = capture(sinks.cropper$);
     element$.shamefullySendNext(element);
 
@@ -97,7 +97,7 @@ test("shares the mounted cropper and its events with late subscribers", t => {
 
 test("reports requests before mounting and while the image is loading", async () => {
     const export$ = Stream.never();
-    const { element, element$, sinks } = setup(null, export$);
+    const { element, element$, sinks } = setup(Stream.of(null), export$);
     const results = capture(sinks.exportResult$);
     export$.shamefullySendNext(null);
     element$.shamefullySendNext(element);
@@ -121,7 +121,7 @@ test("completes the result stream without an export source", () => {
 
 test("exports a PNG after the initial image stream completes", async t => {
     const export$ = Stream.never();
-    const { element, element$, sinks } = setup(null, export$, Stream.of("/initial.png"));
+    const { element, element$, sinks } = setup(Stream.of(null), export$, Stream.of("/initial.png"));
     const croppers = capture(sinks.cropper$);
     element$.shamefullySendNext(element);
     const cropper = croppers.at(-1);
@@ -280,4 +280,44 @@ test("preserves explicit zero and false cropper options", () => {
     assert.equal(cropper.options.zoomOnWheel, false);
     assert.equal(cropper.options.wheelZoomRatio, 0);
     assert.equal(mount({ wheelZoomRation: 0 }).cropper.options.wheelZoomRatio, 0);
+});
+
+test("initializes once when props arrive after the image mounts", () => {
+    const props$ = Stream.never();
+    const image$ = Stream.never();
+    const { element, element$, sinks } = setup(props$, undefined, image$);
+    const croppers = capture(sinks.cropper$);
+
+    element$.shamefullySendNext(element);
+    element$.shamefullySendNext({ ...element });
+    assert.deepEqual(croppers, [undefined]);
+
+    image$.shamefullySendNext("/while-waiting.png");
+    props$.shamefullySendNext({ aspectRatio: 2 });
+    const cropper = croppers[1];
+    assert.ok(cropper instanceof Cropper);
+    assert.equal(cropper.element, element);
+    assert.equal(element.src, "/while-waiting.png");
+    assert.equal(cropper.options.aspectRatio, 2);
+
+    props$.shamefullySendNext({ aspectRatio: 3 });
+    element$.shamefullySendNext({ ...element });
+    assert.deepEqual(croppers, [undefined, cropper]);
+});
+
+test("initializes with the first props when they arrive before the image", () => {
+    const props$ = Stream.never();
+    const { element, element$, sinks } = setup(props$);
+    const croppers = capture(sinks.cropper$);
+
+    props$.shamefullySendNext({ aspectRatio: 2 });
+    props$.shamefullySendNext({ aspectRatio: 3 });
+    assert.deepEqual(croppers, [undefined]);
+
+    element$.shamefullySendNext(element);
+    assert.equal(croppers.length, 2);
+    const cropper = croppers[1];
+    assert.ok(cropper instanceof Cropper);
+    assert.equal(cropper.element, element);
+    assert.equal(cropper.options.aspectRatio, 2);
 });
