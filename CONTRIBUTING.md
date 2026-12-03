@@ -30,5 +30,5 @@ which downloads peer dependencies from the npm registry.
 Create a branch in your fork, make the change, and run the checks above.
 Open a pull request against `master` in `unhappychoice/cycle-cropper`.
 Describe what changed and how you verified it. GitHub Actions runs
-lint, formatting checks, and both test commands on pull requests and pushes
-to `master`.
+lint, formatting checks, unit tests, and packed-consumer checks on pull requests
+and pushes to `master`. The packed-consumer checks reuse the output built by `yarn test`.
