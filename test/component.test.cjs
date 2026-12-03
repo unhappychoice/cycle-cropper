@@ -1,12 +1,9 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { setImmediate, setTimeout } = require("node:timers/promises");
+const { CropperComponent } = require("..");
 const Cropper = require("cropperjs");
 const { default: Stream } = require("xstream");
-
-require.extensions[".css"] = () => {};
-const { CropperComponent } = require("..");
-delete require.extensions[".css"];
 
 function capture(stream) {
     const values = [];
@@ -164,13 +161,17 @@ test("completes the result stream without an export source", () => {
     assert.deepEqual(events, ["complete"]);
 });
 
-test("captures only on request and delivers overlapping PNG exports", async t => {
+test("captures only on request and delivers pending PNG exports after requests complete", async t => {
     const export$ = Stream.never();
     const { cropper, sinks } = mount(null, export$);
     const callbacks = [];
     const toBlob = t.mock.fn(callback => callbacks.push(callback));
     const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({ toBlob }));
-    const results = capture(sinks.exportResult$);
+    const events = [];
+    sinks.exportResult$.addListener({
+        next: result => events.push(result),
+        complete: () => events.push("complete")
+    });
 
     cropper.options.crop({ type: "crop" });
     assert.equal(getCanvas.mock.callCount(), 0);
@@ -181,17 +182,19 @@ test("captures only on request and delivers overlapping PNG exports", async t =>
         toBlob.mock.calls.map(call => call.arguments[1]),
         ["image/png", "image/png"]
     );
-    assert.deepEqual(results, []);
+    export$.shamefullySendComplete();
+    await setImmediate();
+    assert.deepEqual(events, []);
 
     const first = new Blob(["first"], { type: "image/png" });
     const second = new Blob(["second"], { type: "image/png" });
     callbacks[1](second);
+    await setImmediate();
+    assert.deepEqual(events, [{ ok: true, blob: second }]);
+
     callbacks[0](first);
     await setImmediate();
-    assert.deepEqual(results, [
-        { ok: true, blob: second },
-        { ok: true, blob: first }
-    ]);
+    assert.deepEqual(events, [{ ok: true, blob: second }, { ok: true, blob: first }, "complete"]);
 });
 
 test("ignores pending PNG exports from a stopped subscription", async t => {
