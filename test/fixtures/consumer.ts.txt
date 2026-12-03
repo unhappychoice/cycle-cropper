@@ -1,11 +1,11 @@
 import { VNode, makeDOMDriver } from "@cycle/dom";
 import { setupReusable } from "@cycle/run";
-import { CropperComponent, Sinks, Sources } from "cycle-cropper";
+import { CropperComponent, Props, Sinks, Sources } from "cycle-cropper";
 import xs from "xstream";
 
 export const setupConsumer = () => {
     const { sources: { DOM }, run, dispose: disposeDrivers } = setupReusable({ DOM: makeDOMDriver("#app") });
-    const sources: Sources = { DOM, image$: xs.never(), props$: xs.of({}) };
+    const sources: Sources = { DOM, image$: xs.never(), props$: xs.of<Props | null | undefined>({}) };
     const { dispose, ...streams } = CropperComponent(sources);
     const sinks: Sinks = streams;
     const vnodes: xs<VNode> = sinks.DOM;
