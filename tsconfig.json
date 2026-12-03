@@ -20,7 +20,7 @@
     "rootDir": "src",
     "skipDefaultLibCheck": true,
     "skipLibCheck": false,
-    "strict": false,
+    "strict": true,
     "stripInternal": true,
     "sourceMap": true,
     "target": "es2015",
