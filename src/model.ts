@@ -17,14 +17,14 @@ export interface State {
 export const model = (actions: Actions): Stream<State> => {
     // Let a shared synchronous props stream complete for each sibling subscription.
     const firstProps$ = actions.onPropsLoaded$
-        .fold<{ props: Props } | undefined>((first, props) => first ?? { props }, undefined)
+        .fold<{ props: Props | null | undefined } | undefined>((first, props) => first ?? { props }, undefined)
         .filter(first => first !== undefined);
-    const mount$ = Stream.combine(actions.onImageElementLoaded$.take(1), firstProps$).take(1).startWith(undefined);
+    const mount$ = Stream.combine(actions.onImageElementLoaded$.take(1), firstProps$).take(1);
+    const image$ = actions.onImageChanged$.map<string | undefined>(image => image).startWith(undefined);
 
     return (
-        Stream.combine(actions.onImageChanged$.startWith(undefined), mount$)
+        Stream.combine(image$, mount$)
             .fold((state, [image, mount]) => {
-                if (!mount) return state;
                 if (!state.cropper) return createState(mount[0] as HTMLImageElement, mount[1].props, image);
 
                 if (image !== undefined) replaceImage(state.cropper, image);
@@ -45,7 +45,7 @@ const initialState = (): State => ({
     zoom$: Stream.never()
 });
 
-const createState = (element: HTMLImageElement, props: Props, image?: string): State => {
+const createState = (element: HTMLImageElement, props: Props | null | undefined, image?: string): State => {
     const crop$ = Stream.never();
     const cropEnd$ = Stream.never();
     const cropMove$ = Stream.never();
