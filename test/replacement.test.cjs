@@ -37,7 +37,8 @@ test("removes canceled sizing images and clones and readies the latest replaceme
     element.addEventListener("ready", ready);
     image$.shamefullySendNext("first.png");
 
-    for (const nextImage of ["second.png", "latest.png"]) {
+    const malformedJpeg = "data:image/jpeg;base64,A";
+    for (const nextImage of ["second.png", malformedJpeg, "latest.png"]) {
         const clone = cropper.image;
         clone.dispatchEvent(new window.Event("load"));
         const sizingImage = cropper.sizingImage;
@@ -46,11 +47,17 @@ test("removes canceled sizing images and clones and readies the latest replaceme
 
         image$.shamefullySendNext("");
         assert.ok(sizingImage.isConnected);
-        image$.shamefullySendNext(nextImage);
+        cropper.options.checkOrientation = nextImage === malformedJpeg;
+        assert.doesNotThrow(() => image$.shamefullySendNext(nextImage));
         assert.equal(clone.isConnected, false);
         assert.equal(sizingImage.isConnected, false);
         sizingImage.dispatchEvent(new window.Event("load"));
         assert.equal(ready.mock.callCount(), 0);
+
+        if (nextImage === malformedJpeg) {
+            cropper.options.checkOrientation = false;
+            image$.shamefullySendNext("recovery.png");
+        }
     }
 
     cropper.image.dispatchEvent(new window.Event("load"));
