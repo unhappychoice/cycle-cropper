@@ -11,8 +11,6 @@ async function main() {
         CustomEvent: window.CustomEvent,
         MutationObserver: window.MutationObserver
     });
-    // Node does not load CSS. A browser build handles the package's stylesheet import.
-    require.extensions[".css"] = () => {};
     try {
         if (window.document.readyState !== "complete") {
             await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
