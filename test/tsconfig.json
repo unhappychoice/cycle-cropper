@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "lib": ["es2015", "dom"],
-    "strict": false,
+    "strict": true,
     "noUncheckedSideEffectImports": false,
     "module": "commonjs",
     "moduleResolution": "bundler",

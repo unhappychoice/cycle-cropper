@@ -60,7 +60,7 @@ const createExporter = () => {
     };
     return (cropper?: Cropper): Stream<ExportResult> => {
         if (pending >= MAX_PENDING_EXPORTS) {
-            return Stream.of({ ok: false, reason: "busy" });
+            return Stream.of<ExportResult>({ ok: false, reason: "busy" });
         }
         pending++;
         return Stream.fromPromise(
