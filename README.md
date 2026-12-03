@@ -54,6 +54,29 @@ run(main, {
 
 ### Export a PNG on demand
 
+The npm release `cycle-cropper@1.1.18` lacks both the `export$` source and the
+`exportResult$` sink. To run the example below, build and install this checkout,
+which provides both streams. Use Node.js 24.15.0 or later in the 24.x series
+and Yarn 1.22.22.
+
+From your app directory, clone the repository into a sibling directory, build
+the package, and install the resulting tarball:
+
+```sh
+git clone https://github.com/unhappychoice/cycle-cropper.git ../cycle-cropper
+(
+    cd ../cycle-cropper &&
+    git checkout --detach eeee2c6634895f6fd40738ee31db6d9dd9d4c7a5 &&
+    yarn install --frozen-lockfile &&
+    yarn build &&
+    npm pack
+)
+npm install ../cycle-cropper/cycle-cropper-1.1.18.tgz
+```
+
+The tarball uses the checkout's package version, 1.1.18. Its peer dependencies
+are `@cycle/dom` ^22.2.0 or ^23.0.0, `@cycle/run` 5.x, and `xstream` 11.x.
+
 Pass a Save button's click stream as `export$` and consume `exportResult$`
 through a sink in your app. Render a button such as
 `<button type="button" class="save">Save</button>`. Each click captures the current crop at its default
@@ -68,7 +91,7 @@ const cropperSinks = CropperComponent({
 });
 
 const uploadBody$ = cropperSinks.exportResult$
-    .filter(result => result.ok)
+    .filter(result => result.ok === true)
     .map(result => {
         const body = new FormData();
         body.append("avatar", result.blob, "avatar.png");
