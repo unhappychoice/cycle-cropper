@@ -39,6 +39,13 @@ test("peer checks reuse only the configured cache across runs", t => {
         mkdirSync(expectedCache, { recursive: true });
         writeFileSync(path.join(expectedCache, "download"), "cached");
         installs.push(cwd);
+        const runVersion = args.find(arg => arg.startsWith("@cycle/run@"));
+        assert.ok(["@cycle/run@5.0.0", "@cycle/run@5.1.0", "@cycle/run@5.2.0"].includes(runVersion));
+        if (runVersion !== "@cycle/run@5.2.0") {
+            throw Object.assign(new Error("Peer dependency conflict"), {
+                stderr: 'npm error ERESOLVE peer @cycle/run@"^5.2.0" from cycle-cropper@1.1.18'
+            });
+        }
     });
 
     const workspaces = [undefined, path.relative(process.cwd(), cache), cache].map(cacheSetting => {
