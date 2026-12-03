@@ -55,8 +55,8 @@ run(main, {
 ### Export a PNG on demand
 
 The npm release `cycle-cropper@1.1.18` lacks both the `export$` source and the
-`exportResult$` sink. To run the example below, build and install this checkout,
-which provides both streams. Use Node.js 24.15.0 or later in the 24.x series
+`exportResult$` sink. The pinned commit below provides both streams. Build and
+install it to run the example using Node.js 24.15.0 or later in the 24.x series
 and Yarn 1.22.22.
 
 From your app directory, clone the repository into a sibling directory, build
@@ -75,10 +75,11 @@ npm install ../cycle-cropper/cycle-cropper-1.1.18.tgz
 ```
 
 The tarball uses the checkout's package version, 1.1.18. Its peer dependencies
-are `@cycle/dom` ^22.2.0 or ^23.0.0, `@cycle/run` 5.x, and `xstream` 11.x.
+are `@cycle/dom` (`^22.2.0 || ^23.0.0`), `@cycle/run` (`^5.*`), and
+`xstream` (`^11.*`).
 
-Pass a Save button's click stream as `export$` and consume `exportResult$`
-through a sink in your app. Render a button such as
+Map a Save button's clicks to `export$` triggers and consume `exportResult$`
+through a sink in your app. The component ignores the trigger value. Render a button such as
 `<button type="button" class="save">Save</button>`. Each click captures the current crop at its default
 dimensions and encodes it as a PNG. Results arrive as encoding finishes.
 
@@ -87,7 +88,7 @@ const cropperSinks = CropperComponent({
     DOM: sources.DOM,
     image$,
     props$: Stream.of({ aspectRatio: 1 }),
-    export$: sources.DOM.select(".save").events("click")
+    export$: sources.DOM.select(".save").events("click").map<unknown>(() => undefined)
 });
 
 const uploadBody$ = cropperSinks.exportResult$
