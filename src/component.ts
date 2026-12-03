@@ -45,5 +45,5 @@ const exportCrop = (cropper?: Cropper): Stream<ExportResult> => {
         }
         canvas.toBlob(blob => resolve(blob ? { ok: true, blob } : encodingFailed), "image/png");
     });
-    return Stream.fromPromise(result).replaceError(() => Stream.of(encodingFailed));
+    return Stream.fromPromise(result).replaceError(() => Stream.of<ExportResult>(encodingFailed));
 };

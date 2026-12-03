@@ -4,7 +4,7 @@ import { Props, Sources } from "./interfaces";
 export interface Actions {
     onImageChanged$: Stream<string>;
     onImageElementLoaded$: Stream<HTMLImageElement | undefined>;
-    onPropsLoaded$: Stream<Props>;
+    onPropsLoaded$: Stream<Props | null | undefined>;
 }
 
 export const intent = (sources: Sources): Actions => {

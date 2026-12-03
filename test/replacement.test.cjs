@@ -14,9 +14,7 @@ const setup = t => {
         delete globalThis.document;
         globalThis.CustomEvent = CustomEvent;
     });
-    require.extensions[".css"] = () => {};
     const { CropperComponent } = require("..");
-    delete require.extensions[".css"];
 
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();

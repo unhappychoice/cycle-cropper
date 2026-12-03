@@ -17,8 +17,9 @@ export interface State {
 
 export const model = (actions: Actions): Stream<State> => {
     const props$ = actions.onPropsLoaded$
+        .map(props => props ?? undefined)
         .fold(
-            (options: { first: Props; latest: Props } | undefined, latest) => ({
+            (options: { first: Props | undefined; latest: Props | undefined } | undefined, latest) => ({
                 first: options ? options.first : latest,
                 latest
             }),

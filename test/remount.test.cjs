@@ -93,6 +93,21 @@ test("only recreates the cropper when the selected element changes", () => {
     assert.equal(croppers.at(-1).options.aspectRatio, 2);
 });
 
+test("uses a null first props emission and resets options on a later mount", () => {
+    const { elements$, props$, croppers } = setup();
+    props$.shamefullySendNext(null);
+    props$.shamefullySendNext({ aspectRatio: 2 });
+
+    elements$.shamefullySendNext([{}]);
+    assert.equal(croppers.at(-1).options.aspectRatio, undefined);
+    elements$.shamefullySendNext([{}]);
+    assert.equal(croppers.at(-1).options.aspectRatio, 2);
+
+    props$.shamefullySendNext(undefined);
+    elements$.shamefullySendNext([{}]);
+    assert.equal(croppers.at(-1).options.aspectRatio, undefined);
+});
+
 test("exports from the current cropper after remounting", async () => {
     const export$ = Stream.never();
     const { elements$, props$, sinks, croppers } = setup(export$);
