@@ -18,6 +18,9 @@ The published version (1.1.18) expects `@cycle/dom` 19.x, `@cycle/run` 3.x, and 
 
 ### Usage
 
+Version 1.1.18 imports the Cropper.js stylesheet automatically. Use a bundler
+that handles CSS imports.
+
 ```typescript
 import { DOMSource } from "@cycle/dom";
 import { CropperComponent, Props } from "cycle-cropper";
@@ -43,6 +46,17 @@ The published `Props` type supports these options:
 
 The 1.1.18 type also declares the misspelling `wheelZoomRation`. This release forwards it unchanged, so it has no effect on Cropper.js wheel zoom.
 
+### Stylesheet setup for source builds
+
+The current source's JavaScript entry point loads independently of the stylesheet.
+In browser apps, add Cropper.js 1.x as a direct dependency
+(`npm install cropperjs@^1.7.0`) and import its stylesheet once in your browser
+entry point using a bundler that handles CSS imports.
+
+```typescript
+import "cropperjs/dist/cropper.css";
+```
+
 ### Unreleased props
 
 The current source expands `Props` to cover [Cropper.js 1.x options](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
@@ -54,7 +68,8 @@ The current `Props` type excludes the `crop`, `cropend`, `cropmove`, `cropstart`
 
 ### Export a PNG on demand (unreleased)
 
-This example requires a build from the current source.
+PNG export via `export$` and `exportResult$` requires a build from the current
+source. Version 1.1.18 does not provide these streams.
 
 Pass a Save button's click stream as `export$` and consume `exportResult$`
 through a sink in your app. Render a button such as
