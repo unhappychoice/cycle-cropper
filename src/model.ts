@@ -5,6 +5,7 @@ import { toCropperOptions } from "./options";
 
 export interface State {
     cropper?: Cropper;
+    isEmittingCrop?: boolean;
     crop$: Stream<object>;
     cropEnd$: Stream<object>;
     cropMove$: Stream<object>;
@@ -22,7 +23,15 @@ export const model = (actions: Actions): Stream<State> =>
             const cropStart$ = Stream.never();
             const zoom$ = Stream.never();
 
-            const crop = (e: CustomEvent) => crop$.shamefullySendNext(e);
+            let cropDepth = 0;
+            const crop = (e: CustomEvent) => {
+                cropDepth++;
+                try {
+                    crop$.shamefullySendNext(e);
+                } finally {
+                    cropDepth--;
+                }
+            };
             const cropend = (e: CustomEvent) => cropEnd$.shamefullySendNext(e);
             const cropmove = (e: CustomEvent) => cropMove$.shamefullySendNext(e);
             const cropstart = (e: CustomEvent) => cropStart$.shamefullySendNext(e);
@@ -39,7 +48,17 @@ export const model = (actions: Actions): Stream<State> =>
 
             const cropper = new Cropper(element as HTMLImageElement, options);
 
-            return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
+            return {
+                cropper,
+                get isEmittingCrop() {
+                    return cropDepth > 0;
+                },
+                crop$,
+                cropEnd$,
+                cropMove$,
+                cropStart$,
+                zoom$
+            };
         })
         // Keep the mounted cropper available to sinks subscribed after initialization.
         .compose(state$ => Stream.merge(state$, Stream.never<State>()))

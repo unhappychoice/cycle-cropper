@@ -27,9 +27,21 @@ export const CropperComponent = (sources: Sources): Sinks => {
     // Give each subscription cycle its own set of pending encodes.
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
-    actions.onImageChanged$
-        .compose(sampleCombine(state$))
-        .addListener({ next: ([image, state]) => state.cropper && replaceImage(state.cropper, image) });
+    const pendingReplacements: (() => void)[] = [];
+    actions.onImageChanged$.compose(sampleCombine(state$)).addListener({
+        next: ([image, { cropper, isEmittingCrop }]) => {
+            if (!cropper) return;
+            if (!isEmittingCrop && pendingReplacements.length === 0) {
+                replaceImage(cropper, image);
+                return;
+            }
+            pendingReplacements.push(() => replaceImage(cropper, image));
+            // Use a task so Cropper.js can finish its build and dispatch ready first.
+            if (pendingReplacements.length === 1) {
+                setTimeout(() => pendingReplacements.splice(0).forEach(replace => replace()), 0);
+            }
+        }
+    });
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$ };
 };
