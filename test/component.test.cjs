@@ -1,12 +1,9 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { setImmediate, setTimeout } = require("node:timers/promises");
+const { CropperComponent } = require("..");
 const Cropper = require("cropperjs");
 const { default: Stream } = require("xstream");
-
-require.extensions[".css"] = () => {};
-const { CropperComponent } = require("..");
-delete require.extensions[".css"];
 
 function capture(stream) {
     const values = [];
@@ -36,11 +33,16 @@ function setup(props$, export$) {
 function mount(props, export$) {
     const { element, element$, image$, selectors, sinks } = setup(Stream.of(props), export$);
     const croppers = capture(sinks.cropper$);
+    assert.deepEqual(croppers, []);
     element$.shamefullySendNext(element);
 
-    const cropper = croppers.at(-1);
+    assert.equal(croppers.length, 1);
+    const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
     assert.equal(cropper.element, element);
+    const lateCroppers = capture(sinks.cropper$);
+    assert.equal(lateCroppers.length, 1);
+    assert.equal(lateCroppers[0], cropper);
     return { cropper, element, image$, selectors, sinks };
 }
 
@@ -270,17 +272,17 @@ test("initializes once when props arrive after the image mounts", () => {
 
     element$.shamefullySendNext(element);
     element$.shamefullySendNext({ ...element });
-    assert.deepEqual(croppers, [undefined]);
+    assert.deepEqual(croppers, []);
 
     props$.shamefullySendNext({ aspectRatio: 2 });
-    const cropper = croppers[1];
+    const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
     assert.equal(cropper.element, element);
     assert.equal(cropper.options.aspectRatio, 2);
 
     props$.shamefullySendNext({ aspectRatio: 3 });
     element$.shamefullySendNext({ ...element });
-    assert.deepEqual(croppers, [undefined, cropper]);
+    assert.deepEqual(croppers, [cropper]);
 });
 
 test("initializes with the first props when they arrive before the image", () => {
@@ -290,11 +292,11 @@ test("initializes with the first props when they arrive before the image", () =>
 
     props$.shamefullySendNext({ aspectRatio: 2 });
     props$.shamefullySendNext({ aspectRatio: 3 });
-    assert.deepEqual(croppers, [undefined]);
+    assert.deepEqual(croppers, []);
 
     element$.shamefullySendNext(element);
-    assert.equal(croppers.length, 2);
-    const cropper = croppers[1];
+    assert.equal(croppers.length, 1);
+    const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
     assert.equal(cropper.element, element);
     assert.equal(cropper.options.aspectRatio, 2);
