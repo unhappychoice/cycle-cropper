@@ -14,9 +14,7 @@ function setupDOM(t) {
         delete globalThis.document;
         globalThis.CustomEvent = CustomEvent;
     });
-    require.extensions[".css"] = () => {};
     const { CropperComponent } = require("..");
-    delete require.extensions[".css"];
     return { window, document, CropperComponent };
 }
 
