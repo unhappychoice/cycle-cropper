@@ -8,6 +8,13 @@
 
 cycle-cropper is component for [cropper.js](https://github.com/fengyuanchen/cropperjs)
 
+### Features
+
+- Render an interactive image cropper through the Cycle.js DOM driver.
+- Replace the displayed image by emitting a new URL on `image$`.
+- React to crop and zoom events through xstream sinks.
+- Access the Cropper.js instance through `cropper$` to read the cropped canvas.
+
 ### Installation
 
 ```sh
