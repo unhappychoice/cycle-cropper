@@ -25,6 +25,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/cycle-cropper-npm/_cacache
           key: peer-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'yarn.lock', 'test/peer-compatibility.cjs') }}
-      - run: npm exec --yes --package=yarn@1.22.22 -- yarn test:peer-compatibility
+      - name: Check peer compatibility with the existing build
+        run: node test/peer-compatibility.cjs
         env:
           PEER_COMPATIBILITY_NPM_CACHE: ${{ runner.temp }}/cycle-cropper-npm
