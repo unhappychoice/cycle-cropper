@@ -14,9 +14,7 @@ test("removes canceled sizing images and clones and readies the latest replaceme
         delete globalThis.document;
         globalThis.CustomEvent = CustomEvent;
     });
-    require.extensions[".css"] = () => {};
     const { CropperComponent } = require("..");
-    delete require.extensions[".css"];
 
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();

@@ -3,13 +3,15 @@ import { Props, Sources } from "./interfaces";
 
 export interface Actions {
     onImageChanged$: Stream<string>;
-    onImageElementLoaded$: Stream<HTMLImageElement>;
-    onPropsLoaded$: Stream<Props>;
+    onImageElementLoaded$: Stream<HTMLImageElement | HTMLCanvasElement>;
+    onPropsLoaded$: Stream<Props | null | undefined>;
 }
 
 export const intent = (sources: Sources): Actions => {
     const onImageChanged$ = sources.image$;
-    const onImageElementLoaded$ = sources.DOM.select("#cropper-image").element() as Stream<HTMLImageElement>;
+    const onImageElementLoaded$ = sources.DOM.select("#cropper-image")
+        .element()
+        .map(element => element as HTMLImageElement | HTMLCanvasElement);
     const onPropsLoaded$ = sources.props$;
 
     return { onImageChanged$, onImageElementLoaded$, onPropsLoaded$ };

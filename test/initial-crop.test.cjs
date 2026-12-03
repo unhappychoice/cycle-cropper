@@ -15,15 +15,18 @@ test("passes saved crop data to the first load and clears it on replacement", t 
     const element = createImageElement();
     const element$ = Stream.create();
     const image$ = Stream.create();
+    const props$ = Stream.create();
     const { cropper$ } = CropperComponent({
         DOM: { select: () => ({ element: () => element$ }) },
         image$,
-        props$: Stream.of({ data: savedCrop })
+        props$
     });
     const instances = [];
     cropper$.filter(Boolean).addListener({ next: cropper => instances.push(cropper) });
 
+    props$.shamefullySendNext({ data: savedCrop });
     element$.shamefullySendNext(element);
+    props$.shamefullySendNext(null);
     assert.deepEqual(instances, []);
     image$.shamefullySendNext("first.png");
     image$.shamefullySendNext("second.png");

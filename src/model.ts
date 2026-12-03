@@ -55,7 +55,7 @@ export const model = (actions: Actions): Stream<State> => {
         .remember();
 };
 
-const createState = (element: HTMLImageElement, props: Props): State => {
+const createState = (element: HTMLImageElement | HTMLCanvasElement, props: Props | null | undefined): State => {
     const crop$ = Stream.never<object>();
     const cropEnd$ = Stream.never<object>();
     const cropMove$ = Stream.never<object>();
@@ -71,7 +71,7 @@ const createState = (element: HTMLImageElement, props: Props): State => {
         zoom: (e: CustomEvent) => zoom$.shamefullySendNext(e)
     };
 
-    const cropper = new Cropper(element, options);
+    const cropper = new Cropper(element as HTMLImageElement, options);
     return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
 };
 
