@@ -65,8 +65,8 @@ test("renders the image and applies URL changes to the mounted cropper", t => {
     );
 });
 
-test("keeps accepting images after a malformed JPEG data URL", t => {
-    const { cropper, element, image$ } = mount();
+test("keeps accepting images after a malformed JPEG data URL with orientation checking enabled", t => {
+    const { cropper, element, image$ } = mount({ checkOrientation: true });
     globalThis.window = { ArrayBuffer };
     t.after(() => {
         delete globalThis.window;
