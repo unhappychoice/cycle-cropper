@@ -98,6 +98,9 @@ run(main, {
 });
 ```
 
+Call `cropperSinks.dispose()` when you remove or replace a component instance to
+release its subscription to `image$`.
+
 ### Unreleased props
 
 The current source expands `Props` to cover [Cropper.js 1.x options](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
