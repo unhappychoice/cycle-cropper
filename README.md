@@ -98,6 +98,9 @@ run(main, {
 });
 ```
 
+Call `cropperSinks.dispose()` when you remove or replace a component instance to
+release its subscription to `image$`.
+
 ### Unreleased props
 
 The current source expands `Props` to cover [Cropper.js 1.x options](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
@@ -112,12 +115,38 @@ Cropper.js EXIF orientation handling. This can send a separate XMLHttpRequest fo
 governed by the Content Security Policy `connect-src` directive. The image element request is
 governed by `img-src`.
 
+### Switch crop aspect ratios
+
+In a build from the current source, pass an optional `aspectRatio$` stream to
+switch presets on the current image. Render buttons with the classes
+`.ratio-square`, `.ratio-wide`, and `.ratio-free`, then map their clicks to ratios.
+
+```typescript
+const { DOM } = sources;
+const aspectRatio$ = Stream.merge(
+    DOM.select(".ratio-square").events("click").map(() => 1),
+    DOM.select(".ratio-wide").events("click").map(() => 16 / 9),
+    DOM.select(".ratio-free").events("click").map(() => NaN)
+);
+
+const cropperSinks = CropperComponent({
+    DOM,
+    image$,
+    props$: Stream.of({ aspectRatio: 1 }),
+    aspectRatio$
+});
+```
+
+`props$.aspectRatio` sets the starting ratio, and `NaN` allows free-form crops.
+The latest selection carries over to replacement images. If selections arrive
+while an image is loading, the component applies the latest one when it is ready.
+
 ### Export a PNG on demand
 
 The npm release `cycle-cropper@1.1.18` lacks both the `export$` source and the
-`exportResult$` sink. The pinned commit below provides both streams for the
-example. Build and install it using Node.js 24.15.0 or later in the 24.x
-series and Yarn 1.22.22.
+`exportResult$` sink. The pinned commit below provides both streams. Build and
+install it to run the example using Node.js 24.15.0 or later in the 24.x series
+and Yarn 1.22.22.
 
 From your app directory, clone the repository into a sibling directory, build
 the package, and install the resulting tarball:
@@ -168,10 +197,11 @@ const exportError$ = cropperSinks.exportResult$
 `not-ready` means the cropper has no canvas available yet. `encoding-failed`
 means the canvas could not be captured or encoded.
 
-In current source builds, `no-crop` means the image is ready but there is no
-crop with positive width and height, such as before the first selection with
-`autoCrop: false` or after clearing a selection. Select a region and click Save
-again. `pixel-budget-exceeded` means the original image, the transformed
+Current source builds can also return `no-crop` and `pixel-budget-exceeded`.
+`no-crop` means the image is ready but there is no crop with positive width and
+height, such as before the first selection with `autoCrop: false` or after
+clearing a selection. Select a region and click Save again.
+`pixel-budget-exceeded` means the original image, the transformed
 source canvas, or the selected crop exceeds 8,388,608 pixels. The check rounds
 fractional dimensions up and runs before either export canvas is allocated.
 Each export can use up to two canvases, for a combined maximum of 16,777,216

@@ -6,6 +6,7 @@ export interface Sources {
     DOM: DOMSource;
     props$: Stream<Props | null | undefined>;
     image$: Stream<string>;
+    aspectRatio$?: Stream<number>;
     export$?: Stream<unknown>;
 }
 
