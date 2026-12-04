@@ -15,6 +15,7 @@ export interface State extends EventSinks {
 }
 
 export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> => {
+    const appliedImages = new WeakMap<Cropper, string>();
     const props$ = actions.onPropsLoaded$
         .map(props => props ?? undefined)
         .fold(
@@ -29,7 +30,7 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
     const mount$ = Stream.combine(actions.onImageElementLoaded$, props$).compose(
         dropRepeats(([previous], [current]) => previous === current)
     );
-    const { replace, cancel } = createReplacementQueue();
+    const { replace, cancel } = createReplacementQueue(appliedImages);
     const image$ = Stream.merge<string | undefined>(
         actions.onImageChanged$.endWhen(disposed$).map<string | undefined>(image => image),
         disposed$.map<string | undefined>(() => {
@@ -48,8 +49,10 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
 
                 cancel();
                 if (state.cropper) destroyCropper(state.cropper);
+                const mounted = createState(element, hasMounted ? props?.latest : props?.first, image);
+                if (mounted.cropper && image) appliedImages.set(mounted.cropper, image);
                 return {
-                    state: createState(element, hasMounted ? props?.latest : props?.first, image),
+                    state: mounted,
                     element,
                     hasMounted: hasMounted || element !== undefined
                 };
@@ -110,7 +113,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     };
 };
 
-const createReplacementQueue = () => {
+const createReplacementQueue = (appliedImages: WeakMap<Cropper, string>) => {
     const pending: (() => void)[] = [];
     let task: ReturnType<typeof setTimeout> | undefined;
     const cancel = () => {
@@ -124,10 +127,10 @@ const createReplacementQueue = () => {
     };
     const replace = (cropper: Cropper, image: string, isEmittingCrop?: boolean) => {
         if (!isEmittingCrop && task === undefined) {
-            replaceImage(cropper, image);
+            replaceImage(cropper, image, appliedImages);
             return;
         }
-        pending.push(() => replaceImage(cropper, image));
+        pending.push(() => replaceImage(cropper, image, appliedImages));
         // Let Cropper.js finish its build and dispatch ready before replacing the image.
         task ??= setTimeout(flush, 0);
     };

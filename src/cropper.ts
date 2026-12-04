@@ -1,19 +1,18 @@
 import Cropper from "cropperjs";
 import { boundOrientationRequest } from "./orientation";
 
-export const replaceImage = (cropper: Cropper, url: string): void => {
+export const replaceImage = (cropper: Cropper, url: string, appliedImages: WeakMap<Cropper, string>): void => {
     const { disabled } = cropper as Cropper & { disabled?: boolean };
+    if (!url || disabled || appliedImages.get(cropper) === url) return;
+
     try {
-        if (url && !disabled) {
-            cancelSizing(cropper, () => {
-                cropper.replace(url);
-                boundOrientationRequest(cropper);
-            });
-        } else {
+        cancelSizing(cropper, () => {
             cropper.replace(url);
-        }
+            boundOrientationRequest(cropper);
+        });
+        appliedImages.set(cropper, url);
     } catch {
-        // Keep listening for image selections after a failed replacement.
+        appliedImages.delete(cropper);
     }
 };
 
