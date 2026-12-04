@@ -98,6 +98,11 @@ const encodeCrop = (cropper?: Cropper): Promise<ExportResult> =>
             resolve({ ok: false, reason: "not-ready" });
             return;
         }
+        const { width, height } = cropper.getCropBoxData();
+        if (!(width > 0 && height > 0)) {
+            resolve({ ok: false, reason: "no-crop" });
+            return;
+        }
         const image = cropper.getImageData();
         const crop = cropper.getData();
         if (

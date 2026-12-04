@@ -57,6 +57,7 @@ function mockExportGeometry(t, cropper) {
     t.mock.method(cropper, "getImageData", () => source);
     t.mock.method(cropper, "getCanvasData", () => source);
     t.mock.method(cropper, "getData", () => crop);
+    t.mock.method(cropper, "getCropBoxData", () => ({ width: 80, height: 60 }));
 }
 
 test("renders the image and applies URL changes to the mounted cropper", t => {
