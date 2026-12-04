@@ -3,9 +3,10 @@ const childProcess = require("node:child_process");
 const { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const { minVersion, satisfies } = require("semver");
 
 const root = path.resolve(__dirname, "..");
-const { devDependencies } = require("../package.json");
+const { devDependencies, peerDependencies } = require("../package.json");
 const script = require.resolve("./peer-compatibility.cjs");
 
 test("peer checks reuse only the configured cache across runs", t => {
@@ -19,6 +20,8 @@ test("peer checks reuse only the configured cache across runs", t => {
     });
 
     let workspace;
+    const runRange = peerDependencies["@cycle/run"];
+    const runMinimum = minVersion(runRange).version;
     const cachedDownload = path.join(cache, "download");
     const installs = [];
     t.mock.method(childProcess, "execFileSync", (command, args, { cwd, env }) => {
@@ -39,13 +42,13 @@ test("peer checks reuse only the configured cache across runs", t => {
         mkdirSync(expectedCache, { recursive: true });
         writeFileSync(path.join(expectedCache, "download"), "cached");
         installs.push(cwd);
-        const runVersion = args.find(arg => arg.startsWith("@cycle/run@"));
-        assert.ok(["@cycle/run@5.0.0", "@cycle/run@5.1.0", "@cycle/run@5.2.0"].includes(runVersion));
-        if (runVersion !== "@cycle/run@5.2.0") {
+        const runVersion = args.find(arg => arg.startsWith("@cycle/run@")).slice("@cycle/run@".length);
+        if (!satisfies(runVersion, runRange)) {
             throw Object.assign(new Error("Peer dependency conflict"), {
-                stderr: 'npm error ERESOLVE peer @cycle/run@"^5.2.0" from cycle-cropper@1.1.18'
+                stderr: `npm error ERESOLVE peer @cycle/run@"${runRange}" from cycle-cropper@1.1.18`
             });
         }
+        assert.equal(runVersion, runMinimum);
     });
 
     const workspaces = [undefined, path.relative(process.cwd(), cache), cache].map(cacheSetting => {
@@ -62,4 +65,17 @@ test("peer checks reuse only the configured cache across runs", t => {
     });
     assert.equal(new Set(workspaces).size, 3);
     assert.ok(existsSync(cachedDownload));
+});
+
+test("peer checks fail before packing when a rejection fixture satisfies the declared range", t => {
+    const originalRange = peerDependencies["@cycle/run"];
+    t.after(() => {
+        peerDependencies["@cycle/run"] = originalRange;
+    });
+    peerDependencies["@cycle/run"] = ">=5.1.0 <6.0.0";
+    delete require.cache[script];
+    const exec = t.mock.method(childProcess, "execFileSync", () => {});
+
+    assert.throws(() => require(script), /@cycle\/run@5\.1\.0 satisfies peer range/);
+    assert.equal(exec.mock.callCount(), 0);
 });
