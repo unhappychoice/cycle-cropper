@@ -4,7 +4,7 @@ import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
 import { intent } from "./intent";
 import { ExportResult, Sinks, Sources } from "./interfaces";
-import { model } from "./model";
+import { model, State } from "./model";
 import { view } from "./view";
 
 const MAX_PENDING_EXPORTS = 2;
@@ -34,7 +34,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     // Deliver results only to the subscription cycle that accepted each request.
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
-    const disconnectAspectRatio = sources.aspectRatio$ && connectAspectRatio(cropper$, sources.aspectRatio$);
+    const disconnectAspectRatio = sources.aspectRatio$ && connectAspectRatio(state$, sources.aspectRatio$);
     state$.addListener({});
 
     const dispose = () => {
@@ -45,8 +45,11 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
 };
 
-const connectAspectRatio = (cropper$: Stream<Cropper>, aspectRatio$: Stream<number>): (() => void) => {
-    let cropper: (Cropper & { element: HTMLElement; ready: boolean }) | undefined;
+type MountedCropper = Cropper & { element: HTMLElement; ready: boolean };
+
+const connectAspectRatio = (state$: Stream<State>, aspectRatio$: Stream<number>): (() => void) => {
+    let cropper: MountedCropper | undefined;
+    let latestRatio: number | undefined;
     let pendingRatio: number | undefined;
     const applyRatio = () => {
         if (!cropper?.ready || pendingRatio === undefined) return;
@@ -54,24 +57,30 @@ const connectAspectRatio = (cropper$: Stream<Cropper>, aspectRatio$: Stream<numb
         pendingRatio = undefined;
         cropper.setAspectRatio(ratio);
     };
+    const detach = () => cropper?.element.removeEventListener("ready", applyRatio);
 
     const ratioSubscription = aspectRatio$.subscribe({
         next: ratio => {
+            latestRatio = ratio;
             pendingRatio = ratio;
             applyRatio();
         }
     });
-    const cropperSubscription = cropper$.take(1).subscribe({
-        next: instance => {
-            cropper = instance as Cropper & { element: HTMLElement; ready: boolean };
-            cropper.element.addEventListener("ready", applyRatio);
+    const mountSubscription = state$.subscribe({
+        next: state => {
+            detach();
+            cropper = state.cropper as MountedCropper | undefined;
+            pendingRatio = latestRatio;
+            cropper?.element.addEventListener("ready", applyRatio);
             applyRatio();
         }
     });
+
     return () => {
         ratioSubscription.unsubscribe();
-        cropperSubscription.unsubscribe();
-        cropper?.element.removeEventListener("ready", applyRatio);
+        mountSubscription.unsubscribe();
+        detach();
+        cropper = undefined;
     };
 };
 

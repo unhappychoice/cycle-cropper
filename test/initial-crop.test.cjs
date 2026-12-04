@@ -13,11 +13,11 @@ test("passes saved crop data to the first load and clears it on replacement", t 
     });
 
     const element = createImageElement();
-    const element$ = Stream.create();
+    const elements$ = Stream.create();
     const image$ = Stream.create();
     const props$ = Stream.create();
     const { cropper$ } = CropperComponent({
-        DOM: { select: () => ({ element: () => element$ }) },
+        DOM: { select: () => ({ elements: () => elements$ }) },
         image$,
         props$
     });
@@ -25,7 +25,7 @@ test("passes saved crop data to the first load and clears it on replacement", t 
     cropper$.filter(Boolean).addListener({ next: cropper => instances.push(cropper) });
 
     props$.shamefullySendNext({ data: savedCrop });
-    element$.shamefullySendNext(element);
+    elements$.shamefullySendNext([element]);
     props$.shamefullySendNext(null);
     image$.shamefullySendNext("");
     assert.deepEqual(instances, []);
@@ -41,16 +41,16 @@ test("passes saved crop data to the first load and clears it on replacement", t 
 
 test("keeps the cropper available when the image URL arrives before mount and props arrive later", t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
-    const element$ = Stream.create();
+    const elements$ = Stream.create();
     const props$ = Stream.create();
     const load = t.mock.method(Cropper.prototype, "load", () => {});
     const { cropper$ } = CropperComponent({
-        DOM: { select: () => ({ element: () => element$ }) },
+        DOM: { select: () => ({ elements: () => elements$ }) },
         image$: Stream.of("first.png"),
         props$
     });
 
-    element$.shamefullySendNext(createImageElement());
+    elements$.shamefullySendNext([createImageElement()]);
     assert.equal(load.mock.callCount(), 0);
     props$.shamefullySendNext({ data: savedCrop });
     const instances = [];
@@ -82,7 +82,7 @@ test("exports from the first cropper after waiting for an image with saved crop 
         };
     });
     const { exportResult$ } = CropperComponent({
-        DOM: { select: () => ({ element: () => Stream.of(createImageElement()) }) },
+        DOM: { select: () => ({ elements: () => Stream.of([createImageElement()]) }) },
         image$,
         props$: Stream.of({ data: savedCrop }),
         export$

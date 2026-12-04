@@ -1,6 +1,7 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
+import { destroyCropper, replaceImage } from "./cropper";
 import { Actions } from "./intent";
 import { Props, Sinks } from "./interfaces";
 import { toCropperOptions } from "./options";
@@ -13,12 +14,20 @@ export interface State extends EventSinks {
 }
 
 export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> => {
-    // Let a shared synchronous props stream complete for each sibling subscription.
-    const firstProps$ = actions.onPropsLoaded$
-        .fold<{ props: Props | null | undefined } | undefined>((first, props) => first ?? { props }, undefined)
-        .filter(first => first !== undefined);
-    const mount$ = Stream.combine(actions.onImageElementLoaded$.take(1), firstProps$).take(1);
-    // Clear any URL buffered before mount when the image subscription is disposed.
+    const props$ = actions.onPropsLoaded$
+        .map(props => props ?? undefined)
+        .fold(
+            (options: { first: Props | undefined; latest: Props | undefined } | undefined, latest) => ({
+                first: options ? options.first : latest,
+                latest
+            }),
+            undefined
+        )
+        .drop(1);
+
+    const mount$ = Stream.combine(actions.onImageElementLoaded$, props$).compose(
+        dropRepeats(([previous], [current]) => previous === current)
+    );
     const image$ = Stream.merge<string | undefined>(
         actions.onImageChanged$
             .filter(image => !!image)
@@ -27,33 +36,35 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
         disposed$.map<string | undefined>(() => undefined)
     ).startWith(undefined);
 
-    return (
-        Stream.combine(image$, mount$)
-            .fold((state, [image, [element, { props }]]) => {
-                if (!state.cropper) {
-                    if (props?.data && image === undefined) return state;
-                    return createState(element as HTMLImageElement, props, image);
+    return Stream.combine(image$, mount$)
+        .fold(
+            ({ state, element: previousElement, hasMounted }, [image, [element, props]]) => {
+                if (element === previousElement) {
+                    if (state.cropper && image !== undefined) replaceImage(state.cropper, image);
+                    return { state, element, hasMounted };
                 }
 
-                if (image !== undefined) replaceImage(state.cropper, image);
-                return state;
-            }, initialState())
-            .compose(dropRepeats())
-            // Keep the mounted cropper available to sinks subscribed after initialization.
-            .compose(state$ => Stream.merge(state$, Stream.never<State>()))
-            .remember()
-    );
+                if (state.cropper) destroyCropper(state.cropper);
+                const options = hasMounted ? props?.latest : props?.first;
+                if (element && options?.data && image === undefined) {
+                    return { state: state.cropper ? createState() : state, element: undefined, hasMounted };
+                }
+
+                return {
+                    state: createState(element, options, image),
+                    element,
+                    hasMounted: hasMounted || element !== undefined
+                };
+            },
+            { state: createState(), element: undefined as HTMLImageElement | undefined, hasMounted: false }
+        )
+        .map(({ state }) => state)
+        .compose(dropRepeats())
+        .compose(state$ => Stream.merge(state$, Stream.never<State>()))
+        .remember();
 };
 
-const initialState = (): State => ({
-    crop$: Stream.never(),
-    cropEnd$: Stream.never(),
-    cropMove$: Stream.never(),
-    cropStart$: Stream.never(),
-    zoom$: Stream.never()
-});
-
-const createState = (element: HTMLImageElement, props: Props | null | undefined, image?: string): State => {
+const createState = (element?: HTMLImageElement, props?: Props, image?: string): State => {
     const crop$ = Stream.never<Cropper.CropEvent>();
     const cropEnd$ = Stream.never<Cropper.CropEndEvent>();
     const cropMove$ = Stream.never<Cropper.CropMoveEvent>();
@@ -75,35 +86,10 @@ const createState = (element: HTMLImageElement, props: Props | null | undefined,
         zoom
     };
 
-    if (image !== undefined) element.src = image;
-    const cropper = new Cropper(element, options);
-    boundOrientationRequest(cropper);
+    if (element && image !== undefined) element.src = image;
+    const cropper = element && new Cropper(element, options);
+
+    if (cropper) boundOrientationRequest(cropper);
 
     return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
-};
-
-const replaceImage = (cropper: Cropper, url: string): void => {
-    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
-    const instance = cropper as Cropper & {
-        sizing?: boolean;
-        sizingImage?: HTMLImageElement;
-        image?: HTMLImageElement | null;
-        disabled?: boolean;
-    };
-    const { sizing, sizingImage, image, disabled } = instance;
-    try {
-        cropper.replace(url);
-        if (url && !disabled) boundOrientationRequest(cropper);
-    } catch {
-        // Keep listening for image selections after a failed replacement.
-    } finally {
-        if (sizing && url && !disabled) {
-            sizingImage?.remove();
-            image?.remove();
-            // A failed load leaves Cropper pointing at the removed clone.
-            if (instance.image === image) {
-                instance.image = null;
-            }
-        }
-    }
 };
