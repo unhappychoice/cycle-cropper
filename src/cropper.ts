@@ -1,10 +1,14 @@
 import Cropper from "cropperjs";
+import { boundOrientationRequest } from "./orientation";
 
 export const replaceImage = (cropper: Cropper, url: string): void => {
     const { disabled } = cropper as Cropper & { disabled?: boolean };
     try {
         if (url && !disabled) {
-            cancelSizing(cropper, () => cropper.replace(url));
+            cancelSizing(cropper, () => {
+                cropper.replace(url);
+                boundOrientationRequest(cropper);
+            });
         } else {
             cropper.replace(url);
         }

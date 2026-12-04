@@ -5,6 +5,7 @@ import { destroyCropper } from "./cropper";
 import { Actions } from "./intent";
 import { Props, Sinks } from "./interfaces";
 import { toCropperOptions } from "./options";
+import { boundOrientationRequest } from "./orientation";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
@@ -68,6 +69,8 @@ const createState = (element?: HTMLImageElement, props?: Props): State => {
     };
 
     const cropper = element && new Cropper(element, options);
+
+    if (cropper) boundOrientationRequest(cropper);
 
     return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
 };

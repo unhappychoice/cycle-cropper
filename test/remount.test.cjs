@@ -118,12 +118,16 @@ test("exports from the current cropper after remounting", async () => {
     props$.shamefullySendNext({});
     elements$.shamefullySendNext([{}]);
     const firstCropper = croppers.at(-1);
-    firstCropper.getCroppedCanvas = () => assert.fail("The previous cropper was used");
+    firstCropper.getCanvasData = () => assert.fail("The previous cropper was used");
     elements$.shamefullySendNext([]);
     export$.shamefullySendNext(null);
 
     elements$.shamefullySendNext([{}]);
-    croppers.at(-1).getCroppedCanvas = () => ({
+    const currentCropper = croppers.at(-1);
+    currentCropper.getCanvasData = () => ({ naturalWidth: 320, naturalHeight: 240 });
+    currentCropper.getImageData = currentCropper.getCanvasData;
+    currentCropper.getData = () => ({ width: 240, height: 240 });
+    currentCropper.getCroppedCanvas = () => ({
         toBlob(callback, type) {
             assert.equal(type, "image/png");
             callback(blob);
