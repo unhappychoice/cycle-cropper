@@ -4,14 +4,15 @@ import { CropperComponent, Props, Sinks, Sources } from "cycle-cropper";
 import xs from "xstream";
 
 export const setupConsumer = () => {
-    const { sources: { DOM }, run, dispose } = setupReusable({ DOM: makeDOMDriver("#app") });
+    const { sources: { DOM }, run, dispose: disposeDrivers } = setupReusable({ DOM: makeDOMDriver("#app") });
     const sources: Sources = {
         DOM,
         image$: xs.never(),
         props$: xs.of<Props | null | undefined>({}),
         export$: DOM.select(".save").events("click").map<unknown>(() => undefined)
     };
-    const sinks: Sinks = CropperComponent(sources);
+    const { dispose, ...streams } = CropperComponent(sources);
+    const sinks: Sinks = streams;
     const vnodes: xs<VNode> = sinks.DOM;
     const uploadBody$ = sinks.exportResult$
         .filter(result => result.ok === true)
@@ -23,5 +24,14 @@ export const setupConsumer = () => {
     const exportError$ = sinks.exportResult$
         .filter(result => result.ok === false)
         .map(result => result.reason);
-    return { run: () => run({ DOM: vnodes }), dispose, cropper$: sinks.cropper$, uploadBody$, exportError$ };
+    return {
+        run: () => run({ DOM: vnodes }),
+        dispose: () => {
+            dispose();
+            disposeDrivers();
+        },
+        cropper$: sinks.cropper$,
+        uploadBody$,
+        exportError$
+    };
 };

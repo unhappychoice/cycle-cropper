@@ -11,10 +11,9 @@ function capture(stream) {
     return values;
 }
 
-function setup(props$, export$) {
+function setup(props$, export$, image$ = Stream.never()) {
     const element = { tagName: "IMG", getAttribute: () => null };
     const element$ = Stream.never();
-    const image$ = Stream.never();
     const selectors = [];
     const sinks = CropperComponent({
         DOM: {
@@ -30,8 +29,8 @@ function setup(props$, export$) {
     return { element, element$, image$, selectors, sinks };
 }
 
-function mount(props, export$) {
-    const { element, element$, image$, selectors, sinks } = setup(Stream.of(props), export$);
+function mount(props, export$, imageSource$) {
+    const { element, element$, image$, selectors, sinks } = setup(Stream.of(props), export$, imageSource$);
     const croppers = capture(sinks.cropper$);
     assert.deepEqual(croppers, []);
     element$.shamefullySendNext(element);
@@ -48,11 +47,11 @@ function mount(props, export$) {
 
 function mountForExport(t, export$) {
     const mounted = mount(null, export$);
-    mockExportDimensions(t, mounted.cropper);
+    mockExportGeometry(t, mounted.cropper);
     return mounted;
 }
 
-function mockExportDimensions(t, cropper) {
+function mockExportGeometry(t, cropper) {
     const source = { naturalWidth: 320, naturalHeight: 240 };
     const crop = { width: 160, height: 120 };
     t.mock.method(cropper, "getImageData", () => source);
@@ -174,9 +173,9 @@ test("exports from the mounted cropper after the image stream completes", async 
     assert.equal(replace.mock.callCount(), 1);
     assert.equal(replace.mock.calls[0].this, mountedCropper);
     assert.deepEqual(replace.mock.calls[0].arguments, [url]);
-    mockExportDimensions(t, mountedCropper);
     const blob = new Blob(["crop"], { type: "image/png" });
     const toBlob = t.mock.fn(callback => callback(blob));
+    mockExportGeometry(t, mountedCropper);
     t.mock.method(mountedCropper, "getCroppedCanvas", () => ({ toBlob }));
 
     await setTimeout(0);
@@ -452,6 +451,65 @@ test("preserves explicit zero and false cropper options", () => {
     assert.equal(cropper.options.zoomOnWheel, false);
     assert.equal(cropper.options.wheelZoomRatio, 0);
     assert.equal(mount({ wheelZoomRation: 0 }).cropper.options.wheelZoomRatio, 0);
+});
+
+test("disposing before mount prevents a buffered image from being applied", t => {
+    const load = t.mock.method(Cropper.prototype, "load", () => {});
+    const { element, element$, image$, sinks } = setup(Stream.of({}));
+    const croppers = capture(sinks.cropper$);
+
+    image$.shamefullySendNext("buffered.png");
+    sinks.dispose();
+    element$.shamefullySendNext(element);
+
+    assert.equal(croppers.length, 1);
+    assert.equal(element.src, undefined);
+    assert.equal(load.mock.callCount(), 0);
+});
+
+test("disposing a cropper releases its shared image subscription", async t => {
+    let starts = 0;
+    let stops = 0;
+    let notifyStopped;
+    const stopped = new Promise(resolve => {
+        notifyStopped = resolve;
+    });
+    const image$ = Stream.create({
+        start() {
+            starts++;
+        },
+        stop() {
+            stops++;
+            notifyStopped();
+        }
+    });
+
+    const previous = mount({}, undefined, image$);
+    const active = mount({}, undefined, image$);
+    const previousLoad = t.mock.method(previous.cropper, "load", () => {});
+    const activeLoad = t.mock.method(active.cropper, "load", () => {});
+
+    assert.equal(starts, 1);
+    image$.shamefullySendNext("initial.png");
+    previous.sinks.dispose();
+    previous.sinks.dispose();
+    image$.shamefullySendNext("replacement.png");
+    assert.equal(previous.element.src, "initial.png");
+    assert.equal(active.element.src, "replacement.png");
+    assert.equal(stops, 0);
+
+    active.sinks.dispose();
+    image$.shamefullySendNext("after-disposal.png");
+    await stopped;
+    assert.equal(stops, 1);
+    assert.deepEqual(
+        previousLoad.mock.calls.map(call => call.arguments),
+        [["initial.png"]]
+    );
+    assert.deepEqual(
+        activeLoad.mock.calls.map(call => call.arguments),
+        [["initial.png"], ["replacement.png"]]
+    );
 });
 
 test("initializes once when props arrive after the image mounts", () => {
