@@ -67,6 +67,38 @@ test("peer checks reuse only the configured cache across runs", t => {
     assert.ok(existsSync(cachedDownload));
 });
 
+test("peer checks follow the minimum in the declared range", t => {
+    const originalRange = peerDependencies["@cycle/run"];
+    t.after(() => {
+        peerDependencies["@cycle/run"] = originalRange;
+    });
+
+    const installs = [];
+    t.mock.method(childProcess, "execFileSync", (command, args) => {
+        if (command !== "npm") return;
+        if (args[0] === "pack") return JSON.stringify([{ filename: "cycle-cropper.tgz" }]);
+        const runVersion = args.find(arg => arg.startsWith("@cycle/run@"));
+        installs.push(runVersion);
+        if (["@cycle/run@5.0.0", "@cycle/run@5.1.0"].includes(runVersion)) {
+            throw Object.assign(new Error("Peer dependency conflict"), {
+                stderr: `npm error ERESOLVE peer @cycle/run@"${peerDependencies["@cycle/run"]}" from cycle-cropper@1.1.18`
+            });
+        }
+    });
+
+    [
+        [">=5.2.0 <6.0.0", "@cycle/run@5.2.0"],
+        [">=5.3.0 <6.0.0", "@cycle/run@5.3.0"]
+    ].forEach(([range, minimum]) => {
+        peerDependencies["@cycle/run"] = range;
+        installs.length = 0;
+        delete require.cache[script];
+        require(script);
+        assert.deepEqual(installs.slice(0, 2), ["@cycle/run@5.0.0", "@cycle/run@5.1.0"]);
+        assert.deepEqual([...new Set(installs.slice(2))], [minimum]);
+    });
+});
+
 test("peer checks fail before packing when a rejection fixture satisfies the declared range", t => {
     const originalRange = peerDependencies["@cycle/run"];
     t.after(() => {
