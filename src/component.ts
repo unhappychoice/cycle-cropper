@@ -5,6 +5,7 @@ import sampleCombine from "xstream/extra/sampleCombine";
 import { intent } from "./intent";
 import { ExportResult, Sinks, Sources } from "./interfaces";
 import { model } from "./model";
+import { boundOrientationRequest } from "./orientation";
 import { view } from "./view";
 
 export const CropperComponent = (sources: Sources): Sinks => {
@@ -45,6 +46,7 @@ const replaceImage = (cropper: Cropper, url: string): void => {
     const { sizing, sizingImage, image, disabled } = instance;
     try {
         cropper.replace(url);
+        if (url && !disabled) boundOrientationRequest(cropper);
     } catch {
         // Keep listening for image selections after a failed replacement.
     } finally {

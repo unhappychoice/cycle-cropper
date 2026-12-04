@@ -2,6 +2,7 @@ import Cropper from "cropperjs";
 import Stream from "xstream";
 import { Actions } from "./intent";
 import { toCropperOptions } from "./options";
+import { boundOrientationRequest } from "./orientation";
 
 export interface State {
     cropper?: Cropper;
@@ -38,6 +39,7 @@ export const model = (actions: Actions): Stream<State> =>
             };
 
             const cropper = new Cropper(element as HTMLImageElement, options);
+            boundOrientationRequest(cropper);
 
             return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
         })
