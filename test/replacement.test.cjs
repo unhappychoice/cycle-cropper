@@ -185,7 +185,7 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
 });
 
 test("times out stalled orientation requests and cancels superseded requests", t => {
-    const { window } = new JSDOM('<div><img id="cropper-image" src="initial.jpg"></div>', {
+    const { window } = new JSDOM('<div><img id="cropper-image"></div>', {
         pretendToBeVisual: true,
         url: "https://example.test/"
     });
@@ -221,7 +221,7 @@ test("times out stalled orientation requests and cancels superseded requests", t
     const image$ = Stream.never();
     const { cropper$ } = CropperComponent({
         DOM: { select: () => ({ element: () => Stream.of(element) }) },
-        image$,
+        image$: image$.startWith("initial.jpg"),
         props$: Stream.of({ checkOrientation: true })
     });
     let cropper;

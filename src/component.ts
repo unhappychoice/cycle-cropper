@@ -5,16 +5,18 @@ import sampleCombine from "xstream/extra/sampleCombine";
 import { intent } from "./intent";
 import { ExportResult, Sinks, Sources } from "./interfaces";
 import { model } from "./model";
-import { boundOrientationRequest } from "./orientation";
 import { view } from "./view";
 
 const MAX_PENDING_EXPORTS = 2;
 const MAX_CANVAS_PIXELS = 8 * 1024 * 1024;
+let nextImageId = 0;
 
 export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } => {
-    const actions = intent(sources);
-    const state$ = model(actions);
-    const vdom$ = view();
+    const imageSelector = `#cropper-image-${++nextImageId}`;
+    const actions = intent(sources, imageSelector);
+    const disposed$ = Stream.never<void>();
+    const state$ = model(actions, disposed$.take(1));
+    const vdom$ = view(imageSelector);
 
     const cropper$ = state$
         .map(state => state.cropper)
@@ -33,13 +35,9 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
     if (sources.aspectRatio$) connectAspectRatio(cropper$, sources.aspectRatio$);
+    state$.addListener({});
 
-    // The mounted cropper stream keeps state available after the image URL stream completes.
-    const imageSubscription = Stream.combine(cropper$, actions.onImageChanged$).subscribe({
-        next: ([cropper, image]) => replaceImage(cropper, image)
-    });
-
-    const dispose = () => imageSubscription.unsubscribe();
+    const dispose = () => disposed$.shamefullySendNext();
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
 };
@@ -67,32 +65,6 @@ const connectAspectRatio = (cropper$: Stream<Cropper>, aspectRatio$: Stream<numb
             applyRatio();
         }
     });
-};
-
-const replaceImage = (cropper: Cropper, url: string): void => {
-    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
-    const instance = cropper as Cropper & {
-        sizing?: boolean;
-        sizingImage?: HTMLImageElement;
-        image?: HTMLImageElement | null;
-        disabled?: boolean;
-    };
-    const { sizing, sizingImage, image, disabled } = instance;
-    try {
-        cropper.replace(url);
-        if (url && !disabled) boundOrientationRequest(cropper);
-    } catch {
-        // Keep listening for image selections after a failed replacement.
-    } finally {
-        if (sizing && url && !disabled) {
-            sizingImage?.remove();
-            image?.remove();
-            // A failed load leaves Cropper pointing at the removed clone.
-            if (instance.image === image) {
-                instance.image = null;
-            }
-        }
-    }
 };
 
 const fitsPixelBudget = (width: number, height: number): boolean =>
