@@ -48,6 +48,7 @@ test("removes canceled sizing images and clones and readies the latest replaceme
     image$.shamefullySendNext("first.png");
 
     const malformedJpeg = "data:image/jpeg;base64,A";
+    let currentImage = "first.png";
     for (const nextImage of ["second.png", malformedJpeg, "latest.png"]) {
         const clone = cropper.image;
         clone.dispatchEvent(new window.Event("load"));
@@ -55,6 +56,9 @@ test("removes canceled sizing images and clones and readies the latest replaceme
         assert.equal(clone.parentNode, element.parentNode);
         assert.equal(sizingImage.parentNode, document.body);
 
+        image$.shamefullySendNext(currentImage);
+        assert.equal(cropper.image, clone);
+        assert.equal(cropper.sizingImage, sizingImage);
         image$.shamefullySendNext("");
         assert.ok(sizingImage.isConnected);
         cropper.options.checkOrientation = nextImage === malformedJpeg;
@@ -65,9 +69,14 @@ test("removes canceled sizing images and clones and readies the latest replaceme
         assert.equal(ready.mock.callCount(), 0);
 
         if (nextImage === malformedJpeg) {
+            assert.equal(cropper.image, null);
             cropper.options.checkOrientation = false;
-            image$.shamefullySendNext("recovery.png");
+            image$.shamefullySendNext(currentImage);
+            assert.equal(cropper.image.getAttribute("src"), currentImage);
+            image$.shamefullySendNext(nextImage);
+            assert.equal(cropper.image.getAttribute("src"), nextImage);
         }
+        currentImage = nextImage;
     }
 
     cropper.image.dispatchEvent(new window.Event("load"));
@@ -219,6 +228,10 @@ test("switches the active crop ratio and carries the latest preset over to repla
     selectRatio(16 / 9);
     assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
 
+    image$.shamefullySendNext("first.png");
+    assert.equal(cropper.ready, true);
+    assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
+
     image$.shamefullySendNext("second.png");
     loadImage();
     assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
@@ -292,6 +305,7 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
                 cropper = value;
             }
         });
+        image$.shamefullySendNext(replacement);
         image$.shamefullySendNext(replacement);
 
         const expected = props.checkOrientation
