@@ -31,24 +31,33 @@ stylesheet once in your browser entry point using a bundler that handles CSS imp
 If your app previously relied on cycle-cropper to load the stylesheet automatically,
 add the explicit CSS import shown below.
 
+Add a mount point to your page.
+
+```html
+<div id="app"></div>
+```
+
 ```typescript
 import "cropperjs/dist/cropper.css";
+import {div, DOMSource, h1, makeDOMDriver} from "@cycle/dom";
+import {run} from "@cycle/run";
 import {CropperComponent} from "cycle-cropper";
+import type {Props} from "cycle-cropper";
+import Stream from "xstream";
 
-const main = (sources: Sources): Sinks => {
-    const imageInput$ = sources.DOM.select(".image");
+const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240">' +
+    '<rect width="320" height="240" fill="steelblue"/>' +
+    '<circle cx="160" cy="120" r="80" fill="gold"/></svg>';
+const image$ = Stream.of(`data:image/svg+xml,${encodeURIComponent(svg)}`);
 
+const main = (sources: { DOM: DOMSource }) => {
     const cropperSinks = CropperComponent({
         DOM: sources.DOM,
-        image$: imageInput$,
-        props$: Stream.of({ aspectRatio: 1 }) // cropper options
+        image$,
+        props$: Stream.of<Props | null | undefined>({ aspectRatio: 1 })
     });
 
-    const imageData$ = cropperSinks.crop$
-        .compose(sampleCombine(cropperSinks.cropper$))
-        .map(([_, cropper]) => cropper.getCroppedCanvas().toDataURL())
-
-    const dom$ = Stream.of([p("Image Cropper")].concat(cropperSinks.DOM));
+    const dom$ = cropperSinks.DOM.map(cropper => div([h1("Image Cropper"), cropper]));
 
     return { DOM: dom$ };
 };
@@ -56,15 +65,14 @@ const main = (sources: Sources): Sinks => {
 run(main, {
     DOM: makeDOMDriver("#app")
 });
-
 ```
 
 ### Export a PNG on demand
 
 Pass a Save button's click stream as `export$` and consume `exportResult$`
 through a sink in your app. Render a button such as
-`<button type="button" class="save">Save</button>`. Each click captures the current crop at its default
-dimensions and encodes it as a PNG. Results arrive as encoding finishes.
+`<button type="button" class="save">Save</button>`. Each accepted request captures the current crop at its
+default dimensions and encodes it as a PNG. Results arrive as encoding finishes.
 
 ```typescript
 const cropperSinks = CropperComponent({
@@ -88,8 +96,10 @@ const exportError$ = cropperSinks.exportResult$
 ```
 
 `not-ready` means the cropper has no canvas available yet. `encoding-failed`
-means the canvas could not be captured or encoded. In either case, the user can
-retry with another click. `export$` is optional.
+means the canvas could not be captured or encoded. Each component allows two
+exports in flight. Further requests immediately return `busy` and can be retried
+after an active export finishes. The user can also retry `not-ready` and
+`encoding-failed` with another click. `export$` is optional.
 
 ### Props
 
@@ -97,6 +107,11 @@ retry with another click. `export$` is optional.
 (`aspectRatio`, `initialAspectRatio`, `data`, `dragMode`, `viewMode`, `preview`, `wheelZoomRatio`, ...),
 typed as `Cropper.Options`. The `crop`, `cropend`, `cropmove`, `cropstart` and `zoom` callbacks are left out
 because the component exposes them as the `crop$`, `cropEnd$`, `cropMove$`, `cropStart$` and `zoom$` sinks.
+
+`checkOrientation` defaults to `false`. Set `checkOrientation: true` in `props$` to enable
+Cropper.js EXIF orientation handling. This can send a separate XMLHttpRequest for the image URL
+governed by the Content Security Policy `connect-src` directive. The image element request is
+governed by `img-src`.
 
 `wheelZoomRation` (a misspelling of `wheelZoomRatio`) still works but is deprecated.
 
