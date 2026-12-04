@@ -1,22 +1,66 @@
 import Cropper from "cropperjs";
 import { boundOrientationRequest } from "./orientation";
 
-export const replaceImage = (cropper: Cropper, url: string, appliedImages: WeakMap<Cropper, string>): void => {
+export const createCropper = (element: HTMLImageElement, options: Cropper.Options, initialImage?: string) => {
+    const { error } = options;
+    let appliedImage = initialImage;
+    let pendingImages: string[] | undefined;
+
+    const applyImage = (image: string): void => {
+        appliedImage = replaceImage(cropper, image, appliedImage);
+    };
+
+    const cropper = new Cropper(element, {
+        ...options,
+        error:
+            typeof error === "function"
+                ? function (this: HTMLImageElement, event) {
+                      appliedImage = undefined;
+                      if (!pendingImages) {
+                          const images: string[] = [];
+                          pendingImages = images;
+                          // Cropper stops the failed load after dispatching the error event.
+                          queueMicrotask(() => {
+                              pendingImages = undefined;
+                              images.forEach(applyImage);
+                          });
+                      }
+                      error.call(this, event);
+                  }
+                : error
+    });
+
+    boundOrientationRequest(cropper);
+    return {
+        cropper,
+        replaceImage: (image: string | undefined) => {
+            if (image === undefined) {
+                if (pendingImages) pendingImages.length = 0;
+            } else if (pendingImages) {
+                pendingImages.push(image);
+            } else {
+                applyImage(image);
+            }
+        }
+    };
+};
+
+export const destroyCropper = (cropper: Cropper): void => cancelSizing(cropper, () => cropper.destroy());
+
+const replaceImage = (cropper: Cropper, url: string, appliedImage: string | undefined): string | undefined => {
     const { disabled } = cropper as Cropper & { disabled?: boolean };
-    if (!url || disabled || appliedImages.get(cropper) === url) return;
+    if (!url || disabled || appliedImage === url) return appliedImage;
 
     try {
         cancelSizing(cropper, () => {
             cropper.replace(url);
             boundOrientationRequest(cropper);
         });
-        appliedImages.set(cropper, url);
+        return url;
     } catch {
-        appliedImages.delete(cropper);
+        return undefined;
     }
 };
-
-export const destroyCropper = (cropper: Cropper): void => cancelSizing(cropper, () => cropper.destroy());
 
 const cancelSizing = (cropper: Cropper, cancel: () => void): void => {
     // Cropper.js 1.7.0 clears the sizing callback without removing either image.
