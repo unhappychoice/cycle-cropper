@@ -9,8 +9,8 @@
     "test": "yarn build && tsc -p test-typings && node --test --experimental-test-coverage --test-coverage-include=\"dist/**/*.js\" --test-coverage-lines=97 --test-coverage-branches=90 --test-coverage-functions=97 \"test/**/*.test.cjs\"",
     "test:peer-compatibility": "yarn build && node test/peer-compatibility.cjs",
     "lint": "oxlint --deny correctness src",
-    "format": "prettier --write src \"test/*.cjs\" index.d.ts",
-    "format:check": "prettier --check src \"test/*.cjs\" index.d.ts",
+    "format": "prettier --write src \"test/*.cjs\" \"test-typings/*.ts\" index.d.ts",
+    "format:check": "prettier --check src \"test/*.cjs\" \"test-typings/*.ts\" index.d.ts",
     "watch:lint": "chokidar 'src/**/*.ts' -c 'npm run lint'",
     "watch:build": "chokidar 'src/**/*.ts' -c 'npm run build'",
     "watch": "chokidar 'src/**/*.ts' -c 'npm run lint && npm run build'"
