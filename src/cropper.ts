@@ -2,19 +2,22 @@ import Cropper from "cropperjs";
 import { boundOrientationRequest } from "./orientation";
 
 export const replaceImage = (cropper: Cropper, url: string): void => {
-    const instance = cropper as CropperInstance;
-    const { sizing, sizingImage, image, disabled } = instance;
+    const { disabled } = cropper as CropperInstance;
     try {
-        cropper.replace(url);
-        if (url && !disabled) boundOrientationRequest(cropper);
+        if (url && !disabled) {
+            cancelSizing(cropper, () => {
+                cropper.replace(url);
+                boundOrientationRequest(cropper);
+            });
+        } else {
+            cropper.replace(url);
+        }
     } catch {
         // Keep listening for image selections after a failed replacement.
-    } finally {
-        if (sizing && sizingImage && url && !disabled) {
-            removeSizingImages(instance, sizingImage, image);
-        }
     }
 };
+
+export const destroyCropper = (cropper: Cropper): void => cancelSizing(cropper, () => cropper.destroy());
 
 export const observeSizingErrors = (cropper: Cropper): void => {
     const instance = cropper as CropperInstance;
@@ -23,6 +26,7 @@ export const observeSizingErrors = (cropper: Cropper): void => {
     instance.start = () => {
         start();
         const { sizingImage, image } = instance;
+        if (!sizingImage) return;
         sizingImage.onerror = error => {
             if (instance.sizing && instance.sizingImage === sizingImage) {
                 instance.uncreate();
@@ -42,7 +46,7 @@ export const observeSizingErrors = (cropper: Cropper): void => {
 type CropperInstance = Cropper & {
     element: HTMLImageElement;
     sizing: boolean;
-    sizingImage: HTMLImageElement;
+    sizingImage?: HTMLImageElement;
     image?: HTMLImageElement | null;
     disabled: boolean;
     start(): void;
@@ -51,13 +55,26 @@ type CropperInstance = Cropper & {
 
 const removeSizingImages = (
     instance: CropperInstance,
-    sizingImage: HTMLImageElement,
+    sizingImage?: HTMLImageElement,
     image?: HTMLImageElement | null
 ): void => {
-    sizingImage.onerror = null;
-    sizingImage.remove();
+    if (sizingImage) {
+        sizingImage.onerror = null;
+        sizingImage.remove();
+    }
     image?.remove();
     if (instance.image === image) {
         instance.image = null;
+    }
+};
+
+const cancelSizing = (cropper: Cropper, cancel: () => void): void => {
+    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
+    const instance = cropper as CropperInstance;
+    const { sizing, sizingImage, image } = instance;
+    try {
+        cancel();
+    } finally {
+        if (sizing) removeSizingImages(instance, sizingImage, image);
     }
 };
