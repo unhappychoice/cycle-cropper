@@ -11,6 +11,7 @@ type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
 export interface State extends EventSinks {
     cropper?: Cropper;
+    isEmittingCrop?: boolean;
 }
 
 export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> => {
@@ -29,19 +30,24 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
     const mount$ = Stream.combine(actions.onImageElementLoaded$, props$).compose(
         dropRepeats(([previous], [current]) => previous === current)
     );
+    const { replace, cancel } = createReplacementQueue(appliedImages);
     const image$ = Stream.merge<string | undefined>(
         actions.onImageChanged$.endWhen(disposed$).map<string | undefined>(image => image),
-        disposed$.map<string | undefined>(() => undefined)
+        disposed$.map<string | undefined>(() => {
+            cancel();
+            return undefined;
+        })
     ).startWith(undefined);
 
     return Stream.combine(image$, mount$)
         .fold(
             ({ state, element: previousElement, hasMounted }, [image, [element, props]]) => {
                 if (element === previousElement) {
-                    if (state.cropper && image !== undefined) replaceImage(state.cropper, image, appliedImages);
+                    if (state.cropper && image !== undefined) replace(state.cropper, image, state.isEmittingCrop);
                     return { state, element, hasMounted };
                 }
 
+                cancel();
                 if (state.cropper) destroyCropper(state.cropper);
                 const mounted = createState(element, hasMounted ? props?.latest : props?.first, image);
                 if (mounted.cropper && image) appliedImages.set(mounted.cropper, image);
@@ -66,7 +72,15 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     const cropStart$ = Stream.never<Cropper.CropStartEvent>();
     const zoom$ = Stream.never<Cropper.ZoomEvent>();
 
-    const crop = (e: Cropper.CropEvent) => crop$.shamefullySendNext(e);
+    let cropDepth = 0;
+    const crop = (e: Cropper.CropEvent) => {
+        cropDepth++;
+        try {
+            crop$.shamefullySendNext(e);
+        } finally {
+            cropDepth--;
+        }
+    };
     const cropend = (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e);
     const cropmove = (e: Cropper.CropMoveEvent) => cropMove$.shamefullySendNext(e);
     const cropstart = (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e);
@@ -86,5 +100,43 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
 
     if (cropper) boundOrientationRequest(cropper);
 
-    return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
+    return {
+        cropper,
+        get isEmittingCrop() {
+            return cropDepth > 0;
+        },
+        crop$,
+        cropEnd$,
+        cropMove$,
+        cropStart$,
+        zoom$
+    };
+};
+
+const createReplacementQueue = (appliedImages: WeakMap<Cropper, string>) => {
+    const pending: (() => void)[] = [];
+    let task: ReturnType<typeof setTimeout> | undefined;
+    const cancel = () => {
+        clearTimeout(task);
+        pending.length = 0;
+        task = undefined;
+    };
+    const flush = () => {
+        for (const replace of pending) replace();
+        cancel();
+    };
+    const replace = (cropper: Cropper, image: string, isEmittingCrop?: boolean) => {
+        if (!isEmittingCrop && task === undefined) {
+            replaceImage(cropper, image, appliedImages);
+            return;
+        }
+        const { element } = cropper as Cropper & { element: HTMLImageElement & { cropper?: Cropper } };
+        pending.push(() => {
+            // Cropper.js clears its instance from the element on destroy.
+            if (element.cropper === cropper) replaceImage(cropper, image, appliedImages);
+        });
+        // Let Cropper.js finish its build and dispatch ready before replacing the image.
+        task ??= setTimeout(flush, 0);
+    };
+    return { replace, cancel };
 };

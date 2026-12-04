@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { setImmediate } = require("node:timers/promises");
+const { setImmediate, setTimeout } = require("node:timers/promises");
 const { JSDOM } = require("jsdom");
 const { default: Stream } = require("xstream");
 
@@ -19,7 +19,7 @@ function setupDOM(t) {
     return { window, document, CropperComponent };
 }
 
-const setup = (t, export$) => {
+const setup = (t, props, export$) => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
@@ -28,7 +28,7 @@ const setup = (t, export$) => {
         DOM: { select: () => ({ elements: () => elements$ }) },
         image$,
         export$,
-        props$: Stream.of({ checkOrientation: false, autoCrop: false })
+        props$: Stream.of({ checkOrientation: false, autoCrop: false, ...props })
     });
     let cropper;
     sinks.cropper$.addListener({
@@ -94,6 +94,115 @@ test("removes canceled sizing images and clones and readies the latest replaceme
     );
 });
 
+test("readies each image when the initial crop synchronously requests a replacement", async t => {
+    const readyImages = [];
+    const { window, element, image$, sinks, currentCropper } = setup(t, {
+        autoCrop: true,
+        autoCropArea: 1,
+        ready() {
+            readyImages.push([element.getAttribute("src"), currentCropper().getCroppedCanvas()?.width]);
+        }
+    });
+    const cropper = currentCropper();
+    Object.defineProperties(element.parentNode, {
+        offsetWidth: { value: 640 },
+        offsetHeight: { value: 480 }
+    });
+    t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({
+        drawImage() {},
+        fillRect() {},
+        save() {},
+        translate() {},
+        rotate() {},
+        scale() {},
+        restore() {}
+    }));
+    sinks.crop$.take(1).addListener({ next: () => image$.shamefullySendNext("second.png") });
+
+    image$.shamefullySendNext("first.png");
+    const replace = t.mock.method(cropper, "replace");
+    finishLoading(window, cropper, 320);
+    assert.deepEqual(readyImages, [["first.png", 320]]);
+
+    await setTimeout(0);
+    assert.equal(element.getAttribute("src"), "second.png");
+    assert.equal(replace.mock.callCount(), 1);
+    assert.deepEqual(readyImages, [["first.png", 320]]);
+    finishLoading(window, cropper, 640);
+    await setTimeout(0);
+    assert.deepEqual(readyImages, [
+        ["first.png", 320],
+        ["second.png", 640]
+    ]);
+});
+
+test("discards a crop-triggered replacement after the exposed cropper is destroyed", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t, { autoCrop: true });
+    const cropper = currentCropper();
+    sinks.crop$.take(1).addListener({ next: () => image$.shamefullySendNext("second.png") });
+
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, cropper, 320);
+    const replace = t.mock.method(cropper, "replace");
+    cropper.destroy();
+    const srcAfterDestroy = element.getAttribute("src");
+
+    await setTimeout(0);
+    assert.equal(replace.mock.callCount(), 0);
+    assert.equal(element.getAttribute("src"), srcAfterDestroy);
+    assert.equal(cropper.ready, false);
+});
+
+test("discards a crop-triggered replacement when disposed before it runs", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t, { autoCrop: true });
+    const cropper = currentCropper();
+    sinks.crop$.take(1).addListener({
+        next: () => image$.shamefullySendNext("second.png")
+    });
+
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, cropper, 320);
+    image$.shamefullySendNext("third.png");
+    assert.equal(element.getAttribute("src"), "first.png");
+    sinks.dispose();
+    await setTimeout(0);
+
+    assert.equal(element.getAttribute("src"), "first.png");
+    assert.equal(cropper.ready, true);
+});
+
+function finishLoading(window, cropper, width) {
+    cropper.image.dispatchEvent(new window.Event("load"));
+    const sizingImage = cropper.sizingImage;
+    sizingImage.width = width;
+    sizingImage.height = 240;
+    sizingImage.dispatchEvent(new window.Event("load"));
+}
+
+test("carries a deferred image to a remount without replacing the old image", async t => {
+    const { window, document, element, elements$, image$, sinks, currentCropper } = setup(t, { autoCrop: true });
+    const firstCropper = currentCropper();
+    sinks.crop$.take(1).addListener({ next: () => image$.shamefullySendNext("second.png") });
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, firstCropper, 320);
+    const replaceOldImage = t.mock.method(firstCropper, "replace");
+
+    const container = element.parentNode;
+    element.remove();
+    elements$.shamefullySendNext([]);
+    const remounted = document.createElement("img");
+    container.append(remounted);
+    elements$.shamefullySendNext([remounted]);
+    const cropper = currentCropper();
+    assert.notEqual(cropper, firstCropper);
+    assert.equal(remounted.getAttribute("src"), "second.png");
+    finishLoading(window, cropper, 640);
+
+    await setTimeout(0);
+    assert.equal(replaceOldImage.mock.callCount(), 0);
+    assert.equal(cropper.getImageData().naturalWidth, 640);
+});
+
 test("removes pending sizing images when the cropper is remounted", t => {
     const { window, document, element, elements$, image$, currentCropper } = setup(t);
     const container = element.parentNode;
@@ -130,17 +239,14 @@ test("removes pending sizing images when the cropper is remounted", t => {
 
 test("exports only a positive crop and rejects saves before selection and after clear", async t => {
     const export$ = Stream.never();
-    const { window, element, image$, sinks, currentCropper } = setup(t, export$);
+    const { window, element, image$, sinks, currentCropper } = setup(t, {}, export$);
     const cropper = currentCropper();
     Object.defineProperties(element.parentNode, {
         offsetWidth: { value: 320 },
         offsetHeight: { value: 240 }
     });
     image$.shamefullySendNext("image.png");
-    cropper.image.dispatchEvent(new window.Event("load"));
-    cropper.sizingImage.width = 320;
-    cropper.sizingImage.height = 240;
-    cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    finishLoading(window, cropper, 320);
     assert.equal(cropper.ready, true);
 
     const drawImage = t.mock.fn();
