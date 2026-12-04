@@ -2,16 +2,13 @@ import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
 import { Actions } from "./intent";
-import { Props } from "./interfaces";
+import { Props, Sinks } from "./interfaces";
 import { toCropperOptions } from "./options";
 
-export interface State {
+type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
+
+export interface State extends EventSinks {
     cropper?: Cropper;
-    crop$: Stream<object>;
-    cropEnd$: Stream<object>;
-    cropMove$: Stream<object>;
-    cropStart$: Stream<object>;
-    zoom$: Stream<object>;
 }
 
 export const model = (actions: Actions): Stream<State> => {
@@ -56,19 +53,19 @@ export const model = (actions: Actions): Stream<State> => {
 };
 
 const createState = (element: HTMLImageElement | HTMLCanvasElement, props: Props | null | undefined): State => {
-    const crop$ = Stream.never<object>();
-    const cropEnd$ = Stream.never<object>();
-    const cropMove$ = Stream.never<object>();
-    const cropStart$ = Stream.never<object>();
-    const zoom$ = Stream.never<object>();
+    const crop$ = Stream.never<Cropper.CropEvent>();
+    const cropEnd$ = Stream.never<Cropper.CropEndEvent>();
+    const cropMove$ = Stream.never<Cropper.CropMoveEvent>();
+    const cropStart$ = Stream.never<Cropper.CropStartEvent>();
+    const zoom$ = Stream.never<Cropper.ZoomEvent>();
 
     const options = {
         ...toCropperOptions(props),
-        crop: (e: CustomEvent) => crop$.shamefullySendNext(e),
-        cropend: (e: CustomEvent) => cropEnd$.shamefullySendNext(e),
-        cropmove: (e: CustomEvent) => cropMove$.shamefullySendNext(e),
-        cropstart: (e: CustomEvent) => cropStart$.shamefullySendNext(e),
-        zoom: (e: CustomEvent) => zoom$.shamefullySendNext(e)
+        crop: (e: Cropper.CropEvent) => crop$.shamefullySendNext(e),
+        cropend: (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e),
+        cropmove: (e: Cropper.CropMoveEvent) => cropMove$.shamefullySendNext(e),
+        cropstart: (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e),
+        zoom: (e: Cropper.ZoomEvent) => zoom$.shamefullySendNext(e)
     };
 
     const cropper = new Cropper(element as HTMLImageElement, options);
@@ -77,15 +74,25 @@ const createState = (element: HTMLImageElement | HTMLCanvasElement, props: Props
 
 const replaceImage = (cropper: Cropper, url: string): void => {
     // Cropper.js 1.7.0 clears the sizing callback without removing either image.
-    const { sizing, sizingImage, image, disabled } = cropper as Cropper & {
+    const instance = cropper as Cropper & {
         sizing?: boolean;
         sizingImage?: HTMLImageElement;
-        image?: HTMLImageElement;
+        image?: HTMLImageElement | null;
         disabled?: boolean;
     };
-    cropper.replace(url);
-    if (sizing && url && !disabled) {
-        sizingImage?.remove();
-        image?.remove();
+    const { sizing, sizingImage, image, disabled } = instance;
+    try {
+        cropper.replace(url);
+    } catch {
+        // Keep listening for image selections after a failed replacement.
+    } finally {
+        if (sizing && url && !disabled) {
+            sizingImage?.remove();
+            image?.remove();
+            // A failed load leaves Cropper pointing at the removed clone.
+            if (instance.image === image) {
+                instance.image = null;
+            }
+        }
     }
 };

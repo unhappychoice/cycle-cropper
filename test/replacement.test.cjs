@@ -3,7 +3,7 @@ const { test } = require("node:test");
 const { JSDOM } = require("jsdom");
 const { default: Stream } = require("xstream");
 
-test("removes canceled sizing images and clones and readies the latest replacement", t => {
+function setupDOM(t) {
     const { window } = new JSDOM('<div><img id="cropper-image"></div>', { pretendToBeVisual: true });
     t.after(() => window.close());
     const { document } = window;
@@ -15,7 +15,11 @@ test("removes canceled sizing images and clones and readies the latest replaceme
         globalThis.CustomEvent = CustomEvent;
     });
     const { CropperComponent } = require("..");
+    return { window, document, CropperComponent };
+}
 
+test("removes canceled sizing images and clones and readies the latest replacement", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
@@ -35,7 +39,8 @@ test("removes canceled sizing images and clones and readies the latest replaceme
     image$.shamefullySendNext("first.png");
     assert.deepEqual(cropper.options.data, savedCrop);
 
-    for (const nextImage of ["second.png", "latest.png"]) {
+    const malformedJpeg = "data:image/jpeg;base64,A";
+    for (const nextImage of ["second.png", malformedJpeg, "latest.png"]) {
         const clone = cropper.image;
         clone.dispatchEvent(new window.Event("load"));
         const sizingImage = cropper.sizingImage;
@@ -44,12 +49,18 @@ test("removes canceled sizing images and clones and readies the latest replaceme
 
         image$.shamefullySendNext("");
         assert.ok(sizingImage.isConnected);
-        image$.shamefullySendNext(nextImage);
+        cropper.options.checkOrientation = nextImage === malformedJpeg;
+        assert.doesNotThrow(() => image$.shamefullySendNext(nextImage));
         assert.equal(cropper.options.data, null);
         assert.equal(clone.isConnected, false);
         assert.equal(sizingImage.isConnected, false);
         sizingImage.dispatchEvent(new window.Event("load"));
         assert.equal(ready.mock.callCount(), 0);
+
+        if (nextImage === malformedJpeg) {
+            cropper.options.checkOrientation = false;
+            image$.shamefullySendNext("recovery.png");
+        }
     }
 
     cropper.image.dispatchEvent(new window.Event("load"));
@@ -65,4 +76,58 @@ test("removes canceled sizing images and clones and readies the latest replaceme
         [...document.images].map(image => image.getAttribute("src")),
         ["latest.png", "latest.png", "latest.png"]
     );
+});
+
+test("requests EXIF metadata for image URLs only when orientation checking is enabled", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const { XMLHttpRequest } = window;
+    const originalXHR = Object.getOwnPropertyDescriptor(globalThis, "XMLHttpRequest");
+    Object.defineProperty(globalThis, "XMLHttpRequest", { configurable: true, value: XMLHttpRequest });
+    t.after(() => {
+        if (originalXHR) Object.defineProperty(globalThis, "XMLHttpRequest", originalXHR);
+        else delete globalThis.XMLHttpRequest;
+    });
+    const open = t.mock.method(XMLHttpRequest.prototype, "open");
+    const send = t.mock.method(XMLHttpRequest.prototype, "send", () => {});
+    const initial = "https://example.test/initial.jpg";
+    const replacement = "https://example.test/replacement.jpg";
+
+    for (const props of [
+        {},
+        { checkOrientation: undefined },
+        { checkOrientation: false },
+        { checkOrientation: true }
+    ]) {
+        open.mock.resetCalls();
+        send.mock.resetCalls();
+        const element = document.createElement("img");
+        element.src = initial;
+        document.body.append(element);
+        const image$ = Stream.never();
+        const sinks = CropperComponent({
+            DOM: { select: () => ({ element: () => Stream.of(element) }) },
+            image$,
+            props$: Stream.of(props)
+        });
+        let cropper;
+        sinks.cropper$.addListener({
+            next: value => {
+                cropper = value;
+            }
+        });
+        image$.shamefullySendNext(replacement);
+
+        const expected = props.checkOrientation
+            ? [
+                  ["GET", initial, true],
+                  ["GET", replacement, true]
+              ]
+            : [];
+        assert.deepEqual(
+            open.mock.calls.map(call => call.arguments),
+            expected
+        );
+        assert.equal(send.mock.callCount(), expected.length);
+        cropper.destroy();
+    }
 });

@@ -6,7 +6,7 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "test": "yarn build && node --test --experimental-test-coverage --test-coverage-include=\"dist/**/*.js\" --test-coverage-lines=96 --test-coverage-branches=81 --test-coverage-functions=59 \"test/**/*.test.cjs\"",
+    "test": "yarn build && tsc -p test-typings && node --test --experimental-test-coverage --test-coverage-include=\"dist/**/*.js\" --test-coverage-lines=96 --test-coverage-branches=81 --test-coverage-functions=59 \"test/**/*.test.cjs\"",
     "test:peer-compatibility": "yarn build && node test/peer-compatibility.cjs",
     "lint": "oxlint --deny correctness src",
     "format": "prettier --write src \"test/*.cjs\" index.d.ts",
@@ -45,6 +45,7 @@
     "jsdom": "31.0.1",
     "oxlint": "^1.95.0",
     "prettier": "^3.10.1",
+    "semver": "^7.8.6",
     "typescript": "^7.0.2",
     "xstream": "^11.*"
   }
