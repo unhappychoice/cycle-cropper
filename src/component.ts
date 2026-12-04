@@ -5,9 +5,11 @@ import sampleCombine from "xstream/extra/sampleCombine";
 import { intent } from "./intent";
 import { ExportResult, Sinks, Sources } from "./interfaces";
 import { model } from "./model";
+import { boundOrientationRequest } from "./orientation";
 import { view } from "./view";
 
 const MAX_PENDING_EXPORTS = 2;
+const MAX_CANVAS_PIXELS = 8 * 1024 * 1024;
 
 export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } => {
     const actions = intent(sources);
@@ -30,6 +32,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     // Deliver results only to the subscription cycle that accepted each request.
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
+    // The mounted cropper stream keeps state available after the image URL stream completes.
     const imageSubscription = Stream.combine(cropper$, actions.onImageChanged$).subscribe({
         next: ([cropper, image]) => replaceImage(cropper, image)
     });
@@ -50,6 +53,7 @@ const replaceImage = (cropper: Cropper, url: string): void => {
     const { sizing, sizingImage, image, disabled } = instance;
     try {
         cropper.replace(url);
+        if (url && !disabled) boundOrientationRequest(cropper);
     } catch {
         // Keep listening for image selections after a failed replacement.
     } finally {
@@ -63,6 +67,13 @@ const replaceImage = (cropper: Cropper, url: string): void => {
         }
     }
 };
+
+const fitsPixelBudget = (width: number, height: number): boolean =>
+    width >= 0 &&
+    height >= 0 &&
+    width <= MAX_CANVAS_PIXELS &&
+    height <= MAX_CANVAS_PIXELS &&
+    Math.ceil(width) * Math.ceil(height) <= MAX_CANVAS_PIXELS;
 
 const createExporter = () => {
     let pending = 0;
@@ -83,7 +94,22 @@ const createExporter = () => {
 
 const encodeCrop = (cropper?: Cropper): Promise<ExportResult> =>
     new Promise<ExportResult>(resolve => {
-        const canvas = cropper?.getCroppedCanvas();
+        const source = cropper?.getCanvasData();
+        if (!cropper || source?.naturalWidth === undefined) {
+            resolve({ ok: false, reason: "not-ready" });
+            return;
+        }
+        const image = cropper.getImageData();
+        const crop = cropper.getData();
+        if (
+            !fitsPixelBudget(image.naturalWidth, image.naturalHeight) ||
+            !fitsPixelBudget(source.naturalWidth, source.naturalHeight) ||
+            !fitsPixelBudget(crop.width, crop.height)
+        ) {
+            resolve({ ok: false, reason: "pixel-budget-exceeded" });
+            return;
+        }
+        const canvas = cropper.getCroppedCanvas();
         if (!canvas) {
             resolve({ ok: false, reason: "not-ready" });
             return;
