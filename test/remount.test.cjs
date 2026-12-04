@@ -18,6 +18,8 @@ require.cache[cropperModule].exports = class {
         this.element.src = url;
     }
 
+    start() {}
+
     destroy() {
         assert.equal(this.destroyed, undefined);
         this.destroyed = true;
