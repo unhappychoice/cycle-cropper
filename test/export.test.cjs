@@ -36,7 +36,7 @@ test("exports at the default crop dimensions using Cropper.js", async t => {
     const element = document.querySelector("img");
     const export$ = Stream.never();
     const sinks = CropperComponent({
-        DOM: { select: () => ({ element: () => Stream.of(element) }) },
+        DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
         image$: Stream.never(),
         props$: Stream.of(null),
         export$

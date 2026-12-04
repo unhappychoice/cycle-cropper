@@ -6,7 +6,7 @@
 
 1. Start in [`src/component.ts`](../src/component.ts) at `CropperComponent`. It connects the input streams to the model, returns the DOM stream from the view, and exposes the model's cropper and event streams.
 2. [`src/view.ts`](../src/view.ts) renders `.cropper-container` with an image with a per-instance ID. [`src/intent.ts`](../src/intent.ts) finds that image through the DOM source and passes along `image$` and `props$`.
-3. [`src/model.ts`](../src/model.ts) waits for the first emission from both the image element stream and `props$` before constructing the Cropper instance. It uses the first props emission regardless of which stream emits first. For example, if `props$` emits aspect ratios `2` and `3` before the image element arrives, the cropper initializes with aspect ratio `2`. It sets the latest image URL before construction when one is available and handles later URLs through `cropper.replace()`, cleaning up images from canceled sizing operations. [`src/options.ts`](../src/options.ts) normalizes the options before the model wires Cropper.js callbacks to the event streams. The model keeps the mounted instance available to later subscribers.
+3. [`src/model.ts`](../src/model.ts) waits for both an image element and a props emission before creating the cropper. The initial mount uses the first props emission, even if newer props arrive before the image element. When the selected image element changes or disappears, the model destroys the previous instance. Each subsequent mount uses the latest props. [`src/options.ts`](../src/options.ts) normalizes the options before the model wires Cropper.js callbacks to the event streams. The model sets the latest image URL before constructing each cropper when a URL is available. Later URLs go through `cropper.replace()` with cleanup for canceled image sizing. The model keeps the mounted instance available to later subscribers.
 4. In `component.ts`, an optional `export$` emission samples the current instance, calls `getCroppedCanvas()`, and encodes the canvas with `toBlob()`. `exportResult$` emits the resulting PNG blob or an error reason.
 
 The package entry point, [`src/index.ts`](../src/index.ts), exports the component and its public types. See [`src/interfaces.ts`](../src/interfaces.ts) for the source and sink contracts.
@@ -14,6 +14,7 @@ The package entry point, [`src/index.ts`](../src/index.ts), exports the componen
 ## Find the tests
 
 - [`test/component.test.cjs`](../test/component.test.cjs) covers rendering, image changes, event streams, and PNG exports.
+- [`test/remount.test.cjs`](../test/remount.test.cjs) covers rebinding the cropper, events, and PNG exports after remounting.
 - [`test/replacement.test.cjs`](../test/replacement.test.cjs) covers cleanup when a replacement interrupts Cropper.js image sizing.
 - [`test/peer-compatibility.cjs`](../test/peer-compatibility.cjs) checks the packed package from a consumer project with supported peer versions.
 
