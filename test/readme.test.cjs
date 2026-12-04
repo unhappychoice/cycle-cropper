@@ -9,10 +9,11 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 
 test("the README example mounts a cropper and applies its initial image URL", async t => {
     const readme = readFileSync("README.md", "utf8");
-    const example = compileExample(t, readme.match(/```typescript\n([\s\S]*?)```/)[1]);
+    const sourceSetup = readme.split("### Stylesheet setup for source builds\n")[1];
+    const example = compileExample(t, sourceSetup.match(/```typescript\n([\s\S]*?)```/)[1]);
     const errors = [];
     const virtualConsole = new VirtualConsole().on("jsdomError", error => errors.push(error));
-    const markup = readme.match(/```html\n([\s\S]*?)```/)[1];
+    const markup = sourceSetup.match(/```html\n([\s\S]*?)```/)[1];
     const page = new JSDOM(markup, { pretendToBeVisual: true, virtualConsole });
     t.after(() => page.window.close());
     await once(page.window, "DOMContentLoaded");

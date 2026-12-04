@@ -4,6 +4,7 @@ import dropRepeats from "xstream/extra/dropRepeats";
 import { Actions } from "./intent";
 import { Props, Sinks } from "./interfaces";
 import { toCropperOptions } from "./options";
+import { boundOrientationRequest } from "./orientation";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
@@ -66,6 +67,7 @@ const createState = (element: HTMLImageElement, props: Props | null | undefined,
 
     if (image !== undefined) element.src = image;
     const cropper = new Cropper(element, options);
+    boundOrientationRequest(cropper);
 
     return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
 };
@@ -81,6 +83,7 @@ const replaceImage = (cropper: Cropper, url: string): void => {
     const { sizing, sizingImage, image, disabled } = instance;
     try {
         cropper.replace(url);
+        if (url && !disabled) boundOrientationRequest(cropper);
     } catch {
         // Keep listening for image selections after a failed replacement.
     } finally {
