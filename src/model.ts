@@ -4,6 +4,7 @@ import dropRepeats from "xstream/extra/dropRepeats";
 import { Actions } from "./intent";
 import { Props, Sinks } from "./interfaces";
 import { toCropperOptions } from "./options";
+import { boundOrientationRequest } from "./orientation";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
@@ -30,14 +31,15 @@ export const model = (actions: Actions): Stream<State> => {
                     return state;
                 }
 
-                if (!image && props?.data) {
-                    return state;
+                if (props?.data) {
+                    if (!image) return state;
+                    element.setAttribute("src", image);
+                    return createState(element, props);
                 }
 
-                if (image) {
-                    element.setAttribute("src", image);
-                }
-                return createState(element, props);
+                const mounted = createState(element, props);
+                if (image) replaceImage(mounted.cropper, image);
+                return mounted;
             },
             {
                 crop$: Stream.never(),
@@ -52,7 +54,10 @@ export const model = (actions: Actions): Stream<State> => {
         .remember();
 };
 
-const createState = (element: HTMLImageElement | HTMLCanvasElement, props: Props | null | undefined): State => {
+const createState = (
+    element: HTMLImageElement | HTMLCanvasElement,
+    props: Props | null | undefined
+): State & { cropper: Cropper } => {
     const crop$ = Stream.never<Cropper.CropEvent>();
     const cropEnd$ = Stream.never<Cropper.CropEndEvent>();
     const cropMove$ = Stream.never<Cropper.CropMoveEvent>();
@@ -69,6 +74,7 @@ const createState = (element: HTMLImageElement | HTMLCanvasElement, props: Props
     };
 
     const cropper = new Cropper(element as HTMLImageElement, options);
+    boundOrientationRequest(cropper);
     return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
 };
 
@@ -83,6 +89,7 @@ const replaceImage = (cropper: Cropper, url: string): void => {
     const { sizing, sizingImage, image, disabled } = instance;
     try {
         cropper.replace(url);
+        if (url && !disabled) boundOrientationRequest(cropper);
     } catch {
         // Keep listening for image selections after a failed replacement.
     } finally {
