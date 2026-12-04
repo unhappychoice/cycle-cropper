@@ -141,6 +141,40 @@ test("completes the result stream without an export source", () => {
     assert.deepEqual(events, ["complete"]);
 });
 
+test("exports from the mounted cropper after the image stream completes", async t => {
+    const element = { tagName: "IMG", getAttribute: () => null };
+    const element$ = Stream.never();
+    const url = "https://example.test/image.png";
+    const export$ = Stream.never();
+    const init = t.mock.method(Cropper.prototype, "init");
+    const replace = t.mock.method(Cropper.prototype, "replace", () => {});
+    const sinks = CropperComponent({
+        DOM: { select: () => ({ element: () => element$ }) },
+        image$: Stream.of(url),
+        props$: Stream.of({}),
+        export$
+    });
+    element$.shamefullySendNext(element);
+    const mountedCropper = element.cropper;
+    assert.ok(mountedCropper instanceof Cropper);
+    assert.equal(replace.mock.callCount(), 1);
+    assert.equal(replace.mock.calls[0].this, mountedCropper);
+    assert.deepEqual(replace.mock.calls[0].arguments, [url]);
+    const blob = new Blob(["crop"], { type: "image/png" });
+    const toBlob = t.mock.fn(callback => callback(blob));
+    t.mock.method(mountedCropper, "getCroppedCanvas", () => ({ toBlob }));
+
+    await setTimeout(0);
+
+    const results = capture(sinks.exportResult$);
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.deepEqual(results, [{ ok: true, blob }]);
+    assert.equal(toBlob.mock.calls[0].arguments[1], "image/png");
+    assert.equal(init.mock.callCount(), 1);
+});
+
 test("captures only on request and delivers pending PNG exports after requests complete", async t => {
     const export$ = Stream.never();
     const { cropper, sinks } = mount(null, export$);

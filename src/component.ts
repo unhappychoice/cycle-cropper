@@ -30,6 +30,7 @@ export const CropperComponent = (sources: Sources): Sinks => {
     // Deliver results only to the subscription cycle that accepted each request.
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
+    // The mounted cropper stream keeps state available after the image URL stream completes.
     Stream.combine(
         cropper$.filter(cropper => !!cropper),
         actions.onImageChanged$
