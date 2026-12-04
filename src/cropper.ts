@@ -2,10 +2,14 @@ import Cropper from "cropperjs";
 
 export const replaceImage = (cropper: Cropper, url: string): void => {
     const { disabled } = cropper as Cropper & { disabled?: boolean };
-    if (url && !disabled) {
-        cancelSizing(cropper, () => cropper.replace(url));
-    } else {
-        cropper.replace(url);
+    try {
+        if (url && !disabled) {
+            cancelSizing(cropper, () => cropper.replace(url));
+        } else {
+            cropper.replace(url);
+        }
+    } catch {
+        // Keep listening for image selections after a failed replacement.
     }
 };
 
@@ -13,14 +17,22 @@ export const destroyCropper = (cropper: Cropper): void => cancelSizing(cropper, 
 
 const cancelSizing = (cropper: Cropper, cancel: () => void): void => {
     // Cropper.js 1.7.0 clears the sizing callback without removing either image.
-    const { sizing, sizingImage, image } = cropper as Cropper & {
+    const instance = cropper as Cropper & {
         sizing?: boolean;
         sizingImage?: HTMLImageElement;
-        image?: HTMLImageElement;
+        image?: HTMLImageElement | null;
     };
-    cancel();
-    if (sizing) {
-        sizingImage?.remove();
-        image?.remove();
+    const { sizing, sizingImage, image } = instance;
+    try {
+        cancel();
+    } finally {
+        if (sizing) {
+            sizingImage?.remove();
+            image?.remove();
+            // A failed load can leave Cropper pointing at the removed clone.
+            if (instance.image === image) {
+                instance.image = null;
+            }
+        }
     }
 };
