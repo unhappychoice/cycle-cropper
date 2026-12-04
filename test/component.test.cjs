@@ -48,13 +48,16 @@ function mount(props, export$) {
 
 function mountForExport(t, export$) {
     const mounted = mount(null, export$);
-    const { cropper } = mounted;
+    mockExportGeometry(t, mounted.cropper);
+    return mounted;
+}
+
+function mockExportGeometry(t, cropper) {
     const source = { naturalWidth: 320, naturalHeight: 240 };
     const crop = { width: 160, height: 120 };
     t.mock.method(cropper, "getImageData", () => source);
     t.mock.method(cropper, "getCanvasData", () => source);
     t.mock.method(cropper, "getData", () => crop);
-    return mounted;
 }
 
 test("renders the image and applies URL changes to the mounted cropper", t => {
@@ -171,6 +174,7 @@ test("exports from the mounted cropper after the image stream completes", async 
     assert.equal(replace.mock.callCount(), 1);
     assert.equal(replace.mock.calls[0].this, mountedCropper);
     assert.deepEqual(replace.mock.calls[0].arguments, [url]);
+    mockExportGeometry(t, mountedCropper);
     const blob = new Blob(["crop"], { type: "image/png" });
     const toBlob = t.mock.fn(callback => callback(blob));
     t.mock.method(mountedCropper, "getCroppedCanvas", () => ({ toBlob }));
