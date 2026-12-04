@@ -27,7 +27,8 @@ export const CropperComponent = (sources: Sources): Sinks => {
     // Give each subscription cycle its own set of pending encodes.
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
-    actions.onImageChanged$
+    // Keep the mounted state available after the image URL source completes.
+    Stream.merge(actions.onImageChanged$, Stream.never<string>())
         .compose(sampleCombine(state$))
         .addListener({ next: ([image, state]) => state.cropper && replaceImage(state.cropper, image) });
 
