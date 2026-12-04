@@ -12,16 +12,17 @@ export interface Sources {
 export interface Sinks {
     DOM: Stream<VNode>;
     cropper$: Stream<Cropper>;
-    crop$: Stream<object>;
-    cropEnd$: Stream<object>;
-    cropMove$: Stream<object>;
-    cropStart$: Stream<object>;
-    zoom$: Stream<object>;
+    crop$: Stream<Cropper.CropEvent>;
+    cropEnd$: Stream<Cropper.CropEndEvent>;
+    cropMove$: Stream<Cropper.CropMoveEvent>;
+    cropStart$: Stream<Cropper.CropStartEvent>;
+    zoom$: Stream<Cropper.ZoomEvent>;
     exportResult$: Stream<ExportResult>;
 }
 
 export type ExportResult =
-    { ok: true; blob: Blob } | { ok: false; reason: "not-ready" | "encoding-failed" | "pixel-budget-exceeded" };
+    | { ok: true; blob: Blob }
+    | { ok: false; reason: "not-ready" | "encoding-failed" | "busy" | "pixel-budget-exceeded" };
 
 type HandledEvents = "crop" | "cropend" | "cropmove" | "cropstart" | "zoom";
 
