@@ -3,6 +3,7 @@ import Stream from "xstream";
 import { Actions } from "./intent";
 import { Sinks } from "./interfaces";
 import { toCropperOptions } from "./options";
+import { boundOrientationRequest } from "./orientation";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
@@ -45,6 +46,7 @@ export const model = (actions: Actions): Stream<State> =>
             };
 
             const cropper = new Cropper(element as HTMLImageElement, options);
+            boundOrientationRequest(cropper);
 
             return {
                 cropper,
