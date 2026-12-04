@@ -33,6 +33,10 @@ export const observeSizingErrors = (cropper: Cropper): void => {
             }
         };
     };
+    // The constructor can bind the original start handler before this observer is installed.
+    if (instance.image?.onload) {
+        instance.image.onload = instance.start;
+    }
 };
 
 type CropperInstance = Cropper & {

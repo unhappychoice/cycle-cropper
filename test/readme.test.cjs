@@ -36,7 +36,7 @@ test("the README example mounts a cropper and applies its initial image URL", as
     await setImmediate();
 
     assert.equal(document.querySelector("#app h1").textContent, "Image Cropper");
-    const image = document.querySelector("#app #cropper-image");
+    const image = document.querySelector("#app img[id^=cropper-image-]");
     assert.match(image.getAttribute("src"), /^data:image\/svg\+xml,/);
     assert.equal(image.nextElementSibling.src, image.src);
 
