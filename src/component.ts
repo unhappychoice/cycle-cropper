@@ -27,9 +27,10 @@ export const CropperComponent = (sources: Sources): Sinks => {
     // Give each subscription cycle its own set of pending encodes.
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
-    actions.onImageChanged$
-        .compose(sampleCombine(state$))
-        .addListener({ next: ([image, state]) => state.cropper && replaceImage(state.cropper, image) });
+    Stream.combine(
+        cropper$.filter(cropper => !!cropper),
+        actions.onImageChanged$
+    ).addListener({ next: ([cropper, image]) => replaceImage(cropper, image) });
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$ };
 };
