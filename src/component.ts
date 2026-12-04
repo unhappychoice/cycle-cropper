@@ -11,10 +11,11 @@ const MAX_PENDING_EXPORTS = 2;
 const MAX_CANVAS_PIXELS = 8 * 1024 * 1024;
 let nextImageId = 0;
 
-export const CropperComponent = (sources: Sources): Sinks => {
+export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } => {
     const imageSelector = `#cropper-image-${++nextImageId}`;
     const actions = intent(sources, imageSelector);
-    const state$ = model(actions);
+    const disposed$ = Stream.never<void>();
+    const state$ = model(actions, disposed$.take(1));
     const vdom$ = view(imageSelector);
 
     const cropper$ = state$
@@ -33,9 +34,37 @@ export const CropperComponent = (sources: Sources): Sinks => {
     // Deliver results only to the subscription cycle that accepted each request.
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
+    if (sources.aspectRatio$) connectAspectRatio(cropper$, sources.aspectRatio$);
     state$.addListener({});
 
-    return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$ };
+    const dispose = () => disposed$.shamefullySendNext();
+
+    return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
+};
+
+const connectAspectRatio = (cropper$: Stream<Cropper>, aspectRatio$: Stream<number>): void => {
+    let cropper: (Cropper & { element: HTMLElement; ready: boolean }) | undefined;
+    let pendingRatio: number | undefined;
+    const applyRatio = () => {
+        if (!cropper?.ready || pendingRatio === undefined) return;
+        const ratio = pendingRatio;
+        pendingRatio = undefined;
+        cropper.setAspectRatio(ratio);
+    };
+
+    aspectRatio$.addListener({
+        next: ratio => {
+            pendingRatio = ratio;
+            applyRatio();
+        }
+    });
+    cropper$.take(1).addListener({
+        next: instance => {
+            cropper = instance as Cropper & { element: HTMLElement; ready: boolean };
+            cropper.element.addEventListener("ready", applyRatio);
+            applyRatio();
+        }
+    });
 };
 
 const fitsPixelBudget = (width: number, height: number): boolean =>

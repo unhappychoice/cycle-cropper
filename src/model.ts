@@ -12,13 +12,17 @@ export interface State extends EventSinks {
     cropper?: Cropper;
 }
 
-export const model = (actions: Actions): Stream<State> => {
+export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> => {
     // Let a shared synchronous props stream complete for each sibling subscription.
     const firstProps$ = actions.onPropsLoaded$
         .fold<{ props: Props | null | undefined } | undefined>((first, props) => first ?? { props }, undefined)
         .filter(first => first !== undefined);
     const mount$ = Stream.combine(actions.onImageElementLoaded$.take(1), firstProps$).take(1);
-    const image$ = actions.onImageChanged$.map<string | undefined>(image => image).startWith(undefined);
+    // Clear any URL buffered before mount when the image subscription is disposed.
+    const image$ = Stream.merge<string | undefined>(
+        actions.onImageChanged$.endWhen(disposed$).map<string | undefined>(image => image),
+        disposed$.map<string | undefined>(() => undefined)
+    ).startWith(undefined);
 
     return (
         Stream.combine(image$, mount$)
