@@ -30,7 +30,7 @@ const setup = export$ => {
     const props$ = Stream.create();
     const DOM = {
         select(selector) {
-            assert.equal(selector, "#cropper-image");
+            assert.match(selector, /^#cropper-image-\d+$/);
             return { elements: () => elements$ };
         }
     };
@@ -127,6 +127,7 @@ test("exports from the current cropper after remounting", async () => {
     currentCropper.getCanvasData = () => ({ naturalWidth: 320, naturalHeight: 240 });
     currentCropper.getImageData = currentCropper.getCanvasData;
     currentCropper.getData = () => ({ width: 240, height: 240 });
+    currentCropper.getCropBoxData = currentCropper.getData;
     currentCropper.getCroppedCanvas = () => ({
         toBlob(callback, type) {
             assert.equal(type, "image/png");

@@ -26,8 +26,9 @@ async function main() {
             const stop = run();
             try {
                 const cropper = await promise;
-                const image = document.querySelector("#app .cropper-container > #cropper-image");
+                const image = document.querySelector("#app .cropper-container > img");
                 assert.ok(image instanceof window.HTMLImageElement);
+                assert.match(image.id, /^cropper-image-\d+$/);
                 assert.ok(cropper instanceof Cropper);
                 assert.strictEqual(cropper.element, image);
             } finally {
