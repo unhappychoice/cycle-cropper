@@ -1,22 +1,28 @@
 import Cropper from "cropperjs";
 import { boundOrientationRequest } from "./orientation";
 
-export const createCropper = (element: HTMLImageElement, options: Cropper.Options) => {
+export const createCropper = (element: HTMLImageElement, options: Cropper.Options, initialImage?: string) => {
     const { error } = options;
+    let appliedImage = initialImage;
     let pendingImages: string[] | undefined;
+
+    const applyImage = (image: string): void => {
+        appliedImage = replaceImage(cropper, image, appliedImage);
+    };
 
     const cropper = new Cropper(element, {
         ...options,
         error:
             typeof error === "function"
                 ? function (this: HTMLImageElement, event) {
+                      appliedImage = undefined;
                       if (!pendingImages) {
                           const images: string[] = [];
                           pendingImages = images;
                           // Cropper stops the failed load after dispatching the error event.
                           queueMicrotask(() => {
                               pendingImages = undefined;
-                              images.forEach(image => replaceImage(cropper, image));
+                              images.forEach(applyImage);
                           });
                       }
                       error.call(this, event);
@@ -33,7 +39,7 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
             } else if (pendingImages) {
                 pendingImages.push(image);
             } else {
-                replaceImage(cropper, image);
+                applyImage(image);
             }
         }
     };
@@ -41,19 +47,18 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
 
 export const destroyCropper = (cropper: Cropper): void => cancelSizing(cropper, () => cropper.destroy());
 
-const replaceImage = (cropper: Cropper, url: string): void => {
+const replaceImage = (cropper: Cropper, url: string, appliedImage: string | undefined): string | undefined => {
     const { disabled } = cropper as Cropper & { disabled?: boolean };
+    if (!url || disabled || appliedImage === url) return appliedImage;
+
     try {
-        if (url && !disabled) {
-            cancelSizing(cropper, () => {
-                cropper.replace(url);
-                boundOrientationRequest(cropper);
-            });
-        } else {
+        cancelSizing(cropper, () => {
             cropper.replace(url);
-        }
+            boundOrientationRequest(cropper);
+        });
+        return url;
     } catch {
-        // Keep listening for image selections after a failed replacement.
+        return undefined;
     }
 };
 

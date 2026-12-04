@@ -80,7 +80,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     };
 
     if (element && image !== undefined) element.src = image;
-    const mounted = element && createCropper(element, options);
+    const mounted = element && createCropper(element, options, image);
 
     return { ...mounted, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
 };
