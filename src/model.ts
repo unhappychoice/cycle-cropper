@@ -130,7 +130,11 @@ const createReplacementQueue = (appliedImages: WeakMap<Cropper, string>) => {
             replaceImage(cropper, image, appliedImages);
             return;
         }
-        pending.push(() => replaceImage(cropper, image, appliedImages));
+        const { element } = cropper as Cropper & { element: HTMLImageElement & { cropper?: Cropper } };
+        pending.push(() => {
+            // Cropper.js clears its instance from the element on destroy.
+            if (element.cropper === cropper) replaceImage(cropper, image, appliedImages);
+        });
         // Let Cropper.js finish its build and dispatch ready before replacing the image.
         task ??= setTimeout(flush, 0);
     };

@@ -122,7 +122,6 @@ test("readies each image when the initial crop synchronously requests a replacem
     image$.shamefullySendNext("first.png");
     const replace = t.mock.method(cropper, "replace");
     finishLoading(window, cropper, 320);
-    image$.shamefullySendNext("second.png");
     assert.deepEqual(readyImages, [["first.png", 320]]);
 
     await setTimeout(0);
@@ -135,6 +134,23 @@ test("readies each image when the initial crop synchronously requests a replacem
         ["first.png", 320],
         ["second.png", 640]
     ]);
+});
+
+test("discards a crop-triggered replacement after the exposed cropper is destroyed", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t, { autoCrop: true });
+    const cropper = currentCropper();
+    sinks.crop$.take(1).addListener({ next: () => image$.shamefullySendNext("second.png") });
+
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, cropper, 320);
+    const replace = t.mock.method(cropper, "replace");
+    cropper.destroy();
+    const srcAfterDestroy = element.getAttribute("src");
+
+    await setTimeout(0);
+    assert.equal(replace.mock.callCount(), 0);
+    assert.equal(element.getAttribute("src"), srcAfterDestroy);
+    assert.equal(cropper.ready, false);
 });
 
 test("discards a crop-triggered replacement when disposed before it runs", async t => {
