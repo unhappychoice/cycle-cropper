@@ -7,7 +7,7 @@ export const setupConsumer = (inputs?: Omit<Sources, "DOM">) => {
     const {
         sources: { DOM },
         run,
-        dispose
+        dispose: disposeDrivers
     } = setupReusable({ DOM: makeDOMDriver("#app") });
     const sources: Sources = {
         DOM,
@@ -16,7 +16,8 @@ export const setupConsumer = (inputs?: Omit<Sources, "DOM">) => {
         export$: DOM.select(".save").events("click").map<unknown>(() => undefined),
         ...inputs
     };
-    const sinks: Sinks = CropperComponent(sources);
+    const { dispose, ...streams } = CropperComponent(sources);
+    const sinks: Sinks = streams;
     const vnodes: xs<VNode> = sinks.DOM;
     const uploadBody$ = sinks.exportResult$
         .filter(result => result.ok === true)
@@ -30,7 +31,10 @@ export const setupConsumer = (inputs?: Omit<Sources, "DOM">) => {
         .map(result => result.reason);
     return {
         run: () => run({ DOM: vnodes }),
-        dispose,
+        dispose: () => {
+            dispose();
+            disposeDrivers();
+        },
         cropper$: sinks.cropper$,
         exportResult$: sinks.exportResult$,
         uploadBody$,
