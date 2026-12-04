@@ -37,11 +37,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const appliedImages = new WeakMap<Cropper, string>();
     // The mounted cropper stream keeps state available after the image URL stream completes.
     const imageSubscription = Stream.combine(cropper$, actions.onImageChanged$).subscribe({
-        next: ([cropper, image]) => {
-            if (appliedImages.get(cropper) !== image && replaceImage(cropper, image)) {
-                appliedImages.set(cropper, image);
-            }
-        }
+        next: ([cropper, image]) => replaceImage(cropper, image, appliedImages)
     });
 
     const dispose = () => imageSubscription.unsubscribe();
@@ -74,7 +70,7 @@ const connectAspectRatio = (cropper$: Stream<Cropper>, aspectRatio$: Stream<numb
     });
 };
 
-const replaceImage = (cropper: Cropper, url: string): boolean => {
+const replaceImage = (cropper: Cropper, url: string, appliedImages: WeakMap<Cropper, string>): void => {
     // Cropper.js 1.7.0 clears the sizing callback without removing either image.
     const instance = cropper as Cropper & {
         sizing?: boolean;
@@ -83,14 +79,14 @@ const replaceImage = (cropper: Cropper, url: string): boolean => {
         disabled?: boolean;
     };
     const { sizing, sizingImage, image, disabled } = instance;
-    if (!url || disabled) return false;
+    if (!url || disabled || appliedImages.get(cropper) === url) return;
 
     try {
         cropper.replace(url);
         boundOrientationRequest(cropper);
-        return true;
+        appliedImages.set(cropper, url);
     } catch {
-        return false;
+        appliedImages.delete(cropper);
     } finally {
         if (sizing) {
             sizingImage?.remove();

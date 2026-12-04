@@ -58,13 +58,15 @@ test("removes canceled sizing images and clones and readies the latest replaceme
         sizingImage.dispatchEvent(new window.Event("load"));
         assert.equal(ready.mock.callCount(), 0);
 
-        currentImage = nextImage;
         if (nextImage === malformedJpeg) {
             assert.equal(cropper.image, null);
             cropper.options.checkOrientation = false;
+            image$.shamefullySendNext(currentImage);
+            assert.equal(cropper.image.getAttribute("src"), currentImage);
             image$.shamefullySendNext(nextImage);
             assert.equal(cropper.image.getAttribute("src"), nextImage);
         }
+        currentImage = nextImage;
     }
 
     cropper.image.dispatchEvent(new window.Event("load"));
