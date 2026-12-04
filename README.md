@@ -99,7 +99,7 @@ run(main, {
 ```
 
 Call `cropperSinks.dispose()` when you remove or replace a component instance to
-release its subscription to `image$`.
+release its subscriptions to `image$` and, when supplied, `aspectRatio$`.
 
 ### Unreleased props
 
@@ -138,8 +138,9 @@ const cropperSinks = CropperComponent({
 ```
 
 `props$.aspectRatio` sets the starting ratio, and `NaN` allows free-form crops.
-The latest selection carries over to replacement images. If selections arrive
-while an image is loading, the component applies the latest one when it is ready.
+The latest selection carries over to replacement images and remounted image
+elements. If selections arrive while an image is loading, the component applies
+the latest one when it is ready.
 
 ### Export a PNG on demand
 
@@ -195,11 +196,17 @@ const exportError$ = cropperSinks.exportResult$
 ```
 
 `not-ready` means the cropper has no canvas available yet. `encoding-failed`
-means the canvas could not be captured or encoded. `pixel-budget-exceeded` means
-the original image, the transformed source canvas, or the selected crop exceeds
-8,388,608 pixels. The check rounds fractional dimensions up and runs before
-either export canvas is allocated. Each export can use up to two canvases,
-for a combined maximum of 16,777,216 pixels (64 MiB of RGBA pixel buffers).
+means the canvas could not be captured or encoded.
+
+Current source builds can also return `no-crop` and `pixel-budget-exceeded`.
+`no-crop` means the image is ready but there is no crop with positive width and
+height, such as before the first selection with `autoCrop: false` or after
+clearing a selection. Select a region and click Save again.
+`pixel-budget-exceeded` means the original image, the transformed
+source canvas, or the selected crop exceeds 8,388,608 pixels. The check rounds
+fractional dimensions up and runs before either export canvas is allocated.
+Each export can use up to two canvases, for a combined maximum of 16,777,216
+pixels (64 MiB of RGBA pixel buffers).
 
 Each component allows two exports in flight. Further requests immediately return
 `busy` and can be retried after an active export finishes. The user can retry
