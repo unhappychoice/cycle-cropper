@@ -1,10 +1,12 @@
 import Cropper from "cropperjs";
+import { boundOrientationRequest } from "./orientation";
 
 export const replaceImage = (cropper: Cropper, url: string): void => {
     const instance = cropper as CropperInstance;
     const { sizing, sizingImage, image, disabled } = instance;
     try {
         cropper.replace(url);
+        if (url && !disabled) boundOrientationRequest(cropper);
     } catch {
         // Keep listening for image selections after a failed replacement.
     } finally {

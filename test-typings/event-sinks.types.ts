@@ -1,6 +1,6 @@
-import {CropperComponent, Sources} from "..";
+import { CropperComponent, Sources } from "..";
 import Cropper from "cropperjs";
-import {Stream} from "xstream";
+import { Stream } from "xstream";
 
 declare const sources: Sources;
 const sinks = CropperComponent(sources);
