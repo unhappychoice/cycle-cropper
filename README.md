@@ -108,6 +108,11 @@ after an active export finishes. The user can also retry `not-ready` and
 typed as `Cropper.Options`. The `crop`, `cropend`, `cropmove`, `cropstart` and `zoom` callbacks are left out
 because the component exposes them as the `crop$`, `cropEnd$`, `cropMove$`, `cropStart$` and `zoom$` sinks.
 
+`checkOrientation` defaults to `false`. Set `checkOrientation: true` in `props$` to enable
+Cropper.js EXIF orientation handling. This can send a separate XMLHttpRequest for the image URL
+governed by the Content Security Policy `connect-src` directive. The image element request is
+governed by `img-src`.
+
 `wheelZoomRation` (a misspelling of `wheelZoomRatio`) still works but is deprecated.
 
 ### Tests
