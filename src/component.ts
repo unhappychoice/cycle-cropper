@@ -9,13 +9,14 @@ import { view } from "./view";
 
 const MAX_PENDING_EXPORTS = 2;
 const MAX_CANVAS_PIXELS = 8 * 1024 * 1024;
+let nextImageId = 0;
 
 export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } => {
-    const actions = intent(sources);
-    // Keep the latest URL after image input completes so a late mount can use it.
-    const image$ = Stream.createWithMemory<string>();
-    const state$ = model({ ...actions, onImageChanged$: image$ });
-    const vdom$ = view();
+    const imageSelector = `#cropper-image-${++nextImageId}`;
+    const actions = intent(sources, imageSelector);
+    const disposed$ = Stream.never<void>();
+    const state$ = model(actions, disposed$.take(1));
+    const vdom$ = view(imageSelector);
 
     const cropper$ = state$
         .map(state => state.cropper)
@@ -34,19 +35,11 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
     const disconnectAspectRatio = sources.aspectRatio$ && connectAspectRatio(cropper$, sources.aspectRatio$);
-    // Process image changes even without sink listeners.
-    const stateSubscription = state$.subscribe({});
-    const imageSubscription = actions.onImageChanged$
-        .filter(image => !!image)
-        .subscribe({
-            next: image$.shamefullySendNext.bind(image$),
-            error: image$.shamefullySendError.bind(image$)
-        });
+    state$.addListener({});
+
     const dispose = () => {
-        imageSubscription.unsubscribe();
-        image$.shamefullySendNext("");
+        disposed$.shamefullySendNext();
         disconnectAspectRatio?.();
-        stateSubscription.unsubscribe();
     };
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
@@ -111,6 +104,11 @@ const encodeCrop = (cropper?: Cropper): Promise<ExportResult> =>
         const source = cropper?.getCanvasData();
         if (!cropper || source?.naturalWidth === undefined) {
             resolve({ ok: false, reason: "not-ready" });
+            return;
+        }
+        const { width, height } = cropper.getCropBoxData();
+        if (!(width > 0 && height > 0)) {
+            resolve({ ok: false, reason: "no-crop" });
             return;
         }
         const image = cropper.getImageData();

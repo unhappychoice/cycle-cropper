@@ -27,6 +27,7 @@ test("passes saved crop data to the first load and clears it on replacement", t 
     props$.shamefullySendNext({ data: savedCrop });
     element$.shamefullySendNext(element);
     props$.shamefullySendNext(null);
+    image$.shamefullySendNext("");
     assert.deepEqual(instances, []);
     image$.shamefullySendNext("first.png");
     image$.shamefullySendNext("second.png");
@@ -70,6 +71,7 @@ test("exports from the first cropper after waiting for an image with saved crop 
     t.mock.method(Cropper.prototype, "getCanvasData", () => ({ naturalWidth: 320, naturalHeight: 240 }));
     t.mock.method(Cropper.prototype, "getImageData", () => ({ naturalWidth: 320, naturalHeight: 240 }));
     t.mock.method(Cropper.prototype, "getData", () => savedCrop);
+    t.mock.method(Cropper.prototype, "getCropBoxData", () => ({ width: 100, height: 80 }));
     t.mock.method(Cropper.prototype, "getCroppedCanvas", function () {
         assert.deepEqual(this.options.data, savedCrop);
         return {
