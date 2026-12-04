@@ -78,6 +78,89 @@ test("removes canceled sizing images and clones and readies the latest replaceme
     );
 });
 
+test("switches the active crop ratio and carries the latest preset over to replacements", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const element = document.querySelector("#cropper-image");
+    const image$ = Stream.never();
+    const aspectRatio$ = Stream.never();
+    const { cropper$ } = CropperComponent({
+        DOM: { select: () => ({ element: () => Stream.of(element) }) },
+        image$,
+        props$: Stream.of({ aspectRatio: 1 }),
+        aspectRatio$
+    });
+    let cropper;
+    cropper$.addListener({ next: value => (cropper = value) });
+    const setAspectRatio = t.mock.method(cropper, "setAspectRatio");
+    const selectRatio = ratio => aspectRatio$.shamefullySendNext(ratio);
+    const loadImage = () => {
+        cropper.image.dispatchEvent(new window.Event("load"));
+        cropper.sizingImage.width = 320;
+        cropper.sizingImage.height = 240;
+        cropper.sizingImage.dispatchEvent(new window.Event("load"));
+        assert.equal(cropper.ready, true);
+    };
+
+    image$.shamefullySendNext("first.png");
+    loadImage();
+    const ratio = () => {
+        const { width, height } = cropper.getCropBoxData();
+        return width / height;
+    };
+    assert.equal(ratio(), 1);
+    selectRatio(16 / 9);
+    assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
+
+    image$.shamefullySendNext("second.png");
+    loadImage();
+    assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
+    assert.equal(setAspectRatio.mock.callCount(), 1);
+
+    image$.shamefullySendNext("superseded.png");
+    selectRatio(1);
+    image$.shamefullySendNext("latest.png");
+    selectRatio(NaN);
+    aspectRatio$.shamefullySendComplete();
+    assert.equal(setAspectRatio.mock.callCount(), 1);
+    loadImage();
+    assert.equal(element.getAttribute("src"), "latest.png");
+    assert.deepEqual(
+        setAspectRatio.mock.calls.map(call => call.arguments),
+        [[16 / 9], [NaN]]
+    );
+    assert.ok(Number.isNaN(cropper.options.aspectRatio));
+    cropper.setCropBoxData({ width: 120, height: 60 });
+    assert.equal(ratio(), 2);
+});
+
+test("disposing during image load drops pending and subsequent aspect ratios", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const element = document.querySelector("#cropper-image");
+    const aspectRatio$ = Stream.never();
+    const sinks = CropperComponent({
+        DOM: { select: () => ({ element: () => Stream.of(element) }) },
+        image$: Stream.of("first.png"),
+        props$: Stream.of({ aspectRatio: 1, data: { x: 20, y: 30, width: 100, height: 100 } }),
+        aspectRatio$
+    });
+    let cropper;
+    sinks.cropper$.addListener({ next: value => (cropper = value) });
+    const setAspectRatio = t.mock.method(cropper, "setAspectRatio");
+
+    aspectRatio$.shamefullySendNext(16 / 9);
+    sinks.dispose();
+    cropper.image.dispatchEvent(new window.Event("load"));
+    cropper.sizingImage.width = 320;
+    cropper.sizingImage.height = 240;
+    cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    aspectRatio$.shamefullySendNext(2);
+
+    assert.equal(cropper.ready, true);
+    const { x, y, width, height } = cropper.getData(true);
+    assert.deepEqual({ x, y, width, height }, { x: 20, y: 30, width: 100, height: 100 });
+    assert.equal(setAspectRatio.mock.callCount(), 0);
+});
+
 test("requests EXIF metadata for image URLs only when orientation checking is enabled", t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const { XMLHttpRequest } = window;

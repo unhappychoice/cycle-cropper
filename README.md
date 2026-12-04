@@ -98,6 +98,9 @@ run(main, {
 });
 ```
 
+Call `cropperSinks.dispose()` when you remove or replace a component instance to
+release its subscription to `image$`.
+
 ### Unreleased props
 
 The current source expands `Props` to cover [Cropper.js 1.x options](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
@@ -111,6 +114,32 @@ The current `Props` type excludes the `crop`, `cropend`, `cropmove`, `cropstart`
 Cropper.js EXIF orientation handling. This can send a separate XMLHttpRequest for the image URL
 governed by the Content Security Policy `connect-src` directive. The image element request is
 governed by `img-src`.
+
+### Switch crop aspect ratios
+
+In a build from the current source, pass an optional `aspectRatio$` stream to
+switch presets on the current image. Render buttons with the classes
+`.ratio-square`, `.ratio-wide`, and `.ratio-free`, then map their clicks to ratios.
+
+```typescript
+const { DOM } = sources;
+const aspectRatio$ = Stream.merge(
+    DOM.select(".ratio-square").events("click").map(() => 1),
+    DOM.select(".ratio-wide").events("click").map(() => 16 / 9),
+    DOM.select(".ratio-free").events("click").map(() => NaN)
+);
+
+const cropperSinks = CropperComponent({
+    DOM,
+    image$,
+    props$: Stream.of({ aspectRatio: 1 }),
+    aspectRatio$
+});
+```
+
+`props$.aspectRatio` sets the starting ratio, and `NaN` allows free-form crops.
+The latest selection carries over to replacement images. If selections arrive
+while an image is loading, the component applies the latest one when it is ready.
 
 ### Export a PNG on demand
 

@@ -18,16 +18,13 @@ export const model = (actions: Actions): Stream<State> => {
         actions.onPropsLoaded$.take(1)
     ).take(1);
 
-    // Keep the initialized state available after a finite image stream completes.
-    const image$ = Stream.merge(actions.onImageChanged$, Stream.never<string>())
-        .filter(image => !!image)
-        .startWith("");
+    const image$ = actions.onImageChanged$.startWith("");
 
     return Stream.combine(image$, imageElementWithProps$)
         .fold(
             (state, [image, [element, props]]) => {
                 if (state.cropper) {
-                    replaceImage(state.cropper, image);
+                    if (image) replaceImage(state.cropper, image);
                     return state;
                 }
 

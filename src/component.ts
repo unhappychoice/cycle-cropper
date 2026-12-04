@@ -10,9 +10,11 @@ import { view } from "./view";
 const MAX_PENDING_EXPORTS = 2;
 const MAX_CANVAS_PIXELS = 8 * 1024 * 1024;
 
-export const CropperComponent = (sources: Sources): Sinks => {
+export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } => {
     const actions = intent(sources);
-    const state$ = model(actions);
+    // Keep the latest URL after image input completes so a late mount can use it.
+    const image$ = Stream.createWithMemory<string>();
+    const state$ = model({ ...actions, onImageChanged$: image$ });
     const vdom$ = view();
 
     const cropper$ = state$
@@ -31,10 +33,53 @@ export const CropperComponent = (sources: Sources): Sinks => {
     // Deliver results only to the subscription cycle that accepted each request.
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
-    // Keep the model subscribed so image changes are processed even without sink listeners.
-    state$.addListener({});
+    const disconnectAspectRatio = sources.aspectRatio$ && connectAspectRatio(cropper$, sources.aspectRatio$);
+    // Process image changes even without sink listeners.
+    const stateSubscription = state$.subscribe({});
+    const imageSubscription = actions.onImageChanged$
+        .filter(image => !!image)
+        .subscribe({
+            next: image$.shamefullySendNext.bind(image$),
+            error: image$.shamefullySendError.bind(image$)
+        });
+    const dispose = () => {
+        imageSubscription.unsubscribe();
+        image$.shamefullySendNext("");
+        disconnectAspectRatio?.();
+        stateSubscription.unsubscribe();
+    };
 
-    return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$ };
+    return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
+};
+
+const connectAspectRatio = (cropper$: Stream<Cropper>, aspectRatio$: Stream<number>): (() => void) => {
+    let cropper: (Cropper & { element: HTMLElement; ready: boolean }) | undefined;
+    let pendingRatio: number | undefined;
+    const applyRatio = () => {
+        if (!cropper?.ready || pendingRatio === undefined) return;
+        const ratio = pendingRatio;
+        pendingRatio = undefined;
+        cropper.setAspectRatio(ratio);
+    };
+
+    const ratioSubscription = aspectRatio$.subscribe({
+        next: ratio => {
+            pendingRatio = ratio;
+            applyRatio();
+        }
+    });
+    const cropperSubscription = cropper$.take(1).subscribe({
+        next: instance => {
+            cropper = instance as Cropper & { element: HTMLElement; ready: boolean };
+            cropper.element.addEventListener("ready", applyRatio);
+            applyRatio();
+        }
+    });
+    return () => {
+        ratioSubscription.unsubscribe();
+        cropperSubscription.unsubscribe();
+        cropper?.element.removeEventListener("ready", applyRatio);
+    };
 };
 
 const fitsPixelBudget = (width: number, height: number): boolean =>
