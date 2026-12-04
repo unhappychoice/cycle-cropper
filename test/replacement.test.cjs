@@ -3,7 +3,7 @@ const { test } = require("node:test");
 const { JSDOM } = require("jsdom");
 const { default: Stream } = require("xstream");
 
-test("cleans up failed and canceled sizing attempts and readies the latest replacement", t => {
+function setupDOM(t) {
     const { window } = new JSDOM('<div><img id="cropper-image"></div>', { pretendToBeVisual: true });
     t.after(() => window.close());
     const { document } = window;
@@ -15,7 +15,11 @@ test("cleans up failed and canceled sizing attempts and readies the latest repla
         globalThis.CustomEvent = CustomEvent;
     });
     const { CropperComponent } = require("..");
+    return { window, document, CropperComponent };
+}
 
+test("cleans up failed and canceled sizing attempts and readies the latest replacement", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
     const error = t.mock.fn();
@@ -91,4 +95,58 @@ test("cleans up failed and canceled sizing attempts and readies the latest repla
         [...document.images].map(image => image.getAttribute("src")),
         ["latest.png", "latest.png", "latest.png"]
     );
+});
+
+test("requests EXIF metadata for image URLs only when orientation checking is enabled", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const { XMLHttpRequest } = window;
+    const originalXHR = Object.getOwnPropertyDescriptor(globalThis, "XMLHttpRequest");
+    Object.defineProperty(globalThis, "XMLHttpRequest", { configurable: true, value: XMLHttpRequest });
+    t.after(() => {
+        if (originalXHR) Object.defineProperty(globalThis, "XMLHttpRequest", originalXHR);
+        else delete globalThis.XMLHttpRequest;
+    });
+    const open = t.mock.method(XMLHttpRequest.prototype, "open");
+    const send = t.mock.method(XMLHttpRequest.prototype, "send", () => {});
+    const initial = "https://example.test/initial.jpg";
+    const replacement = "https://example.test/replacement.jpg";
+
+    for (const props of [
+        {},
+        { checkOrientation: undefined },
+        { checkOrientation: false },
+        { checkOrientation: true }
+    ]) {
+        open.mock.resetCalls();
+        send.mock.resetCalls();
+        const element = document.createElement("img");
+        element.src = initial;
+        document.body.append(element);
+        const image$ = Stream.never();
+        const sinks = CropperComponent({
+            DOM: { select: () => ({ element: () => Stream.of(element) }) },
+            image$,
+            props$: Stream.of(props)
+        });
+        let cropper;
+        sinks.cropper$.addListener({
+            next: value => {
+                cropper = value;
+            }
+        });
+        image$.shamefullySendNext(replacement);
+
+        const expected = props.checkOrientation
+            ? [
+                  ["GET", initial, true],
+                  ["GET", replacement, true]
+              ]
+            : [];
+        assert.deepEqual(
+            open.mock.calls.map(call => call.arguments),
+            expected
+        );
+        assert.equal(send.mock.callCount(), expected.length);
+        cropper.destroy();
+    }
 });
