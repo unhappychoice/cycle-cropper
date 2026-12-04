@@ -14,6 +14,7 @@ export interface State extends EventSinks {
 }
 
 export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> => {
+    const appliedImages = new WeakMap<Cropper, string>();
     const props$ = actions.onPropsLoaded$
         .map(props => props ?? undefined)
         .fold(
@@ -40,7 +41,7 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
         .fold(
             ({ state, element: previousElement, hasMounted }, [image, [element, props]]) => {
                 if (element === previousElement) {
-                    if (state.cropper && image !== undefined) replaceImage(state.cropper, image);
+                    if (state.cropper && image !== undefined) replaceImage(state.cropper, image, appliedImages);
                     return { state, element, hasMounted };
                 }
 
@@ -50,8 +51,10 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
                     return { state: state.cropper ? createState() : state, element: undefined, hasMounted };
                 }
 
+                const mounted = createState(element, options, image);
+                if (mounted.cropper && image) appliedImages.set(mounted.cropper, image);
                 return {
-                    state: createState(element, options, image),
+                    state: mounted,
                     element,
                     hasMounted: hasMounted || element !== undefined
                 };

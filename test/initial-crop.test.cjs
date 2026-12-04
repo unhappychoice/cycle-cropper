@@ -30,6 +30,7 @@ test("passes saved crop data to the first load and clears it on replacement", t 
     image$.shamefullySendNext("");
     assert.deepEqual(instances, []);
     image$.shamefullySendNext("first.png");
+    image$.shamefullySendNext("first.png");
     image$.shamefullySendNext("second.png");
 
     assert.deepEqual(loads, [
