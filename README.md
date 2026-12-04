@@ -98,10 +98,15 @@ const exportError$ = cropperSinks.exportResult$
 ```
 
 `not-ready` means the cropper has no canvas available yet. `encoding-failed`
-means the canvas could not be captured or encoded. Each component allows two
-exports in flight. Further requests immediately return `busy` and can be retried
-after an active export finishes. The user can also retry `not-ready` and
-`encoding-failed` with another click. `export$` is optional.
+means the canvas could not be captured or encoded. `pixel-budget-exceeded` means
+the original image, the transformed source canvas, or the selected crop exceeds
+8,388,608 pixels. The check rounds fractional dimensions up and runs before
+either export canvas is allocated. Each export can use up to two canvases,
+for a combined maximum of 16,777,216 pixels (64 MiB of RGBA pixel buffers).
+
+Each component allows two exports in flight. Further requests immediately return
+`busy` and can be retried after an active export finishes. The user can retry
+other failures with another click. `export$` is optional.
 
 ### Props
 
