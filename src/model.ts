@@ -30,7 +30,10 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
         dropRepeats(([previous], [current]) => previous === current)
     );
     const image$ = Stream.merge<string | undefined>(
-        actions.onImageChanged$.endWhen(disposed$).map<string | undefined>(image => image),
+        actions.onImageChanged$
+            .filter(image => !!image)
+            .endWhen(disposed$)
+            .map<string | undefined>(image => image),
         disposed$.map<string | undefined>(() => undefined)
     ).startWith(undefined);
 
@@ -43,7 +46,12 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
                 }
 
                 if (state.cropper) destroyCropper(state.cropper);
-                const mounted = createState(element, hasMounted ? props?.latest : props?.first, image);
+                const options = hasMounted ? props?.latest : props?.first;
+                if (element && options?.data && image === undefined) {
+                    return { state: state.cropper ? createState() : state, element: undefined, hasMounted };
+                }
+
+                const mounted = createState(element, options, image);
                 if (mounted.cropper && image) appliedImages.set(mounted.cropper, image);
                 return {
                     state: mounted,

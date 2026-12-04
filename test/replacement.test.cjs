@@ -19,7 +19,7 @@ function setupDOM(t) {
     return { window, document, CropperComponent };
 }
 
-const setup = (t, export$) => {
+const setup = (t, export$, data) => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
@@ -28,7 +28,7 @@ const setup = (t, export$) => {
         DOM: { select: () => ({ elements: () => elements$ }) },
         image$,
         export$,
-        props$: Stream.of({ checkOrientation: false, autoCrop: false })
+        props$: Stream.of({ checkOrientation: false, autoCrop: false, data })
     });
     let cropper;
     sinks.cropper$.addListener({
@@ -41,11 +41,13 @@ const setup = (t, export$) => {
 };
 
 test("removes canceled sizing images and clones and readies the latest replacement", t => {
-    const { window, document, element, image$, currentCropper } = setup(t);
-    const cropper = currentCropper();
+    const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
+    const { window, document, element, image$, currentCropper } = setup(t, undefined, savedCrop);
     const ready = t.mock.fn();
     element.addEventListener("ready", ready);
     image$.shamefullySendNext("first.png");
+    const cropper = currentCropper();
+    assert.deepEqual(cropper.options.data, savedCrop);
 
     const malformedJpeg = "data:image/jpeg;base64,A";
     let currentImage = "first.png";
@@ -63,6 +65,7 @@ test("removes canceled sizing images and clones and readies the latest replaceme
         assert.ok(sizingImage.isConnected);
         cropper.options.checkOrientation = nextImage === malformedJpeg;
         assert.doesNotThrow(() => image$.shamefullySendNext(nextImage));
+        assert.equal(cropper.options.data, null);
         assert.equal(clone.isConnected, false);
         assert.equal(sizingImage.isConnected, false);
         sizingImage.dispatchEvent(new window.Event("load"));
@@ -266,6 +269,34 @@ test("switches the active crop ratio and carries the latest preset over to repla
     const removeListener = t.mock.method(remounted, "removeEventListener");
     dispose();
     assert.equal(removeListener.mock.calls[0].arguments[0], "ready");
+});
+
+test("disposing during image load drops pending and subsequent aspect ratios", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const element = document.querySelector("#cropper-image");
+    const aspectRatio$ = Stream.never();
+    const sinks = CropperComponent({
+        DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
+        image$: Stream.of("first.png"),
+        props$: Stream.of({ aspectRatio: 1, data: { x: 20, y: 30, width: 100, height: 100 } }),
+        aspectRatio$
+    });
+    let cropper;
+    sinks.cropper$.addListener({ next: value => (cropper = value) });
+    const setAspectRatio = t.mock.method(cropper, "setAspectRatio");
+
+    aspectRatio$.shamefullySendNext(16 / 9);
+    sinks.dispose();
+    cropper.image.dispatchEvent(new window.Event("load"));
+    cropper.sizingImage.width = 320;
+    cropper.sizingImage.height = 240;
+    cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    aspectRatio$.shamefullySendNext(2);
+
+    assert.equal(cropper.ready, true);
+    const { x, y, width, height } = cropper.getData(true);
+    assert.deepEqual({ x, y, width, height }, { x: 20, y: 30, width: 100, height: 100 });
+    assert.equal(setAspectRatio.mock.callCount(), 0);
 });
 
 test("requests EXIF metadata for image URLs only when orientation checking is enabled", t => {

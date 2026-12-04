@@ -97,6 +97,28 @@ test("only recreates the cropper when the selected element changes", () => {
     assert.equal(croppers.at(-1).options.aspectRatio, 2);
 });
 
+test("waits for a URL across element changes before applying the first saved crop", () => {
+    const { elements$, image$, props$, croppers } = setup();
+    const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
+    const firstImage = {};
+    const secondImage = {};
+    props$.shamefullySendNext({ data: savedCrop });
+    elements$.shamefullySendNext([firstImage]);
+    props$.shamefullySendNext({ aspectRatio: 2 });
+    elements$.shamefullySendNext([]);
+    elements$.shamefullySendNext([secondImage]);
+    assert.deepEqual(croppers, []);
+
+    image$.shamefullySendNext("/first.png");
+    assert.equal(firstImage.src, undefined);
+    assert.equal(secondImage.src, "/first.png");
+    assert.deepEqual(croppers[0].options.data, savedCrop);
+
+    elements$.shamefullySendNext([{}]);
+    assert.equal(croppers[0].destroyed, true);
+    assert.equal(croppers[1].options.aspectRatio, 2);
+});
+
 test("uses a null first props emission and resets options on a later mount", () => {
     const { elements$, props$, croppers } = setup();
     props$.shamefullySendNext(null);
