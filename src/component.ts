@@ -7,6 +7,9 @@ import { ExportResult, Sinks, Sources } from "./interfaces";
 import { model } from "./model";
 import { view } from "./view";
 
+const MAX_PENDING_EXPORTS = 2;
+const MAX_CANVAS_PIXELS = 8 * 1024 * 1024;
+
 export const CropperComponent = (sources: Sources): Sinks => {
     const actions = intent(sources);
     const state$ = model(actions);
@@ -21,28 +24,70 @@ export const CropperComponent = (sources: Sources): Sinks => {
     const cropMove$ = state$.map(state => state.cropMove$).flatten();
     const cropStart$ = state$.map(state => state.cropStart$).flatten();
     const zoom$ = state$.map(state => state.zoom$).flatten();
+    const exportCrop = createExporter();
     const exports$ = (sources.export$ || Stream.empty())
         .compose(sampleCombine(state$))
         .map(([, state]) => exportCrop(state.cropper));
-    // Give each subscription cycle its own set of pending encodes.
+    // Deliver results only to the subscription cycle that accepted each request.
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
-    actions.onImageChanged$
-        .compose(sampleCombine(state$))
-        .addListener({ next: ([image, state]) => state.replaceImage?.(image) });
+    // Retain the latest image URL until the cropper mounts, even if the image stream has completed.
+    Stream.combine(
+        state$.map(state => state.replaceImage).filter(replaceImage => replaceImage !== undefined),
+        actions.onImageChanged$
+    ).addListener({ next: ([replaceImage, image]) => replaceImage(image) });
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$ };
 };
 
-const exportCrop = (cropper?: Cropper): Stream<ExportResult> => {
-    const encodingFailed: ExportResult = { ok: false, reason: "encoding-failed" };
-    const result = new Promise<ExportResult>(resolve => {
-        const canvas = cropper?.getCroppedCanvas();
+const fitsPixelBudget = (width: number, height: number): boolean =>
+    width >= 0 &&
+    height >= 0 &&
+    width <= MAX_CANVAS_PIXELS &&
+    height <= MAX_CANVAS_PIXELS &&
+    Math.ceil(width) * Math.ceil(height) <= MAX_CANVAS_PIXELS;
+
+const createExporter = () => {
+    let pending = 0;
+    const finish = (result: ExportResult) => {
+        pending--;
+        return result;
+    };
+    return (cropper?: Cropper): Stream<ExportResult> => {
+        if (pending >= MAX_PENDING_EXPORTS) {
+            return Stream.of<ExportResult>({ ok: false, reason: "busy" });
+        }
+        pending++;
+        return Stream.fromPromise(
+            encodeCrop(cropper).then(finish, () => finish({ ok: false, reason: "encoding-failed" }))
+        );
+    };
+};
+
+const encodeCrop = (cropper?: Cropper): Promise<ExportResult> =>
+    new Promise<ExportResult>(resolve => {
+        const source = cropper?.getCanvasData();
+        if (!cropper || source?.naturalWidth === undefined) {
+            resolve({ ok: false, reason: "not-ready" });
+            return;
+        }
+        const image = cropper.getImageData();
+        const crop = cropper.getData();
+        if (
+            !fitsPixelBudget(image.naturalWidth, image.naturalHeight) ||
+            !fitsPixelBudget(source.naturalWidth, source.naturalHeight) ||
+            !fitsPixelBudget(crop.width, crop.height)
+        ) {
+            resolve({ ok: false, reason: "pixel-budget-exceeded" });
+            return;
+        }
+        const canvas = cropper.getCroppedCanvas();
         if (!canvas) {
             resolve({ ok: false, reason: "not-ready" });
             return;
         }
-        canvas.toBlob(blob => resolve(blob ? { ok: true, blob } : encodingFailed), "image/png");
+        canvas.toBlob(
+            blob => resolve(blob ? { ok: true, blob } : { ok: false, reason: "encoding-failed" }),
+            "image/png"
+        );
     });
-    return Stream.fromPromise(result).replaceError(() => Stream.of<ExportResult>(encodingFailed));
-};

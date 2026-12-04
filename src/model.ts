@@ -1,33 +1,32 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import { Actions } from "./intent";
+import { Sinks } from "./interfaces";
 import { toCropperOptions } from "./options";
+import { boundOrientationRequest } from "./orientation";
 
-export interface State {
+type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
+
+export interface State extends EventSinks {
     cropper?: Cropper;
     replaceImage?: (image: string) => void;
-    crop$: Stream<object>;
-    cropEnd$: Stream<object>;
-    cropMove$: Stream<object>;
-    cropStart$: Stream<object>;
-    zoom$: Stream<object>;
 }
 
 export const model = (actions: Actions): Stream<State> =>
     Stream.combine(actions.onImageElementLoaded$.take(1), actions.onPropsLoaded$.take(1))
         .take(1)
-        .map(([element, props]) => {
-            const crop$ = Stream.never();
-            const cropEnd$ = Stream.never();
-            const cropMove$ = Stream.never();
-            const cropStart$ = Stream.never();
-            const zoom$ = Stream.never();
+        .map<State>(([element, props]) => {
+            const crop$ = Stream.never<Cropper.CropEvent>();
+            const cropEnd$ = Stream.never<Cropper.CropEndEvent>();
+            const cropMove$ = Stream.never<Cropper.CropMoveEvent>();
+            const cropStart$ = Stream.never<Cropper.CropStartEvent>();
+            const zoom$ = Stream.never<Cropper.ZoomEvent>();
 
-            const crop = (e: CustomEvent) => crop$.shamefullySendNext(e);
-            const cropend = (e: CustomEvent) => cropEnd$.shamefullySendNext(e);
-            const cropmove = (e: CustomEvent) => cropMove$.shamefullySendNext(e);
-            const cropstart = (e: CustomEvent) => cropStart$.shamefullySendNext(e);
-            const zoom = (e: CustomEvent) => zoom$.shamefullySendNext(e);
+            const crop = (e: Cropper.CropEvent) => crop$.shamefullySendNext(e);
+            const cropend = (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e);
+            const cropmove = (e: Cropper.CropMoveEvent) => cropMove$.shamefullySendNext(e);
+            const cropstart = (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e);
+            const zoom = (e: Cropper.ZoomEvent) => zoom$.shamefullySendNext(e);
 
             const options = {
                 ...toCropperOptions(props),
@@ -84,6 +83,7 @@ const createCropper = (element: HTMLImageElement, options: Cropper.Options) => {
         }
     };
 
+    boundOrientationRequest(cropper);
     return { cropper, replaceImage };
 };
 
@@ -98,6 +98,7 @@ const replaceCropperImage = (cropper: Cropper, url: string): void => {
     const { sizing, sizingImage, image, disabled } = instance;
     try {
         cropper.replace(url);
+        if (url && !disabled) boundOrientationRequest(cropper);
     } catch {
         // Keep listening for image selections after a failed replacement.
     } finally {

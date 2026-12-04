@@ -2,9 +2,19 @@ const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
+const { minVersion, satisfies } = require("semver");
+const manifest = require("../package.json");
 
 const root = path.join(__dirname, "..");
-const jsdomVersion = require("../package.json").devDependencies.jsdom;
+const jsdomVersion = manifest.devDependencies.jsdom;
+const runRange = manifest.peerDependencies["@cycle/run"];
+const runMinimum = minVersion(runRange)?.version;
+assert.ok(runMinimum, `No minimum version for @cycle/run peer range "${runRange}"`);
+const rejectedRunVersions = ["5.0.0", "5.1.0"];
+rejectedRunVersions.forEach(version => {
+    assert.ok(!satisfies(version, runRange), `@cycle/run@${version} satisfies peer range "${runRange}"`);
+});
+
 const workspace = mkdtempSync(path.join(root, "node_modules", ".consumer-"));
 const cache = process.env.PEER_COMPATIBILITY_NPM_CACHE;
 const env = {
@@ -13,7 +23,6 @@ const env = {
 };
 const cacheFlags = cache ? ["--prefer-offline"] : [];
 const compiler = path.join(root, "node_modules", ".bin", "tsc");
-const runMinimum = "5.2.0";
 const versions = ["22.2.0", "22.3.0", "22.4.0", "22.6.0", "22.7.0", "22.8.0", "23.0.0", "23.1.0"];
 
 function installConsumer(tarball, domVersion, runVersion, stdio) {
@@ -49,13 +58,13 @@ try {
         execFileSync("npm", ["pack", "--json", "--pack-destination", workspace], { cwd: root, env, encoding: "utf8" })
     );
     const tarball = path.join(workspace, filename);
-    ["5.0.0", "5.1.0"].forEach(version => {
+    rejectedRunVersions.forEach(version => {
         console.log(`Checking that @cycle/run@${version} is rejected`);
         assert.throws(
             () => installConsumer(tarball, "23.1.0", version, "pipe"),
             error => {
                 assert.match(error.stderr ?? "", /\bERESOLVE\b/);
-                assert.match(error.stderr, /peer @cycle\/run@"\^5\.2\.0" from cycle-cropper@/);
+                assert.match(error.stderr, /peer @cycle\/run@"[^"\r\n]+" from cycle-cropper@/);
                 return true;
             }
         );
