@@ -13,27 +13,27 @@ function capture(stream) {
 
 function setup(props$, export$, image$ = Stream.never()) {
     const element = { tagName: "IMG", getAttribute: () => null };
-    const element$ = Stream.never();
+    const elements$ = Stream.never();
     const selectors = [];
     const sinks = CropperComponent({
         DOM: {
             select(selector) {
                 selectors.push(selector);
-                return { element: () => element$ };
+                return { elements: () => elements$ };
             }
         },
         image$,
         props$,
         export$
     });
-    return { element, element$, image$, selectors, sinks };
+    return { element, elements$, image$, selectors, sinks };
 }
 
 function mount(props, export$, imageSource$) {
-    const { element, element$, image$, selectors, sinks } = setup(Stream.of(props), export$, imageSource$);
+    const { element, elements$, image$, selectors, sinks } = setup(Stream.of(props), export$, imageSource$);
     const croppers = capture(sinks.cropper$);
     assert.deepEqual(croppers, []);
-    element$.shamefullySendNext(element);
+    elements$.shamefullySendNext([element]);
 
     assert.equal(croppers.length, 1);
     const [cropper] = croppers;
@@ -105,7 +105,7 @@ test("shares the mounted cropper and its events with late subscribers", t => {
     const image$ = Stream.never();
     const init = t.mock.method(Cropper.prototype, "init");
     const sinks = CropperComponent({
-        DOM: { select: () => ({ element: () => Stream.of(element) }) },
+        DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
         image$,
         props$: Stream.of({})
     });
@@ -155,10 +155,10 @@ test("applies queued image updates in emission order after the error callback", 
 
 test("reports requests before mounting and while the image is loading", async () => {
     const export$ = Stream.never();
-    const { element, element$, sinks } = setup(Stream.of(null), export$);
+    const { element, elements$, sinks } = setup(Stream.of(null), export$);
     const results = capture(sinks.exportResult$);
     export$.shamefullySendNext(null);
-    element$.shamefullySendNext(element);
+    elements$.shamefullySendNext([element]);
     export$.shamefullySendNext(null);
     await setImmediate();
     assert.deepEqual(results, [
@@ -180,9 +180,9 @@ test("completes the result stream without an export source", () => {
 test("exports a PNG after the initial image stream completes", async t => {
     const init = t.mock.method(Cropper.prototype, "init");
     const export$ = Stream.never();
-    const { element, element$, sinks } = setup(Stream.of(null), export$, Stream.of("/initial.png"));
+    const { element, elements$, sinks } = setup(Stream.of(null), export$, Stream.of("/initial.png"));
     const croppers = capture(sinks.cropper$);
-    element$.shamefullySendNext(element);
+    elements$.shamefullySendNext([element]);
     const cropper = croppers.at(-1);
     assert.equal(element.src, "/initial.png");
     assert.deepEqual(capture(sinks.cropper$), [cropper]);
@@ -468,12 +468,12 @@ test("preserves explicit zero and false cropper options", () => {
 
 test("disposing before mount prevents a buffered image from being applied", t => {
     const load = t.mock.method(Cropper.prototype, "load", () => {});
-    const { element, element$, image$, sinks } = setup(Stream.of({}));
+    const { element, elements$, image$, sinks } = setup(Stream.of({}));
     const croppers = capture(sinks.cropper$);
 
     image$.shamefullySendNext("buffered.png");
     sinks.dispose();
-    element$.shamefullySendNext(element);
+    elements$.shamefullySendNext([element]);
 
     assert.equal(croppers.length, 1);
     assert.equal(element.src, undefined);
@@ -525,39 +525,40 @@ test("disposing a cropper releases its shared image subscription", async t => {
     );
 });
 
-test("initializes once when props arrive after the image mounts", () => {
+test("initializes the current image when props arrive after the image mounts", () => {
     const props$ = Stream.never();
     const image$ = Stream.never();
-    const { element, element$, sinks } = setup(props$, undefined, image$);
+    const { element, elements$, sinks } = setup(props$, undefined, image$);
     const croppers = capture(sinks.cropper$);
 
-    element$.shamefullySendNext(element);
-    element$.shamefullySendNext({ ...element });
+    elements$.shamefullySendNext([element]);
+    const currentElement = { ...element };
+    elements$.shamefullySendNext([currentElement]);
     assert.deepEqual(croppers, []);
 
     image$.shamefullySendNext("/while-waiting.png");
     props$.shamefullySendNext({ aspectRatio: 2 });
     const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
-    assert.equal(cropper.element, element);
-    assert.equal(element.src, "/while-waiting.png");
+    assert.equal(cropper.element, currentElement);
+    assert.equal(currentElement.src, "/while-waiting.png");
     assert.equal(cropper.options.aspectRatio, 2);
 
     props$.shamefullySendNext({ aspectRatio: 3 });
-    element$.shamefullySendNext({ ...element });
+    elements$.shamefullySendNext([currentElement]);
     assert.deepEqual(croppers, [cropper]);
 });
 
 test("initializes with the first props when they arrive before the image", () => {
     const props$ = Stream.never();
-    const { element, element$, sinks } = setup(props$);
+    const { element, elements$, sinks } = setup(props$);
     const croppers = capture(sinks.cropper$);
 
     props$.shamefullySendNext({ aspectRatio: 2 });
     props$.shamefullySendNext({ aspectRatio: 3 });
     assert.deepEqual(croppers, []);
 
-    element$.shamefullySendNext(element);
+    elements$.shamefullySendNext([element]);
     assert.equal(croppers.length, 1);
     const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
