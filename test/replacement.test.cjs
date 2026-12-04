@@ -42,7 +42,7 @@ const setup = (t, export$, initialImage) => {
 };
 
 test("cleans up a failed sizing attempt for the initial image", t => {
-    const { window, document, element, currentCropper, error } = setup(t, undefined, "initial.png");
+    const { window, document, element, image$, currentCropper, error } = setup(t, undefined, "initial.png");
     const cropper = currentCropper();
     cropper.image.dispatchEvent(new window.Event("load"));
     const sizingError = new window.Event("error");
@@ -52,6 +52,9 @@ test("cleans up a failed sizing attempt for the initial image", t => {
     assert.equal(cropper.sizing, false);
     assert.equal(error.mock.callCount(), 1);
     assert.equal(error.mock.calls[0].arguments[0].detail, sizingError);
+
+    image$.shamefullySendNext("initial.png");
+    assert.equal(cropper.image.getAttribute("src"), "initial.png");
 });
 
 test("cleans up failed and canceled sizing attempts and readies the latest replacement", t => {
@@ -63,13 +66,17 @@ test("cleans up failed and canceled sizing attempts and readies the latest repla
     image$.shamefullySendNext("first.png");
 
     const malformedJpeg = "data:image/jpeg;base64,A";
-    for (const nextImage of ["second.png", malformedJpeg, "failed.png"]) {
+    let currentImage = "first.png";
+    for (const nextImage of ["second.png", malformedJpeg, "latest.png"]) {
         const clone = cropper.image;
         clone.dispatchEvent(new window.Event("load"));
         const sizingImage = cropper.sizingImage;
         assert.equal(clone.parentNode, element.parentNode);
         assert.equal(sizingImage.parentNode, document.body);
 
+        image$.shamefullySendNext(currentImage);
+        assert.equal(cropper.image, clone);
+        assert.equal(cropper.sizingImage, sizingImage);
         image$.shamefullySendNext("");
         assert.ok(sizingImage.isConnected);
         cropper.options.checkOrientation = nextImage === malformedJpeg;
@@ -82,9 +89,14 @@ test("cleans up failed and canceled sizing attempts and readies the latest repla
         assert.equal(ready.mock.callCount(), 0);
 
         if (nextImage === malformedJpeg) {
+            assert.equal(cropper.image, null);
             cropper.options.checkOrientation = false;
-            image$.shamefullySendNext("recovery.png");
+            image$.shamefullySendNext(currentImage);
+            assert.equal(cropper.image.getAttribute("src"), currentImage);
+            image$.shamefullySendNext(nextImage);
+            assert.equal(cropper.image.getAttribute("src"), nextImage);
         }
+        currentImage = nextImage;
     }
 
     const failedClone = cropper.image;
@@ -256,6 +268,10 @@ test("switches the active crop ratio and carries the latest preset over to repla
     selectRatio(16 / 9);
     assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
 
+    image$.shamefullySendNext("first.png");
+    assert.equal(cropper.ready, true);
+    assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
+
     image$.shamefullySendNext("second.png");
     loadImage();
     assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
@@ -329,6 +345,7 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
                 cropper = value;
             }
         });
+        image$.shamefullySendNext(replacement);
         image$.shamefullySendNext(replacement);
 
         const expected = props.checkOrientation

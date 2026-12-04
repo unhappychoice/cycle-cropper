@@ -132,6 +132,47 @@ test("shares the mounted cropper and its events with late subscribers", t => {
     assert.equal(init.mock.callCount(), 1);
 });
 
+test("rebuilds only when the URL changes and tracks each cropper separately", t => {
+    const { cropper, image$ } = mount();
+    const load = t.mock.method(cropper, "load", () => {});
+    ["A", "A", "B", "B", "A"].forEach(url => image$.shamefullySendNext(url));
+    assert.deepEqual(
+        load.mock.calls.map(call => call.arguments),
+        [["A"], ["B"], ["A"]]
+    );
+
+    const second = mount(undefined, undefined, image$);
+    const secondLoad = t.mock.method(second.cropper, "load", () => {});
+    image$.shamefullySendNext("A");
+    assert.equal(load.mock.callCount(), 3);
+    assert.deepEqual(
+        secondLoad.mock.calls.map(call => call.arguments),
+        [["A"]]
+    );
+});
+
+test("retries a URL emitted while the cropper was disabled", t => {
+    const { cropper, element, image$ } = mount();
+    const load = t.mock.method(cropper, "load", () => {});
+    image$.shamefullySendNext("A");
+
+    cropper.ready = true;
+    cropper.cropper = { classList: { add() {}, remove() {} } };
+    cropper.disable();
+    image$.shamefullySendNext("B");
+    assert.equal(element.src, "A");
+
+    cropper.enable();
+    t.mock.method(cropper, "uncreate", () => {});
+    image$.shamefullySendNext("B");
+    image$.shamefullySendNext("B");
+    assert.equal(element.src, "B");
+    assert.deepEqual(
+        load.mock.calls.map(call => call.arguments),
+        [["A"], ["B"]]
+    );
+});
+
 test("reports requests before mounting and while the image is loading", async () => {
     const export$ = Stream.never();
     const { element, elements$, sinks } = setup(Stream.of(null), export$);
@@ -371,6 +412,7 @@ test("rejects oversized export geometry before capture and allows retry at the l
 test("reports unavailable and failed canvas captures and allows a later PNG export", async t => {
     const export$ = Stream.never();
     const { cropper, sinks } = mountForExport(t, export$);
+    cropper.getCanvasData.mock.mockImplementationOnce(() => undefined, 0);
     const blob = new Blob(["crop"], { type: "image/png" });
     const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({
         toBlob(callback) {
@@ -386,6 +428,11 @@ test("reports unavailable and failed canvas captures and allows a later PNG expo
     export$.shamefullySendNext(null);
     await setImmediate();
     assert.deepEqual(results, [{ ok: false, reason: "not-ready" }]);
+    assert.equal(getCanvas.mock.callCount(), 0);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(results.at(-1), { ok: false, reason: "not-ready" });
 
     export$.shamefullySendNext(null);
     await setImmediate();
@@ -394,6 +441,7 @@ test("reports unavailable and failed canvas captures and allows a later PNG expo
     export$.shamefullySendNext(null);
     await setImmediate();
     assert.deepEqual(results, [
+        { ok: false, reason: "not-ready" },
         { ok: false, reason: "not-ready" },
         { ok: false, reason: "encoding-failed" },
         { ok: true, blob }

@@ -1,25 +1,24 @@
 import Cropper from "cropperjs";
 import { boundOrientationRequest } from "./orientation";
 
-export const replaceImage = (cropper: Cropper, url: string): void => {
+export const replaceImage = (cropper: Cropper, url: string, appliedImages: WeakMap<Cropper, string>): void => {
     const { disabled } = cropper as CropperInstance;
+    if (!url || disabled || appliedImages.get(cropper) === url) return;
+
     try {
-        if (url && !disabled) {
-            cancelSizing(cropper, () => {
-                cropper.replace(url);
-                boundOrientationRequest(cropper);
-            });
-        } else {
+        cancelSizing(cropper, () => {
             cropper.replace(url);
-        }
+            boundOrientationRequest(cropper);
+        });
+        appliedImages.set(cropper, url);
     } catch {
-        // Keep listening for image selections after a failed replacement.
+        appliedImages.delete(cropper);
     }
 };
 
 export const destroyCropper = (cropper: Cropper): void => cancelSizing(cropper, () => cropper.destroy());
 
-export const observeSizingErrors = (cropper: Cropper): void => {
+export const observeSizingErrors = (cropper: Cropper, appliedImages: WeakMap<Cropper, string>): void => {
     const instance = cropper as CropperInstance;
     const start = instance.start.bind(instance);
     // Cropper.js 1.7.0 handles clone errors but only listens for load during sizing.
@@ -31,6 +30,7 @@ export const observeSizingErrors = (cropper: Cropper): void => {
             if (instance.sizing && instance.sizingImage === sizingImage) {
                 instance.uncreate();
                 removeSizingImages(instance, sizingImage, image);
+                appliedImages.delete(cropper);
                 instance.element.dispatchEvent(
                     new CustomEvent("error", { detail: error, bubbles: true, cancelable: true })
                 );

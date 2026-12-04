@@ -9,10 +9,12 @@ require.cache[cropperModule].exports = class {
     constructor(element, options) {
         this.element = element;
         this.options = options;
+        this.replacements = [];
     }
 
     replace(url) {
         assert.equal(this.destroyed, undefined);
+        this.replacements.push(url);
         this.element.src = url;
     }
 
@@ -65,6 +67,8 @@ test("rebinds the cropper and its events when the image is remounted", () => {
     assert.notEqual(secondCropper, firstCropper);
     assert.deepEqual(croppers, [firstCropper, secondCropper]);
     assert.equal(secondImage.src, "/hidden.png");
+    image$.shamefullySendNext("/hidden.png");
+    assert.deepEqual(secondCropper.replacements, []);
     image$.shamefullySendNext("/second.png");
     assert.equal(firstImage.src, "/first.png");
     assert.equal(secondImage.src, "/second.png");
