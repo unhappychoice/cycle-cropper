@@ -99,7 +99,7 @@ run(main, {
 ```
 
 Call `cropperSinks.dispose()` when you remove or replace a component instance to
-release its subscription to `image$`.
+release its subscriptions to `image$` and, when supplied, `aspectRatio$`.
 
 ### Unreleased props
 
@@ -138,8 +138,9 @@ const cropperSinks = CropperComponent({
 ```
 
 `props$.aspectRatio` sets the starting ratio, and `NaN` allows free-form crops.
-The latest selection carries over to replacement images. If selections arrive
-while an image is loading, the component applies the latest one when it is ready.
+The latest selection carries over to replacement images and remounted image
+elements. If selections arrive while an image is loading, the component applies
+the latest one when it is ready.
 
 ### Export a PNG on demand
 
