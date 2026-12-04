@@ -20,7 +20,8 @@ export interface Sinks {
     exportResult$: Stream<ExportResult>;
 }
 
-export type ExportResult = { ok: true; blob: Blob } | { ok: false; reason: "not-ready" | "encoding-failed" };
+export type ExportResult =
+    { ok: true; blob: Blob } | { ok: false; reason: "not-ready" | "encoding-failed" | "pixel-budget-exceeded" };
 
 type HandledEvents = "crop" | "cropend" | "cropmove" | "cropstart" | "zoom";
 

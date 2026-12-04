@@ -59,10 +59,34 @@ const replaceImage = (cropper: Cropper, url: string): void => {
     }
 };
 
+const MAX_CANVAS_PIXELS = 8 * 1024 * 1024;
+
+const fitsPixelBudget = (width: number, height: number): boolean =>
+    width >= 0 &&
+    height >= 0 &&
+    width <= MAX_CANVAS_PIXELS &&
+    height <= MAX_CANVAS_PIXELS &&
+    Math.ceil(width) * Math.ceil(height) <= MAX_CANVAS_PIXELS;
+
 const exportCrop = (cropper?: Cropper): Stream<ExportResult> => {
     const encodingFailed: ExportResult = { ok: false, reason: "encoding-failed" };
     const result = new Promise<ExportResult>(resolve => {
-        const canvas = cropper?.getCroppedCanvas();
+        const source = cropper?.getCanvasData();
+        if (!cropper || source?.naturalWidth === undefined) {
+            resolve({ ok: false, reason: "not-ready" });
+            return;
+        }
+        const image = cropper.getImageData();
+        const crop = cropper.getData();
+        if (
+            !fitsPixelBudget(image.naturalWidth, image.naturalHeight) ||
+            !fitsPixelBudget(source.naturalWidth, source.naturalHeight) ||
+            !fitsPixelBudget(crop.width, crop.height)
+        ) {
+            resolve({ ok: false, reason: "pixel-budget-exceeded" });
+            return;
+        }
+        const canvas = cropper.getCroppedCanvas();
         if (!canvas) {
             resolve({ ok: false, reason: "not-ready" });
             return;
