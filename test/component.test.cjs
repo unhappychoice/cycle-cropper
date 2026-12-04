@@ -46,15 +46,19 @@ function mount(props, export$) {
     return { cropper, element, image$, selectors, sinks };
 }
 
-function mountWithCrop(export$) {
+function mountForExport(t, export$) {
     const mounted = mount(null, export$);
-    Object.assign(mounted.cropper, {
-        ready: true,
-        cropped: true,
-        canvasData: { width: 320 },
-        cropBoxData: { width: 80, height: 60 }
-    });
+    mockExportGeometry(t, mounted.cropper);
     return mounted;
+}
+
+function mockExportGeometry(t, cropper) {
+    const source = { naturalWidth: 320, naturalHeight: 240 };
+    const crop = { width: 160, height: 120 };
+    t.mock.method(cropper, "getImageData", () => source);
+    t.mock.method(cropper, "getCanvasData", () => source);
+    t.mock.method(cropper, "getData", () => crop);
+    t.mock.method(cropper, "getCropBoxData", () => ({ width: 80, height: 60 }));
 }
 
 test("renders the image and applies URL changes to the mounted cropper", t => {
@@ -152,9 +156,44 @@ test("completes the result stream without an export source", () => {
     assert.deepEqual(events, ["complete"]);
 });
 
+test("exports from the mounted cropper after the image stream completes", async t => {
+    const element = { tagName: "IMG", getAttribute: () => null };
+    const element$ = Stream.never();
+    const url = "https://example.test/image.png";
+    const export$ = Stream.never();
+    const init = t.mock.method(Cropper.prototype, "init");
+    const replace = t.mock.method(Cropper.prototype, "replace", () => {});
+    const sinks = CropperComponent({
+        DOM: { select: () => ({ element: () => element$ }) },
+        image$: Stream.of(url),
+        props$: Stream.of({}),
+        export$
+    });
+    element$.shamefullySendNext(element);
+    const mountedCropper = element.cropper;
+    assert.ok(mountedCropper instanceof Cropper);
+    assert.equal(replace.mock.callCount(), 1);
+    assert.equal(replace.mock.calls[0].this, mountedCropper);
+    assert.deepEqual(replace.mock.calls[0].arguments, [url]);
+    const blob = new Blob(["crop"], { type: "image/png" });
+    const toBlob = t.mock.fn(callback => callback(blob));
+    mockExportGeometry(t, mountedCropper);
+    t.mock.method(mountedCropper, "getCroppedCanvas", () => ({ toBlob }));
+
+    await setTimeout(0);
+
+    const results = capture(sinks.exportResult$);
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.deepEqual(results, [{ ok: true, blob }]);
+    assert.equal(toBlob.mock.calls[0].arguments[1], "image/png");
+    assert.equal(init.mock.callCount(), 1);
+});
+
 test("captures only on request and delivers pending PNG exports after requests complete", async t => {
     const export$ = Stream.never();
-    const { cropper, sinks } = mountWithCrop(export$);
+    const { cropper, sinks } = mountForExport(t, export$);
     const callbacks = [];
     const toBlob = t.mock.fn(callback => callbacks.push(callback));
     const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({ toBlob }));
@@ -190,7 +229,7 @@ test("captures only on request and delivers pending PNG exports after requests c
 
 test("bounds a burst of exports and frees capacity after success and failure", async t => {
     const export$ = Stream.never();
-    const { cropper, sinks } = mountWithCrop(export$);
+    const { cropper, sinks } = mountForExport(t, export$);
     const callbacks = [];
     const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({
         toBlob: callback => callbacks.push(callback)
@@ -201,6 +240,7 @@ test("bounds a burst of exports and frees capacity after success and failure", a
     Array.from({ length: 20 }, () => export$.shamefullySendNext(null));
     assert.equal(getCanvas.mock.callCount(), 2);
     assert.equal(callbacks.length, 2);
+    assert.equal(cropper.getCanvasData.mock.callCount(), 2);
     assert.deepEqual(results, Array(18).fill(busy));
 
     const blob = new Blob(["crop"], { type: "image/png" });
@@ -227,7 +267,7 @@ test("bounds a burst of exports and frees capacity after success and failure", a
 
 test("ignores pending PNG exports from a stopped subscription", async t => {
     const export$ = Stream.never();
-    const { cropper, sinks } = mountWithCrop(export$);
+    const { cropper, sinks } = mountForExport(t, export$);
     const callbacks = [];
     t.mock.method(cropper, "getCroppedCanvas", () => ({
         toBlob: callback => callbacks.push(callback)
@@ -263,7 +303,7 @@ test("ignores pending PNG exports from a stopped subscription", async t => {
 
 test("reports failed encoding and restores capacity for later requests", async t => {
     const export$ = Stream.never();
-    const { cropper, sinks } = mountWithCrop(export$);
+    const { cropper, sinks } = mountForExport(t, export$);
     const blob = new Blob(["crop"], { type: "image/png" });
     const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({
         toBlob(callback) {
@@ -279,50 +319,92 @@ test("reports failed encoding and restores capacity for later requests", async t
         }),
         1
     );
-    getCanvas.mock.mockImplementationOnce(() => null, 2);
     const results = capture(sinks.exportResult$);
 
     export$.shamefullySendNext(null);
     export$.shamefullySendNext(null);
     await setImmediate();
-    export$.shamefullySendNext(null);
-    await setImmediate();
     assert.deepEqual(results, [
         { ok: false, reason: "encoding-failed" },
-        { ok: false, reason: "encoding-failed" },
-        { ok: false, reason: "not-ready" }
+        { ok: false, reason: "encoding-failed" }
     ]);
 
     export$.shamefullySendNext(null);
     export$.shamefullySendNext(null);
     await setImmediate();
-    assert.deepEqual(results.slice(3), [
+    assert.deepEqual(results.slice(2), [
         { ok: true, blob },
         { ok: true, blob }
     ]);
 });
 
-test("reports failed canvas capture and allows a later PNG export", async t => {
+test("rejects oversized export geometry before capture and allows retry at the limit", async t => {
     const export$ = Stream.never();
-    const { cropper, sinks } = mountWithCrop(export$);
+    const { cropper, sinks } = mountForExport(t, export$);
+    const image = cropper.getImageData();
+    const source = { ...image };
+    const crop = cropper.getData();
+    cropper.getCanvasData.mock.mockImplementation(() => source);
+    const blob = new Blob(["crop"], { type: "image/png" });
+    const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({
+        toBlob: callback => callback(blob)
+    }));
+    const results = capture(sinks.exportResult$);
+
+    Object.assign(image, { naturalWidth: 8000, naturalHeight: 8000 });
+    export$.shamefullySendNext(null);
+    Object.assign(image, source);
+    await setImmediate();
+
+    source.naturalWidth = 9000;
+    source.naturalHeight = 9000;
+    export$.shamefullySendNext(null);
+    Object.assign(source, image);
+    await setImmediate();
+
+    Object.assign(crop, { width: 4095, height: 2048.4 });
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.equal(getCanvas.mock.callCount(), 0);
+    assert.deepEqual(results, Array(3).fill({ ok: false, reason: "pixel-budget-exceeded" }));
+
+    Object.assign(crop, { width: 4096, height: 2048 });
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(
+        getCanvas.mock.calls.map(call => call.arguments),
+        [[]]
+    );
+    assert.deepEqual(results.at(-1), { ok: true, blob });
+});
+
+test("reports unavailable and failed canvas captures and allows a later PNG export", async t => {
+    const export$ = Stream.never();
+    const { cropper, sinks } = mountForExport(t, export$);
     const blob = new Blob(["crop"], { type: "image/png" });
     const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => ({
         toBlob(callback) {
             callback(blob);
         }
     }));
+    getCanvas.mock.mockImplementationOnce(() => null, 0);
     getCanvas.mock.mockImplementationOnce(() => {
         throw new Error("Canvas capture failed");
-    });
+    }, 1);
     const results = capture(sinks.exportResult$);
 
     export$.shamefullySendNext(null);
     await setImmediate();
-    assert.deepEqual(results, [{ ok: false, reason: "encoding-failed" }]);
+    assert.deepEqual(results, [{ ok: false, reason: "not-ready" }]);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(results.at(-1), { ok: false, reason: "encoding-failed" });
 
     export$.shamefullySendNext(null);
     await setImmediate();
     assert.deepEqual(results, [
+        { ok: false, reason: "not-ready" },
         { ok: false, reason: "encoding-failed" },
         { ok: true, blob }
     ]);
@@ -331,7 +413,9 @@ test("reports failed canvas capture and allows a later PNG export", async t => {
 test("accepts null props and preserves the legacy wheel zoom option", () => {
     const defaultRatio = mount(null).cropper.options.wheelZoomRatio;
     assert.equal(mount().cropper.options.wheelZoomRatio, defaultRatio);
-    assert.equal(mount({ wheelZoomRation: 0.25 }).cropper.options.wheelZoomRatio, 0.25);
+    const legacyOptions = mount({ wheelZoomRation: 0.25 }).cropper.options;
+    assert.equal(legacyOptions.wheelZoomRatio, 0.25);
+    assert.equal(Object.hasOwn(legacyOptions, "wheelZoomRation"), false);
     assert.equal(mount({ wheelZoomRation: 0.25, wheelZoomRatio: 0.5 }).cropper.options.wheelZoomRatio, 0.5);
 });
 

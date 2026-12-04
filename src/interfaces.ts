@@ -21,7 +21,8 @@ export interface Sinks {
 }
 
 export type ExportResult =
-    { ok: true; blob: Blob } | { ok: false; reason: "not-ready" | "no-crop" | "encoding-failed" | "busy" };
+    | { ok: true; blob: Blob }
+    | { ok: false; reason: "not-ready" | "no-crop" | "encoding-failed" | "busy" | "pixel-budget-exceeded" };
 
 type HandledEvents = "crop" | "cropend" | "cropmove" | "cropstart" | "zoom";
 
