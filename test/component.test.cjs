@@ -277,6 +277,28 @@ test("accepts null props and preserves the legacy wheel zoom option", () => {
     assert.equal(mount({ wheelZoomRation: 0.25, wheelZoomRatio: 0.5 }).cropper.options.wheelZoomRatio, 0.5);
 });
 
+test("forwards the original Cropper.js events to their matching sinks", () => {
+    const { cropper, sinks } = mount();
+    const events = [
+        ["crop", sinks.crop$, { x: 10, width: 100 }],
+        ["cropend", sinks.cropEnd$, { action: "crop" }],
+        ["cropmove", sinks.cropMove$, { action: "move" }],
+        ["cropstart", sinks.cropStart$, { action: "crop" }],
+        ["zoom", sinks.zoom$, { oldRatio: 1, ratio: 2 }]
+    ];
+    const subscriptions = events.map(([callback, sink, detail]) => ({
+        callback,
+        received: capture(sink),
+        event: new CustomEvent(callback, { detail })
+    }));
+
+    subscriptions.forEach(({ callback, event }) => cropper.options[callback](event));
+    subscriptions.forEach(({ received, event }) => {
+        assert.equal(received.length, 1);
+        assert.strictEqual(received[0], event);
+    });
+});
+
 test("preserves explicit zero and false cropper options", () => {
     const { cropper } = mount({
         autoCrop: false,
