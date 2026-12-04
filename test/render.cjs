@@ -22,7 +22,6 @@ async function main() {
         const fallback =
             "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
         const props$ = xs.of({
-            autoCrop: false,
             checkOrientation: false,
             error(event) {
                 assert.equal(this, event.currentTarget);
@@ -46,8 +45,9 @@ async function main() {
             const stop = run();
             try {
                 const cropper = await promise;
-                const image = document.querySelector("#app .cropper-container > #cropper-image");
+                const image = document.querySelector("#app .cropper-container > img");
                 assert.ok(image instanceof window.HTMLImageElement);
+                assert.match(image.id, /^cropper-image-\d+$/);
                 assert.ok(cropper instanceof Cropper);
                 assert.strictEqual(cropper.element, image);
                 await checkFallback(window, image, image$, invalid, fallback);
@@ -85,7 +85,7 @@ async function checkFallback(window, image, image$, invalid, fallback) {
     assert.equal(replacement?.src, fallback);
     replacement.dispatchEvent(new window.Event("load"));
     const sizingImage = document.body.lastElementChild;
-    sizingImage.width = sizingImage.height = 1;
+    sizingImage.width = sizingImage.height = 100;
     sizingImage.dispatchEvent(new window.Event("load"));
     assert.equal(ready, true);
 }
@@ -93,6 +93,7 @@ async function checkFallback(window, image, image$, invalid, fallback) {
 async function checkExport(window, export$, exportResult$, fallback) {
     const blob = new window.Blob(["image"], { type: "image/png" });
     const canvas = window.HTMLCanvasElement.prototype;
+    const drawnSources = [];
     canvas.getContext = () => ({
         fillRect() {},
         save() {},
@@ -100,8 +101,8 @@ async function checkExport(window, export$, exportResult$, fallback) {
         rotate() {},
         scale() {},
         restore() {},
-        drawImage(image) {
-            assert.equal(image.src, fallback);
+        drawImage(source) {
+            drawnSources.push(source);
         }
     });
     canvas.toBlob = (callback, type) => {
@@ -114,6 +115,9 @@ async function checkExport(window, export$, exportResult$, fallback) {
         export$.shamefullySendNext(null);
         await new Promise(resolve => setImmediate(resolve));
         assert.deepEqual(results, [{ ok: true, blob }]);
+        assert.equal(drawnSources.length, 2);
+        assert.equal(drawnSources[0].src, fallback);
+        assert.ok(drawnSources[1] instanceof window.HTMLCanvasElement);
     } finally {
         subscription.unsubscribe();
     }

@@ -57,14 +57,16 @@ function mockExportGeometry(t, cropper) {
     t.mock.method(cropper, "getImageData", () => source);
     t.mock.method(cropper, "getCanvasData", () => source);
     t.mock.method(cropper, "getData", () => crop);
+    t.mock.method(cropper, "getCropBoxData", () => ({ width: 80, height: 60 }));
 }
 
 test("renders the image and applies URL changes to the mounted cropper", t => {
     const { cropper, element, image$, selectors, sinks } = mount({ aspectRatio: 2 });
     const [view] = capture(sinks.DOM);
     assert.equal(view.sel, "div.cropper-container");
-    assert.equal(view.children[0].sel, "img#cropper-image");
-    assert.deepEqual(selectors, ["#cropper-image"]);
+    assert.equal(selectors.length, 1);
+    assert.match(selectors[0], /^#cropper-image-\d+$/);
+    assert.equal(view.children[0].sel, `img${selectors[0]}`);
     assert.equal(cropper.options.aspectRatio, 2);
 
     // Stop at the image-loading boundary so the test needs no browser or network.
@@ -175,38 +177,28 @@ test("completes the result stream without an export source", () => {
     assert.deepEqual(events, ["complete"]);
 });
 
-test("exports from the mounted cropper after the image stream completes", async t => {
-    const element = { tagName: "IMG", getAttribute: () => null };
-    const element$ = Stream.never();
-    const url = "https://example.test/image.png";
-    const export$ = Stream.never();
+test("exports a PNG after the initial image stream completes", async t => {
     const init = t.mock.method(Cropper.prototype, "init");
-    const replace = t.mock.method(Cropper.prototype, "replace", () => {});
-    const sinks = CropperComponent({
-        DOM: { select: () => ({ element: () => element$ }) },
-        image$: Stream.of(url),
-        props$: Stream.of({}),
-        export$
-    });
+    const export$ = Stream.never();
+    const { element, element$, sinks } = setup(Stream.of(null), export$, Stream.of("/initial.png"));
+    const croppers = capture(sinks.cropper$);
     element$.shamefullySendNext(element);
-    const mountedCropper = element.cropper;
-    assert.ok(mountedCropper instanceof Cropper);
-    assert.equal(replace.mock.callCount(), 1);
-    assert.equal(replace.mock.calls[0].this, mountedCropper);
-    assert.deepEqual(replace.mock.calls[0].arguments, [url]);
-    mockExportGeometry(t, mountedCropper);
+    const cropper = croppers.at(-1);
+    assert.equal(element.src, "/initial.png");
+    assert.deepEqual(capture(sinks.cropper$), [cropper]);
+
     const blob = new Blob(["crop"], { type: "image/png" });
     const toBlob = t.mock.fn(callback => callback(blob));
-    t.mock.method(mountedCropper, "getCroppedCanvas", () => ({ toBlob }));
+    t.mock.method(cropper, "getCroppedCanvas", () => ({ toBlob }));
+    mockExportGeometry(t, cropper);
 
     await setTimeout(0);
 
     const results = capture(sinks.exportResult$);
     export$.shamefullySendNext(null);
     await setImmediate();
-
-    assert.deepEqual(results, [{ ok: true, blob }]);
     assert.equal(toBlob.mock.calls[0].arguments[1], "image/png");
+    assert.deepEqual(results, [{ ok: true, blob }]);
     assert.equal(init.mock.callCount(), 1);
 });
 
@@ -535,17 +527,20 @@ test("disposing a cropper releases its shared image subscription", async t => {
 
 test("initializes once when props arrive after the image mounts", () => {
     const props$ = Stream.never();
-    const { element, element$, sinks } = setup(props$);
+    const image$ = Stream.never();
+    const { element, element$, sinks } = setup(props$, undefined, image$);
     const croppers = capture(sinks.cropper$);
 
     element$.shamefullySendNext(element);
     element$.shamefullySendNext({ ...element });
     assert.deepEqual(croppers, []);
 
+    image$.shamefullySendNext("/while-waiting.png");
     props$.shamefullySendNext({ aspectRatio: 2 });
     const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);
     assert.equal(cropper.element, element);
+    assert.equal(element.src, "/while-waiting.png");
     assert.equal(cropper.options.aspectRatio, 2);
 
     props$.shamefullySendNext({ aspectRatio: 3 });

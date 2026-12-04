@@ -9,11 +9,14 @@ import { view } from "./view";
 
 const MAX_PENDING_EXPORTS = 2;
 const MAX_CANVAS_PIXELS = 8 * 1024 * 1024;
+let nextImageId = 0;
 
 export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } => {
-    const actions = intent(sources);
-    const state$ = model(actions);
-    const vdom$ = view();
+    const imageSelector = `#cropper-image-${++nextImageId}`;
+    const actions = intent(sources, imageSelector);
+    const disposed$ = Stream.never<void>();
+    const state$ = model(actions, disposed$.take(1));
+    const vdom$ = view(imageSelector);
 
     const cropper$ = state$
         .map(state => state.cropper)
@@ -32,14 +35,9 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
 
     if (sources.aspectRatio$) connectAspectRatio(cropper$, sources.aspectRatio$);
+    state$.addListener({});
 
-    // Retain the latest image URL until the cropper mounts, even if the image stream has completed.
-    const imageSubscription = Stream.combine(
-        state$.map(state => state.replaceImage).filter(replaceImage => replaceImage !== undefined),
-        actions.onImageChanged$
-    ).subscribe({ next: ([replaceImage, image]) => replaceImage(image) });
-
-    const dispose = () => imageSubscription.unsubscribe();
+    const dispose = () => disposed$.shamefullySendNext();
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
 };
@@ -98,6 +96,11 @@ const encodeCrop = (cropper?: Cropper): Promise<ExportResult> =>
         const source = cropper?.getCanvasData();
         if (!cropper || source?.naturalWidth === undefined) {
             resolve({ ok: false, reason: "not-ready" });
+            return;
+        }
+        const { width, height } = cropper.getCropBoxData();
+        if (!(width > 0 && height > 0)) {
+            resolve({ ok: false, reason: "no-crop" });
             return;
         }
         const image = cropper.getImageData();

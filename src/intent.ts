@@ -7,9 +7,9 @@ export interface Actions {
     onPropsLoaded$: Stream<Props | null | undefined>;
 }
 
-export const intent = (sources: Sources): Actions => {
+export const intent = (sources: Sources, imageSelector: string): Actions => {
     const onImageChanged$ = sources.image$;
-    const onImageElementLoaded$ = sources.DOM.select("#cropper-image")
+    const onImageElementLoaded$ = sources.DOM.select(imageSelector)
         .element()
         .map(element => element as HTMLImageElement | HTMLCanvasElement);
     const onPropsLoaded$ = sources.props$;
