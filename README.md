@@ -8,6 +8,8 @@
 
 cycle-cropper is component for [cropper.js](https://github.com/fengyuanchen/cropperjs)
 
+![Image Cropper example with a square crop selection around a yellow circle](docs/cropper-example.png)
+
 ### Features
 
 - Render an interactive image cropper through the Cycle.js DOM driver.
