@@ -1,20 +1,19 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
-import { destroyCropper, observeSizingErrors, replaceImage } from "./cropper";
+import { createCropper, destroyCropper } from "./cropper";
 import { Actions } from "./intent";
 import { Props, Sinks } from "./interfaces";
 import { toCropperOptions } from "./options";
-import { boundOrientationRequest } from "./orientation";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
 export interface State extends EventSinks {
     cropper?: Cropper;
+    replaceImage?: (image: string | undefined) => void;
 }
 
 export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> => {
-    const appliedImages = new WeakMap<Cropper, string>();
     const props$ = actions.onPropsLoaded$
         .map(props => props ?? undefined)
         .fold(
@@ -38,18 +37,19 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
         .fold(
             ({ state, element: previousElement, hasMounted }, [image, [element, props]]) => {
                 if (element === previousElement) {
-                    if (state.cropper && image !== undefined) replaceImage(state.cropper, image, appliedImages);
+                    state.replaceImage?.(image);
                     return { state, element, hasMounted };
                 }
 
+                state.replaceImage?.(undefined);
                 if (state.cropper) destroyCropper(state.cropper);
                 return {
-                    state: createState(appliedImages, element, hasMounted ? props?.latest : props?.first, image),
+                    state: createState(element, hasMounted ? props?.latest : props?.first, image),
                     element,
                     hasMounted: hasMounted || element !== undefined
                 };
             },
-            { state: createState(appliedImages), element: undefined as HTMLImageElement | undefined, hasMounted: false }
+            { state: createState(), element: undefined as HTMLImageElement | undefined, hasMounted: false }
         )
         .map(({ state }) => state)
         .compose(dropRepeats())
@@ -57,12 +57,7 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
         .remember();
 };
 
-const createState = (
-    appliedImages: WeakMap<Cropper, string>,
-    element?: HTMLImageElement,
-    props?: Props,
-    image?: string
-): State => {
+const createState = (element?: HTMLImageElement, props?: Props, image?: string): State => {
     const crop$ = Stream.never<Cropper.CropEvent>();
     const cropEnd$ = Stream.never<Cropper.CropEndEvent>();
     const cropMove$ = Stream.never<Cropper.CropMoveEvent>();
@@ -85,13 +80,7 @@ const createState = (
     };
 
     if (element && image !== undefined) element.src = image;
-    const cropper = element && new Cropper(element, options);
+    const mounted = element && createCropper(element, options, image);
 
-    if (cropper) {
-        if (image) appliedImages.set(cropper, image);
-        observeSizingErrors(cropper, appliedImages);
-        boundOrientationRequest(cropper);
-    }
-
-    return { cropper, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
+    return { ...mounted, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
 };

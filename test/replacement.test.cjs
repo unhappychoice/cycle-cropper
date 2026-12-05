@@ -41,11 +41,12 @@ const setup = (t, export$, initialImage) => {
     return { window, document, element, elements$, image$, sinks, currentCropper: () => cropper, error };
 };
 
-test("cleans up a failed sizing attempt for the initial image", t => {
+test("cleans up a failed sizing attempt for the initial image", async t => {
     const { window, document, element, image$, currentCropper, error } = setup(t, undefined, "initial.png");
     const cropper = currentCropper();
     cropper.image.dispatchEvent(new window.Event("load"));
     const sizingError = new window.Event("error");
+    error.mock.mockImplementation(() => image$.shamefullySendNext("initial.png"));
     cropper.sizingImage.dispatchEvent(sizingError);
 
     assert.deepEqual([...document.images], [element]);
@@ -53,11 +54,11 @@ test("cleans up a failed sizing attempt for the initial image", t => {
     assert.equal(error.mock.callCount(), 1);
     assert.equal(error.mock.calls[0].arguments[0].detail, sizingError);
 
-    image$.shamefullySendNext("initial.png");
+    await Promise.resolve();
     assert.equal(cropper.image.getAttribute("src"), "initial.png");
 });
 
-test("cleans up failed and canceled sizing attempts and readies the latest replacement", t => {
+test("cleans up failed and canceled sizing attempts and readies the latest replacement", async t => {
     const { window, document, element, image$, currentCropper, error } = setup(t);
     const cropper = currentCropper();
     const ready = t.mock.fn();
@@ -115,6 +116,7 @@ test("cleans up failed and canceled sizing attempts and readies the latest repla
     assert.equal(ready.mock.callCount(), 0);
 
     image$.shamefullySendNext("latest.png");
+    await Promise.resolve();
     cropper.image.dispatchEvent(new window.Event("load"));
     const sizingImage = cropper.sizingImage;
     sizingImage.width = 320;
@@ -363,7 +365,7 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
     }
 });
 
-test("times out stalled orientation requests and cancels superseded requests", t => {
+test("times out stalled orientation requests and cancels superseded requests", async t => {
     const { window } = new JSDOM('<div><img id="cropper-image"></div>', {
         pretendToBeVisual: true,
         url: "https://example.test/"
@@ -448,6 +450,7 @@ test("times out stalled orientation requests and cancels superseded requests", t
     assert.equal(error.mock.calls[0].arguments[0].detail, sizingError);
 
     image$.shamefullySendNext("recovered.jpg");
+    await Promise.resolve();
     t.mock.timers.tick(3000);
     finishImageLoad();
 
