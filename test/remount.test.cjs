@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { setImmediate } = require("node:timers/promises");
+const { setImmediate, setTimeout } = require("node:timers/promises");
 const Stream = require("xstream").default;
 
 const cropperModule = require.resolve("cropperjs");
@@ -38,10 +38,49 @@ const setup = export$ => {
     };
     const sinks = CropperComponent({ DOM, image$, props$, export$ });
     const croppers = [];
-    sinks.cropper$.addListener({ next: cropper => croppers.push(cropper) });
+    const subscription = sinks.cropper$.subscribe({ next: cropper => croppers.push(cropper) });
 
-    return { elements$, image$, props$, sinks, croppers };
+    return { elements$, image$, props$, sinks, croppers, subscription };
 };
+
+test("replays the cropper only while its image is mounted", () => {
+    const { elements$, props$, sinks, croppers } = setup();
+    const mounted = [];
+    const unmounted = [];
+    props$.shamefullySendNext({});
+    elements$.shamefullySendNext([{}]);
+    const firstCropper = croppers[0];
+
+    sinks.cropper$.addListener({ next: cropper => mounted.push(cropper) });
+    assert.deepEqual(mounted, [firstCropper]);
+
+    elements$.shamefullySendNext([]);
+    assert.equal(firstCropper.destroyed, true);
+    sinks.cropper$.addListener({ next: cropper => unmounted.push(cropper) });
+    assert.deepEqual(unmounted, []);
+
+    elements$.shamefullySendNext([{}]);
+    const secondCropper = croppers[1];
+    assert.notEqual(secondCropper, firstCropper);
+    assert.deepEqual(croppers, [firstCropper, secondCropper]);
+    assert.deepEqual(mounted, [firstCropper, secondCropper]);
+    assert.deepEqual(unmounted, [secondCropper]);
+});
+
+test("replays the current mount once when cropper subscriptions restart", async () => {
+    const { elements$, props$, sinks, croppers, subscription } = setup();
+    props$.shamefullySendNext({});
+    elements$.shamefullySendNext([{}]);
+    subscription.unsubscribe();
+    await setTimeout(0);
+
+    const current = [];
+    elements$.shamefullySendNext([{}]);
+    sinks.cropper$.addListener({ next: cropper => current.push(cropper) });
+    assert.equal(current.length, 1);
+    assert.equal(current[0].destroyed, undefined);
+    assert.notEqual(current[0], croppers[0]);
+});
 
 test("rebinds the cropper and its events when the image is remounted", () => {
     const { elements$, image$, props$, sinks, croppers } = setup();

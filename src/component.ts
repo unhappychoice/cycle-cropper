@@ -1,5 +1,5 @@
 import Cropper from "cropperjs";
-import Stream from "xstream";
+import Stream, { InternalListener } from "xstream";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
 import { intent } from "./intent";
@@ -18,10 +18,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const state$ = model(actions, disposed$.take(1));
     const vdom$ = view(imageSelector);
 
-    const cropper$ = state$
-        .map(state => state.cropper)
-        .filter(cropper => cropper !== undefined)
-        .remember();
+    const cropper$ = new CropperStream(state$);
     const crop$ = state$.map(state => state.crop$).flatten();
     const cropEnd$ = state$.map(state => state.cropEnd$).flatten();
     const cropMove$ = state$.map(state => state.cropMove$).flatten();
@@ -44,6 +41,35 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
 };
+
+class CropperStream extends Stream<Cropper> {
+    private current?: Cropper;
+
+    constructor(state$: Stream<State>) {
+        super({
+            _start: () => state$._add(listener),
+            _stop: () => {
+                state$._remove(listener);
+                this.current = undefined;
+            }
+        });
+        const listener: InternalListener<State> = {
+            _n: ({ cropper }) => {
+                this.current = cropper;
+                if (cropper !== undefined) this._n(cropper);
+            },
+            _e: this._e.bind(this),
+            _c: this._c.bind(this)
+        };
+    }
+
+    _add(listener: InternalListener<Cropper>): void {
+        // The first listener receives the current state when the producer starts.
+        const current = this._target ? undefined : this.current;
+        super._add(listener);
+        if (current !== undefined) listener._n(current);
+    }
+}
 
 type MountedCropper = Cropper & { element: HTMLElement; ready: boolean };
 
