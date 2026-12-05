@@ -45,7 +45,11 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
 };
 
-type MountedCropper = Cropper & { element: HTMLElement; ready: boolean };
+type MountedCropper = Cropper & {
+    element: HTMLElement;
+    ready: boolean;
+    options: { aspectRatio: number };
+};
 
 const connectAspectRatio = (state$: Stream<State>, aspectRatio$: Stream<number>): (() => void) => {
     let cropper: MountedCropper | undefined;
@@ -55,12 +59,13 @@ const connectAspectRatio = (state$: Stream<State>, aspectRatio$: Stream<number>)
         if (!cropper?.ready || pendingRatio === undefined) return;
         const ratio = pendingRatio;
         pendingRatio = undefined;
-        cropper.setAspectRatio(ratio);
+        if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
     };
     const detach = () => cropper?.element.removeEventListener("ready", applyRatio);
 
     const ratioSubscription = aspectRatio$.subscribe({
-        next: ratio => {
+        next: selection => {
+            const ratio = Math.max(0, selection) || NaN;
             latestRatio = ratio;
             pendingRatio = ratio;
             applyRatio();
