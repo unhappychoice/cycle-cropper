@@ -67,6 +67,51 @@ test("replays the cropper only while its image is mounted", () => {
     assert.deepEqual(unmounted, [secondCropper]);
 });
 
+test("replays debugged croppers only while mounted", t => {
+    const { elements$, props$, sinks, croppers } = setup();
+    const spy = t.mock.fn();
+    const log = t.mock.method(console, "log", () => {});
+    const debugged = [sinks.cropper$.debug(spy), sinks.cropper$.debug("cropper"), sinks.cropper$.debug()];
+
+    props$.shamefullySendNext({});
+    elements$.shamefullySendNext([{}]);
+    const firstCropper = croppers[0];
+    const listen = stream => {
+        const values = [];
+        stream.addListener({ next: cropper => values.push(cropper) });
+        return values;
+    };
+    const initial = debugged.map(listen);
+    const mounted = debugged.map(listen);
+    assert.deepEqual(initial, [[firstCropper], [firstCropper], [firstCropper]]);
+    assert.deepEqual(mounted, initial);
+
+    elements$.shamefullySendNext([]);
+    assert.equal(firstCropper.destroyed, true);
+    const unmounted = debugged.map(listen);
+    assert.deepEqual(unmounted, [[], [], []]);
+
+    elements$.shamefullySendNext([{}]);
+    const secondCropper = croppers[1];
+    assert.deepEqual(
+        initial,
+        debugged.map(() => [firstCropper, secondCropper])
+    );
+    assert.deepEqual(mounted, initial);
+    assert.deepEqual(
+        unmounted,
+        debugged.map(() => [secondCropper])
+    );
+    assert.deepEqual(
+        spy.mock.calls.map(call => call.arguments),
+        [[firstCropper], [secondCropper]]
+    );
+    assert.deepEqual(
+        log.mock.calls.map(call => call.arguments),
+        [["cropper:", firstCropper], [firstCropper], ["cropper:", secondCropper], [secondCropper]]
+    );
+});
+
 test("replays the current mount once when cropper subscriptions restart", async () => {
     const { elements$, props$, sinks, croppers, subscription } = setup();
     props$.shamefullySendNext({});

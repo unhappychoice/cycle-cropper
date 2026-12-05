@@ -81,6 +81,15 @@ const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>): Stream<T> =>
     };
     stream.take = amount => createMountedStream(takeMounted(mounted$, amount));
     stream.endWhen = other => createMountedStream(mounted$.endWhen(other));
+    stream.debug = (labelOrSpy?: string | ((value: T) => void)) =>
+        createMountedStream(
+            mounted$.debug(mounted => {
+                if (mounted === undefined) return;
+                if (typeof labelOrSpy === "function") labelOrSpy(mounted.value);
+                else if (labelOrSpy) console.log(`${labelOrSpy}:`, mounted.value);
+                else console.log(mounted.value);
+            })
+        );
 
     return stream;
 };
