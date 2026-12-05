@@ -323,7 +323,7 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
     }
 });
 
-test("times out stalled orientation requests and cancels superseded requests", t => {
+function setupOrientationRequests(t) {
     const { window } = new JSDOM('<div><img id="cropper-image"></div>', {
         pretendToBeVisual: true,
         url: "https://example.test/"
@@ -332,13 +332,27 @@ test("times out stalled orientation requests and cancels superseded requests", t
     t.mock.timers.enable({ apis: ["setTimeout"] });
 
     const requests = [];
-    class StalledRequest {
+    class OrientationRequest {
         open(_method, url) {
             this.url = url;
         }
 
         send() {
             requests.push(this);
+        }
+
+        getResponseHeader(name) {
+            return name === "content-type" ? "image/jpeg" : null;
+        }
+
+        progress(loaded) {
+            this.onprogress?.(new window.ProgressEvent("progress", { loaded }));
+        }
+
+        complete(response) {
+            this.response = response;
+            this.onload?.();
+            this.onloadend();
         }
 
         abort() {
@@ -349,7 +363,12 @@ test("times out stalled orientation requests and cancels superseded requests", t
 
     const { document } = window;
     const { CustomEvent, XMLHttpRequest } = globalThis;
-    Object.assign(globalThis, { window, document, CustomEvent: window.CustomEvent, XMLHttpRequest: StalledRequest });
+    Object.assign(globalThis, {
+        window,
+        document,
+        CustomEvent: window.CustomEvent,
+        XMLHttpRequest: OrientationRequest
+    });
     t.after(() => {
         delete globalThis.window;
         delete globalThis.document;
@@ -377,6 +396,12 @@ test("times out stalled orientation requests and cancels superseded requests", t
         assert.equal(cropper.getImageData().naturalWidth, 320);
     };
 
+    return { cropper, document, finishImageLoad, image$, ready, requests };
+}
+
+test("times out stalled orientation requests and cancels superseded requests", t => {
+    const { cropper, document, finishImageLoad, image$, ready, requests } = setupOrientationRequests(t);
+
     assert.equal(cropper.reloading, true);
     t.mock.timers.tick(2999);
     assert.equal(cropper.ready, false);
@@ -403,4 +428,42 @@ test("times out stalled orientation requests and cancels superseded requests", t
         [...document.images].map(image => image.getAttribute("src")),
         ["latest.jpg", "latest.jpg", "latest.jpg"]
     );
+});
+
+test("aborts oversized JPEG orientation responses without Content-Length and parses responses within the limit", t => {
+    const { cropper, finishImageLoad, image$, ready, requests } = setupOrientationRequests(t);
+    const byteLimit = 8 * 1024 * 1024;
+    const read = t.mock.method(cropper, "read");
+    const [initial] = requests;
+    const abort = t.mock.method(initial, "abort");
+
+    assert.equal(initial.getResponseHeader("content-length"), null);
+    initial.progress(byteLimit);
+    assert.equal(abort.mock.callCount(), 0);
+    assert.equal(cropper.reloading, true);
+    initial.progress(byteLimit + 1);
+    assert.equal(abort.mock.callCount(), 1);
+    initial.complete(null);
+    assert.equal(read.mock.callCount(), 0);
+    assert.equal(cropper.reloading, false);
+    assert.equal(new URL(cropper.image.src).pathname, "/initial.jpg");
+    finishImageLoad();
+
+    image$.shamefullySendNext("superseded.jpg");
+    const superseded = requests.at(-1);
+    superseded.progress(byteLimit);
+    image$.shamefullySendNext("latest.jpg");
+    assert.equal(cropper.reloading, true);
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(read.mock.callCount(), 0);
+
+    const latest = requests.at(-1);
+    const response = new ArrayBuffer(byteLimit);
+    latest.progress(response.byteLength);
+    latest.complete(response);
+    assert.equal(read.mock.callCount(), 1);
+    assert.equal(read.mock.calls[0].arguments[0], response);
+    assert.equal(new URL(cropper.image.src).pathname, "/latest.jpg");
+    finishImageLoad();
+    assert.equal(ready.mock.callCount(), 2);
 });

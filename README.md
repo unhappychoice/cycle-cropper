@@ -115,6 +115,10 @@ Cropper.js EXIF orientation handling. This can send a separate XMLHttpRequest fo
 governed by the Content Security Policy `connect-src` directive. The image element request is
 governed by `img-src`.
 
+On mount and image replacement, the EXIF request is aborted after three seconds or when
+download progress exceeds 8 MiB (8,388,608 bytes), including responses without
+`Content-Length`. Cropper.js then loads the image normally without EXIF correction.
+
 ### Switch crop aspect ratios
 
 In a build from the current source, pass an optional `aspectRatio$` stream to
