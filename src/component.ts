@@ -38,8 +38,8 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     state$.addListener({});
 
     const dispose = () => {
-        disposed$.shamefullySendNext();
         disconnectAspectRatio?.();
+        disposed$.shamefullySendNext();
     };
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };

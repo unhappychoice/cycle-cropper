@@ -11,9 +11,8 @@ function capture(stream) {
     return values;
 }
 
-function setup(props$, export$, image$ = Stream.never()) {
+function setup(props$, export$, image$ = Stream.never(), elements$ = Stream.never()) {
     const element = { tagName: "IMG", getAttribute: () => null };
-    const elements$ = Stream.never();
     const selectors = [];
     const sinks = CropperComponent({
         DOM: {
@@ -515,8 +514,8 @@ test("preserves explicit zero and false cropper options", () => {
     assert.equal(mount({ wheelZoomRation: 0 }).cropper.options.wheelZoomRatio, 0);
 });
 
-test("disposing before mount prevents a buffered image from being applied", t => {
-    const load = t.mock.method(Cropper.prototype, "load", () => {});
+test("disposing before mount prevents any later cropper from being created", t => {
+    const init = t.mock.method(Cropper.prototype, "init");
     const { element, elements$, image$, sinks } = setup(Stream.of({}));
     const croppers = capture(sinks.cropper$);
 
@@ -524,9 +523,45 @@ test("disposing before mount prevents a buffered image from being applied", t =>
     sinks.dispose();
     elements$.shamefullySendNext([element]);
 
-    assert.equal(croppers.length, 1);
+    assert.deepEqual(croppers, []);
+    assert.deepEqual(capture(sinks.cropper$), []);
     assert.equal(element.src, undefined);
-    assert.equal(load.mock.callCount(), 0);
+    assert.equal(init.mock.callCount(), 0);
+});
+
+test("disposing a mounted cropper releases DOM and props subscriptions and destroys it once", async t => {
+    const watchProducer = () => {
+        const start = t.mock.fn();
+        const stop = t.mock.fn();
+        const stopped = new Promise(resolve => stop.mock.mockImplementation(resolve));
+        return { stream: Stream.create({ start, stop }), start, stop, stopped };
+    };
+    const dom = watchProducer();
+    const props = watchProducer();
+    const { element, sinks } = setup(props.stream, undefined, undefined, dom.stream);
+    const croppers = capture(sinks.cropper$);
+    props.stream.shamefullySendNext({});
+    dom.stream.shamefullySendNext([element]);
+    assert.equal(croppers.length, 1);
+    const [cropper] = croppers;
+    const destroy = t.mock.method(cropper, "destroy");
+    const init = t.mock.method(Cropper.prototype, "init");
+
+    sinks.dispose();
+    sinks.dispose();
+    const newElement = { tagName: "IMG", getAttribute: () => null };
+    props.stream.shamefullySendNext({ aspectRatio: 2 });
+    dom.stream.shamefullySendNext([newElement]);
+    await Promise.all([dom.stopped, props.stopped]);
+
+    assert.equal(destroy.mock.callCount(), 1);
+    assert.equal(element.cropper, undefined);
+    assert.equal(init.mock.callCount(), 0);
+    assert.deepEqual(croppers, [cropper]);
+    [dom, props].forEach(({ start, stop }) => {
+        assert.equal(start.mock.callCount(), 1);
+        assert.equal(stop.mock.callCount(), 1);
+    });
 });
 
 test("disposing a cropper releases its shared image subscription", async t => {
@@ -555,8 +590,9 @@ test("disposing a cropper releases its shared image subscription", async t => {
     image$.shamefullySendNext("initial.png");
     previous.sinks.dispose();
     previous.sinks.dispose();
+    const disposedImage = previous.element.src;
     image$.shamefullySendNext("replacement.png");
-    assert.equal(previous.element.src, "initial.png");
+    assert.equal(previous.element.src, disposedImage);
     assert.equal(active.element.src, "replacement.png");
     assert.equal(stops, 0);
 
