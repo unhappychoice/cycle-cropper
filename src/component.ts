@@ -19,7 +19,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const vdom$ = view(imageSelector);
 
     const cropper$ = createMountedStream(
-        state$.map(({ cropper }) => (cropper === undefined ? undefined : { value: cropper }))
+        state$.map(({ cropper }) => (cropper === undefined ? undefined : { value: cropper })).remember()
     );
     const crop$ = state$.map(state => state.crop$).flatten();
     const cropEnd$ = state$.map(state => state.cropEnd$).flatten();
@@ -79,8 +79,32 @@ const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>): Stream<T> =>
             .remember();
         return createMountedStream(mapped$);
     };
+    stream.take = amount => createMountedStream(takeMounted(mounted$, amount));
 
     return stream;
+};
+
+const takeMounted = <T>(mounted$: Stream<MountedValue<T>>, amount: number): Stream<MountedValue<T>> => {
+    if (amount <= 0) return Stream.empty();
+
+    let listener: InternalListener<MountedValue<T>>;
+    return Stream.createWithMemory<MountedValue<T>>({
+        start: out => {
+            let taken = 0;
+            listener = {
+                _n: mounted => {
+                    // Unmounts clear replay without using up a value.
+                    const count = mounted === undefined ? taken : ++taken;
+                    if (mounted === undefined || count <= amount) out.next(mounted);
+                    if (mounted !== undefined && count === amount) out.complete();
+                },
+                _e: out.error.bind(out),
+                _c: out.complete.bind(out)
+            };
+            mounted$._add(listener);
+        },
+        stop: () => mounted$._remove(listener)
+    });
 };
 
 type MountedCropper = Cropper & { element: HTMLElement; ready: boolean };
