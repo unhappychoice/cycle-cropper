@@ -3,11 +3,22 @@ import { boundOrientationRequest } from "./orientation";
 
 export const createCropper = (element: HTMLImageElement, options: Cropper.Options, initialImage?: string) => {
     const { error } = options;
-    let appliedImage = initialImage;
+    let appliedImage = initialImage === undefined ? undefined : { url: initialImage, src: element.src };
     let pendingImages: string[] | undefined;
 
-    const applyImage = (image: string): void => {
-        appliedImage = replaceImage(cropper, image, appliedImage);
+    const applyImage = (url: string): void => {
+        const { disabled } = cropper as Cropper & { disabled?: boolean };
+        if (!url || disabled || (appliedImage?.url === url && appliedImage.src === element.src)) return;
+
+        try {
+            cancelSizing(cropper, () => {
+                cropper.replace(url);
+                boundOrientationRequest(cropper);
+            });
+            appliedImage = { url, src: element.src };
+        } catch {
+            appliedImage = undefined;
+        }
     };
 
     const cropper = new Cropper(element, {
@@ -46,21 +57,6 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
 };
 
 export const destroyCropper = (cropper: Cropper): void => cancelSizing(cropper, () => cropper.destroy());
-
-const replaceImage = (cropper: Cropper, url: string, appliedImage: string | undefined): string | undefined => {
-    const { disabled } = cropper as Cropper & { disabled?: boolean };
-    if (!url || disabled || appliedImage === url) return appliedImage;
-
-    try {
-        cancelSizing(cropper, () => {
-            cropper.replace(url);
-            boundOrientationRequest(cropper);
-        });
-        return url;
-    } catch {
-        return undefined;
-    }
-};
 
 const cancelSizing = (cropper: Cropper, cancel: () => void): void => {
     // Cropper.js 1.7.0 clears the sizing callback without removing either image.

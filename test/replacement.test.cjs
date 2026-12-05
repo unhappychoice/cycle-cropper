@@ -40,6 +40,35 @@ const setup = (t, export$) => {
     return { window, document, element, elements$, image$, sinks, currentCropper: () => cropper };
 };
 
+test("restores a streamed image after an imperative replacement and skips duplicates", t => {
+    const { window, element, image$, currentCropper } = setup(t);
+    const cropper = currentCropper();
+    const ready = t.mock.fn();
+    element.addEventListener("ready", ready);
+    const finishImageLoad = () => {
+        cropper.image.dispatchEvent(new window.Event("load"));
+        cropper.sizingImage.width = 320;
+        cropper.sizingImage.height = 240;
+        cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    };
+
+    image$.shamefullySendNext("first.png");
+    finishImageLoad();
+    cropper.replace("second.png");
+    finishImageLoad();
+    assert.equal(cropper.image.getAttribute("src"), "second.png");
+    assert.equal(ready.mock.callCount(), 2);
+
+    image$.shamefullySendNext("first.png");
+    assert.equal(cropper.image.getAttribute("src"), "first.png");
+    finishImageLoad();
+    const restoredImage = cropper.image;
+    image$.shamefullySendNext("first.png");
+    assert.equal(cropper.image, restoredImage);
+    assert.equal(cropper.ready, true);
+    assert.equal(ready.mock.callCount(), 3);
+});
+
 test("removes canceled sizing images and clones and readies the latest replacement", t => {
     const { window, document, element, image$, currentCropper } = setup(t);
     const cropper = currentCropper();
