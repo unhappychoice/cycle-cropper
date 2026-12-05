@@ -80,6 +80,7 @@ const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>): Stream<T> =>
         return createMountedStream(mapped$);
     };
     stream.take = amount => createMountedStream(takeMounted(mounted$, amount));
+    stream.endWhen = other => createMountedStream(mounted$.endWhen(other));
 
     return stream;
 };

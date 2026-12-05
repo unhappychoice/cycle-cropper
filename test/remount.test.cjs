@@ -177,6 +177,45 @@ test("replays a taken cropper only while mounted and completes after two mounts"
     assert.equal(completions, 3);
 });
 
+test("replays a cropper before the stop signal only while mounted", () => {
+    const { elements$, props$, sinks, croppers } = setup();
+    const stop$ = Stream.create();
+    const untilStop$ = sinks.cropper$.endWhen(stop$);
+    const first = [];
+    const mounted = [];
+    const unmounted = [];
+    let completions = 0;
+    const listen = values =>
+        untilStop$.addListener({ next: cropper => values.push(cropper), complete: () => completions++ });
+
+    props$.shamefullySendNext({});
+    elements$.shamefullySendNext([{}]);
+    const firstCropper = croppers[0];
+    listen(first);
+    listen(mounted);
+    assert.deepEqual(first, [firstCropper]);
+    assert.deepEqual(mounted, [firstCropper]);
+
+    elements$.shamefullySendNext([]);
+    assert.equal(firstCropper.destroyed, true);
+    listen(unmounted);
+    assert.deepEqual(unmounted, []);
+
+    elements$.shamefullySendNext([{}]);
+    const secondCropper = croppers[1];
+    assert.deepEqual(first, [firstCropper, secondCropper]);
+    assert.deepEqual(mounted, [firstCropper, secondCropper]);
+    assert.deepEqual(unmounted, [secondCropper]);
+    assert.equal(completions, 0);
+
+    stop$.shamefullySendNext();
+    assert.equal(completions, 3);
+    elements$.shamefullySendNext([{}]);
+    assert.deepEqual(first, [firstCropper, secondCropper]);
+    assert.deepEqual(mounted, [firstCropper, secondCropper]);
+    assert.deepEqual(unmounted, [secondCropper]);
+});
+
 test("rebinds the cropper and its events when the image is remounted", () => {
     const { elements$, image$, props$, sinks, croppers } = setup();
     const events = [];
