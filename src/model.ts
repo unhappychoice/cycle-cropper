@@ -1,21 +1,19 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
-import { destroyCropper, replaceImage } from "./cropper";
+import { createCropper, destroyCropper } from "./cropper";
 import { Actions } from "./intent";
 import { Props, Sinks } from "./interfaces";
 import { toCropperOptions } from "./options";
-import { boundOrientationRequest } from "./orientation";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
 export interface State extends EventSinks {
     cropper?: Cropper;
-    isEmittingCrop?: boolean;
+    replaceImage?: (image: string | undefined) => void;
 }
 
 export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> => {
-    const appliedImages = new WeakMap<Cropper, string>();
     const props$ = actions.onPropsLoaded$
         .map(props => props ?? undefined)
         .fold(
@@ -30,29 +28,23 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
     const mount$ = Stream.combine(actions.onImageElementLoaded$, props$).compose(
         dropRepeats(([previous], [current]) => previous === current)
     );
-    const { replace, cancel } = createReplacementQueue(appliedImages);
     const image$ = Stream.merge<string | undefined>(
         actions.onImageChanged$.endWhen(disposed$).map<string | undefined>(image => image),
-        disposed$.map<string | undefined>(() => {
-            cancel();
-            return undefined;
-        })
+        disposed$.map<string | undefined>(() => undefined)
     ).startWith(undefined);
 
     return Stream.combine(image$, mount$)
         .fold(
             ({ state, element: previousElement, hasMounted }, [image, [element, props]]) => {
                 if (element === previousElement) {
-                    if (state.cropper && image !== undefined) replace(state.cropper, image, state.isEmittingCrop);
+                    state.replaceImage?.(image);
                     return { state, element, hasMounted };
                 }
 
-                cancel();
+                state.replaceImage?.(undefined);
                 if (state.cropper) destroyCropper(state.cropper);
-                const mounted = createState(element, hasMounted ? props?.latest : props?.first, image);
-                if (mounted.cropper && image) appliedImages.set(mounted.cropper, image);
                 return {
-                    state: mounted,
+                    state: createState(element, hasMounted ? props?.latest : props?.first, image),
                     element,
                     hasMounted: hasMounted || element !== undefined
                 };
@@ -96,47 +88,39 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     };
 
     if (element && image !== undefined) element.src = image;
-    const cropper = element && new Cropper(element, options);
+    const mounted = element && createCropper(element, options, image);
 
-    if (cropper) boundOrientationRequest(cropper);
+    const replaceImage = mounted && deferCropReplacements(mounted, () => cropDepth > 0);
 
-    return {
-        cropper,
-        get isEmittingCrop() {
-            return cropDepth > 0;
-        },
-        crop$,
-        cropEnd$,
-        cropMove$,
-        cropStart$,
-        zoom$
-    };
+    return { cropper: mounted?.cropper, replaceImage, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
 };
 
-const createReplacementQueue = (appliedImages: WeakMap<Cropper, string>) => {
-    const pending: (() => void)[] = [];
+const deferCropReplacements = (
+    { cropper, replaceImage }: ReturnType<typeof createCropper>,
+    isEmittingCrop: () => boolean
+): ((image: string | undefined) => void) => {
+    const { element } = cropper as Cropper & { element: HTMLImageElement & { cropper?: Cropper } };
+    const pending: string[] = [];
     let task: ReturnType<typeof setTimeout> | undefined;
-    const cancel = () => {
-        clearTimeout(task);
+    const flush = () => {
+        for (const image of pending) {
+            if (element.cropper === cropper) replaceImage(image);
+        }
         pending.length = 0;
         task = undefined;
     };
-    const flush = () => {
-        for (const replace of pending) replace();
-        cancel();
-    };
-    const replace = (cropper: Cropper, image: string, isEmittingCrop?: boolean) => {
-        if (!isEmittingCrop && task === undefined) {
-            replaceImage(cropper, image, appliedImages);
+
+    return image => {
+        if (image === undefined) {
+            clearTimeout(task);
+            pending.length = 0;
+            task = undefined;
+        } else if (isEmittingCrop() || task !== undefined) {
+            pending.push(image);
+            // Let Cropper.js finish its build and dispatch ready before replacing the image.
+            task ??= setTimeout(flush, 0);
             return;
         }
-        const { element } = cropper as Cropper & { element: HTMLImageElement & { cropper?: Cropper } };
-        pending.push(() => {
-            // Cropper.js clears its instance from the element on destroy.
-            if (element.cropper === cropper) replaceImage(cropper, image, appliedImages);
-        });
-        // Let Cropper.js finish its build and dispatch ready before replacing the image.
-        task ??= setTimeout(flush, 0);
+        replaceImage(image);
     };
-    return { replace, cancel };
 };

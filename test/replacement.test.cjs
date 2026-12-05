@@ -136,6 +136,33 @@ test("readies each image when the initial crop synchronously requests a replacem
     ]);
 });
 
+test("readies the fallback when a crop-triggered replacement fails", async t => {
+    const readyImages = [];
+    const { window, element, image$, sinks, currentCropper } = setup(t, {
+        autoCrop: true,
+        ready() {
+            readyImages.push(element.getAttribute("src"));
+        },
+        error() {
+            image$.shamefullySendNext("fallback.png");
+        }
+    });
+    const cropper = currentCropper();
+    sinks.crop$.take(1).addListener({ next: () => image$.shamefullySendNext("failed.png") });
+
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, cropper, 320);
+    assert.deepEqual(readyImages, ["first.png"]);
+
+    await setTimeout(0);
+    assert.equal(cropper.image.getAttribute("src"), "failed.png");
+    cropper.image.dispatchEvent(new window.Event("error"));
+    await Promise.resolve();
+    assert.equal(cropper.image.getAttribute("src"), "fallback.png");
+    finishLoading(window, cropper, 640);
+    assert.deepEqual(readyImages, ["first.png", "fallback.png"]);
+});
+
 test("discards a crop-triggered replacement after the exposed cropper is destroyed", async t => {
     const { window, element, image$, sinks, currentCropper } = setup(t, { autoCrop: true });
     const cropper = currentCropper();
