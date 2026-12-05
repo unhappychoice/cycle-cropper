@@ -431,6 +431,33 @@ test("rejects oversized export geometry before capture and allows retry at the l
     assert.deepEqual(results.at(-1), { ok: true, blob });
 });
 
+test("rejects invalid transformed image dimensions before capturing the PNG", async t => {
+    const export$ = Stream.never();
+    const { cropper, sinks } = mountForExport(t, export$);
+    const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => null);
+    const results = capture(sinks.exportResult$);
+    const overLimit = 8 * 1024 * 1024 + 1;
+
+    for (const [naturalWidth, naturalHeight] of [
+        [-1, 0],
+        [0, -1],
+        [overLimit, 0],
+        [0, overLimit]
+    ]) {
+        cropper.getCanvasData.mock.mockImplementation(() => ({ naturalWidth, naturalHeight }));
+        export$.shamefullySendNext(null);
+        await setImmediate();
+        assert.deepEqual(
+            results.shift(),
+            { ok: false, reason: "pixel-budget-exceeded" },
+            `${naturalWidth} × ${naturalHeight}`
+        );
+        assert.deepEqual(results, []);
+    }
+
+    assert.equal(getCanvas.mock.callCount(), 0);
+});
+
 test("reports unavailable and failed canvas captures and allows a later PNG export", async t => {
     const export$ = Stream.never();
     const { cropper, sinks } = mountForExport(t, export$);
