@@ -40,6 +40,45 @@ const setup = (t, export$) => {
     return { window, document, element, elements$, image$, sinks, currentCropper: () => cropper };
 };
 
+test("readies a valid replacement on the same element after mounting with a malformed JPEG", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const Cropper = require("cropperjs");
+    const destroy = t.mock.method(Cropper.prototype, "destroy");
+    const element = document.querySelector("#cropper-image");
+    const elements$ = Stream.never();
+    const replacements$ = Stream.never();
+    const sinks = CropperComponent({
+        DOM: { select: () => ({ elements: () => elements$ }) },
+        image$: Stream.merge(Stream.of("data:image/jpeg;base64,A"), replacements$),
+        props$: Stream.of({ checkOrientation: true })
+    });
+    const croppers = [];
+    const errors = [];
+    sinks.cropper$.addListener({ next: cropper => croppers.push(cropper), error: error => errors.push(error) });
+    const ready = t.mock.fn();
+    element.addEventListener("ready", ready);
+
+    assert.doesNotThrow(() => elements$.shamefullySendNext([element]));
+    assert.deepEqual(errors, []);
+    assert.equal(destroy.mock.callCount(), 1);
+    assert.equal(croppers.length, 1);
+    const [cropper] = croppers;
+    assert.notEqual(cropper, destroy.mock.calls[0].this);
+    assert.equal(cropper, element.cropper);
+    assert.equal(ready.mock.callCount(), 0);
+
+    const validUrl =
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
+    replacements$.shamefullySendNext(validUrl);
+    assert.equal(element.src, validUrl);
+    cropper.image.dispatchEvent(new window.Event("load"));
+    cropper.sizingImage.width = 320;
+    cropper.sizingImage.height = 240;
+    cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(cropper.ready, true);
+});
+
 test("removes canceled sizing images and clones and readies the latest replacement", t => {
     const { window, document, element, image$, currentCropper } = setup(t);
     const cropper = currentCropper();
