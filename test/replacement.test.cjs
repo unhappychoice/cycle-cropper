@@ -19,7 +19,7 @@ function setupDOM(t) {
     return { window, document, CropperComponent };
 }
 
-const setup = (t, export$) => {
+const setup = (t, export$, props) => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
@@ -28,7 +28,7 @@ const setup = (t, export$) => {
         DOM: { select: () => ({ elements: () => elements$ }) },
         image$,
         export$,
-        props$: Stream.of({ checkOrientation: false, autoCrop: false })
+        props$: Stream.of({ checkOrientation: false, autoCrop: false, ...props })
     });
     let cropper;
     sinks.cropper$.addListener({
@@ -128,10 +128,7 @@ test("removes pending sizing images when the cropper is remounted", t => {
     assert.equal(cropper.ready, true);
 });
 
-test("exports only a positive crop and rejects saves before selection and after clear", async t => {
-    const export$ = Stream.never();
-    const { window, element, image$, sinks, currentCropper } = setup(t, export$);
-    const cropper = currentCropper();
+function loadSizedImage(window, element, image$, cropper) {
     Object.defineProperties(element.parentNode, {
         offsetWidth: { value: 320 },
         offsetHeight: { value: 240 }
@@ -142,6 +139,41 @@ test("exports only a positive crop and rejects saves before selection and after 
     cropper.sizingImage.height = 240;
     cropper.sizingImage.dispatchEvent(new window.Event("load"));
     assert.equal(cropper.ready, true);
+}
+
+test("forwards crop details without disabled transforms and zoomTo details without an original event", t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t, undefined, {
+        rotatable: false,
+        scalable: false
+    });
+    const cropper = currentCropper();
+    const cropEvents = [];
+    const zoomEvents = [];
+    const domCrop = t.mock.fn();
+    const domZoom = t.mock.fn();
+    element.addEventListener("crop", domCrop);
+    element.addEventListener("zoom", domZoom);
+    sinks.crop$.addListener({ next: event => cropEvents.push(event) });
+    sinks.zoom$.addListener({ next: event => zoomEvents.push(event) });
+    loadSizedImage(window, element, image$, cropper);
+
+    cropper.crop().setData({ x: 20, y: 30, width: 80, height: 60 });
+    const cropEvent = cropEvents.at(-1);
+    assert.strictEqual(cropEvent, domCrop.mock.calls.at(-1).arguments[0]);
+    assert.deepEqual(cropEvent.detail, { x: 20, y: 30, width: 80, height: 60 });
+
+    cropper.zoomTo(1.5);
+    assert.equal(zoomEvents.length, 1);
+    const [zoomEvent] = zoomEvents;
+    assert.strictEqual(zoomEvent, domZoom.mock.calls[0].arguments[0]);
+    assert.deepEqual(zoomEvent.detail, { oldRatio: 1, ratio: 1.5, originalEvent: undefined });
+});
+
+test("exports only a positive crop and rejects saves before selection and after clear", async t => {
+    const export$ = Stream.never();
+    const { window, element, image$, sinks, currentCropper } = setup(t, export$);
+    const cropper = currentCropper();
+    loadSizedImage(window, element, image$, cropper);
 
     const drawImage = t.mock.fn();
     const noop = () => {};

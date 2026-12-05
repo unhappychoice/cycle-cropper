@@ -3,7 +3,7 @@ import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, destroyCropper } from "./cropper";
 import { Actions } from "./intent";
-import { Props, Sinks } from "./interfaces";
+import { CropEvent, Props, Sinks, ZoomEvent } from "./interfaces";
 import { toCropperOptions } from "./options";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
@@ -58,17 +58,17 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
 };
 
 const createState = (element?: HTMLImageElement, props?: Props, image?: string): State => {
-    const crop$ = Stream.never<Cropper.CropEvent>();
+    const crop$ = Stream.never<CropEvent>();
     const cropEnd$ = Stream.never<Cropper.CropEndEvent>();
     const cropMove$ = Stream.never<Cropper.CropMoveEvent>();
     const cropStart$ = Stream.never<Cropper.CropStartEvent>();
-    const zoom$ = Stream.never<Cropper.ZoomEvent>();
+    const zoom$ = Stream.never<ZoomEvent>();
 
-    const crop = (e: Cropper.CropEvent) => crop$.shamefullySendNext(e);
+    const crop = (e: CropEvent) => crop$.shamefullySendNext(e);
     const cropend = (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e);
     const cropmove = (e: Cropper.CropMoveEvent) => cropMove$.shamefullySendNext(e);
     const cropstart = (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e);
-    const zoom = (e: Cropper.ZoomEvent) => zoom$.shamefullySendNext(e);
+    const zoom = (e: ZoomEvent) => zoom$.shamefullySendNext(e);
 
     const options = {
         ...toCropperOptions(props),
