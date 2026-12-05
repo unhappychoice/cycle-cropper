@@ -193,6 +193,85 @@ test("exports only a positive crop and rejects saves before selection and after 
     assert.deepEqual(drawImage.mock.calls[1].arguments.slice(1), [20, 30, 80, 60, 0, 0, 80, 60]);
 });
 
+for (const replace of [false, true]) {
+    test(`publishes and exports the latest queued ratio on the first crop of an ${replace ? "image replacement" : "initial load"}`, async t => {
+        const { window, document, CropperComponent } = setupDOM(t);
+        const element = document.querySelector("#cropper-image");
+        Object.defineProperties(element.parentNode, {
+            offsetWidth: { value: 320 },
+            offsetHeight: { value: 240 }
+        });
+        const image$ = Stream.never();
+        const aspectRatio$ = Stream.never();
+        const export$ = Stream.never();
+        const ready = t.mock.fn();
+        const sinks = CropperComponent({
+            DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
+            image$: image$.startWith("first.png"),
+            aspectRatio$,
+            export$,
+            props$: Stream.of({ autoCrop: true, aspectRatio: 1, ready })
+        });
+        t.after(() => sinks.dispose());
+        let cropper;
+        sinks.cropper$.addListener({ next: value => (cropper = value) });
+        const loadImage = () => {
+            cropper.image.dispatchEvent(new window.Event("load"));
+            cropper.sizingImage.width = 320;
+            cropper.sizingImage.height = 240;
+            cropper.sizingImage.dispatchEvent(new window.Event("load"));
+        };
+
+        assert.equal(cropper.image.getAttribute("src"), "first.png");
+        if (replace) {
+            loadImage();
+            image$.shamefullySendNext("replacement.png");
+        }
+        aspectRatio$.shamefullySendNext(4 / 3);
+        aspectRatio$.shamefullySendNext(16 / 9);
+
+        const canvas = window.HTMLCanvasElement.prototype;
+        const noop = () => {};
+        t.mock.method(canvas, "getContext", () => ({
+            drawImage: noop,
+            fillRect: noop,
+            save: noop,
+            translate: noop,
+            rotate: noop,
+            scale: noop,
+            restore: noop
+        }));
+        const blob = new Blob(["crop"], { type: "image/png" });
+        const dimensions = [];
+        t.mock.method(canvas, "toBlob", function (callback) {
+            dimensions.push([this.width, this.height]);
+            callback(blob);
+        });
+        const results = [];
+        sinks.exportResult$.addListener({ next: result => results.push(result) });
+        const crops = [];
+        sinks.crop$.addListener({
+            next: ({ detail }) => {
+                crops.push(detail);
+                if (crops.length === 1) export$.shamefullySendNext(null);
+            }
+        });
+
+        loadImage();
+        assert.ok(crops.length > 0);
+        const [{ width, height }] = crops;
+        assert.ok(Math.abs(width / height - 16 / 9) < 0.001);
+        assert.deepEqual(dimensions, [[Math.floor(width), Math.floor(height)]]);
+        assert.equal(crops.length, 1);
+        const readyCall = ready.mock.calls.at(-1);
+        assert.equal(ready.mock.callCount(), replace ? 2 : 1);
+        assert.equal(readyCall.this, element);
+        assert.equal(readyCall.arguments[0].type, "ready");
+        await setImmediate();
+        assert.deepEqual(results, [{ ok: true, blob }]);
+    });
+}
+
 test("switches the active crop ratio and carries the latest preset over to replacements", t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
@@ -263,9 +342,7 @@ test("switches the active crop ratio and carries the latest preset over to repla
     loadImage();
     assert.ok(Number.isNaN(cropper.options.aspectRatio));
 
-    const removeListener = t.mock.method(remounted, "removeEventListener");
     dispose();
-    assert.equal(removeListener.mock.calls[0].arguments[0], "ready");
 });
 
 test("requests EXIF metadata for image URLs only when orientation checking is enabled", t => {
