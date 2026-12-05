@@ -18,7 +18,9 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const state$ = model(actions, disposed$.take(1));
     const vdom$ = view(imageSelector);
 
-    const cropper$ = new CropperStream(state$);
+    const cropper$ = new MountedStream(
+        state$.map(({ cropper }) => (cropper === undefined ? undefined : { value: cropper }))
+    );
     const crop$ = state$.map(state => state.crop$).flatten();
     const cropEnd$ = state$.map(state => state.cropEnd$).flatten();
     const cropMove$ = state$.map(state => state.cropMove$).flatten();
@@ -42,32 +44,42 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
 };
 
-class CropperStream extends Stream<Cropper> {
-    private current?: Cropper;
+type MountedValue<T> = { value: T } | undefined;
 
-    constructor(state$: Stream<State>) {
+class MountedStream<T> extends Stream<T> {
+    private current: MountedValue<T>;
+
+    constructor(private readonly mounted$: Stream<MountedValue<T>>) {
         super({
-            _start: () => state$._add(listener),
+            _start: () => mounted$._add(listener),
             _stop: () => {
-                state$._remove(listener);
+                mounted$._remove(listener);
                 this.current = undefined;
             }
         });
-        const listener: InternalListener<State> = {
-            _n: ({ cropper }) => {
-                this.current = cropper;
-                if (cropper !== undefined) this._n(cropper);
+        const listener: InternalListener<MountedValue<T>> = {
+            _n: mounted => {
+                this.current = mounted;
+                if (mounted !== undefined) this._n(mounted.value);
             },
             _e: this._e.bind(this),
             _c: this._c.bind(this)
         };
     }
 
-    _add(listener: InternalListener<Cropper>): void {
+    _add(listener: InternalListener<T>): void {
         // The first listener receives the current state when the producer starts.
         const current = this._target ? undefined : this.current;
         super._add(listener);
-        if (current !== undefined) listener._n(current);
+        if (current !== undefined) listener._n(current.value);
+    }
+
+    protected _map<U>(project: (value: T) => U): Stream<U> {
+        // Carry unmounts through maps without passing them to the projection.
+        const mapped$ = this.mounted$
+            .map(mounted => (mounted === undefined ? undefined : { value: project(mounted.value) }))
+            .remember();
+        return new MountedStream(mapped$);
     }
 }
 

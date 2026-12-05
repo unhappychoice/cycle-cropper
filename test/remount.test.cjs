@@ -82,6 +82,32 @@ test("replays the current mount once when cropper subscriptions restart", async 
     assert.notEqual(current[0], croppers[0]);
 });
 
+test("replays mapped values only while the cropper is mounted", () => {
+    const { elements$, props$, sinks } = setup();
+    const firstImage = { id: "first" };
+    const secondImage = { id: "second" };
+    const mapped$ = sinks.cropper$.map(cropper => cropper.element);
+    const original = [];
+    const mounted = [];
+    const unmounted = [];
+    mapped$.addListener({ next: image => original.push(image) });
+
+    props$.shamefullySendNext({});
+    elements$.shamefullySendNext([firstImage]);
+    mapped$.addListener({ next: image => mounted.push(image) });
+    assert.deepEqual(original, [firstImage]);
+    assert.deepEqual(mounted, [firstImage]);
+
+    elements$.shamefullySendNext([]);
+    mapped$.addListener({ next: image => unmounted.push(image) });
+    assert.deepEqual(unmounted, []);
+
+    elements$.shamefullySendNext([secondImage]);
+    assert.deepEqual(original, [firstImage, secondImage]);
+    assert.deepEqual(mounted, [firstImage, secondImage]);
+    assert.deepEqual(unmounted, [secondImage]);
+});
+
 test("rebinds the cropper and its events when the image is remounted", () => {
     const { elements$, image$, props$, sinks, croppers } = setup();
     const events = [];
