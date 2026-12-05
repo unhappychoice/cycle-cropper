@@ -108,6 +108,43 @@ test("replays mapped values only while the cropper is mounted", () => {
     assert.deepEqual(unmounted, [secondImage]);
 });
 
+test("supports xstream operators on the mounted cropper stream", () => {
+    const { elements$, props$, sinks, croppers } = setup();
+    const stop$ = Stream.create();
+    const taken = [];
+    const untilStop = [];
+    let completions = 0;
+
+    props$.shamefullySendNext({});
+    elements$.shamefullySendNext([{}]);
+    elements$.shamefullySendNext([]);
+
+    assert.equal(sinks.cropper$.constructor, Stream);
+    sinks.cropper$.take(1).addListener({
+        next: cropper => taken.push(cropper),
+        complete: () => completions++
+    });
+    sinks.cropper$.endWhen(stop$).addListener({
+        next: cropper => untilStop.push(cropper),
+        complete: () => completions++
+    });
+    assert.deepEqual(taken, []);
+    assert.deepEqual(untilStop, []);
+
+    elements$.shamefullySendNext([{}]);
+    const current = croppers.at(-1);
+    assert.deepEqual(taken, [current]);
+    assert.deepEqual(untilStop, [current]);
+    assert.equal(completions, 1);
+
+    stop$.shamefullySendNext();
+    elements$.shamefullySendNext([{}]);
+    assert.deepEqual(taken, [current]);
+    assert.deepEqual(untilStop, [current]);
+    assert.equal(completions, 2);
+    sinks.dispose();
+});
+
 test("rebinds the cropper and its events when the image is remounted", () => {
     const { elements$, image$, props$, sinks, croppers } = setup();
     const events = [];
