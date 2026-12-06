@@ -6,11 +6,22 @@ type CropperWithOptions = Cropper & { options: Cropper.Options };
 export const createCropper = (element: HTMLImageElement, options: Cropper.Options, initialImage?: string) => {
     const { checkOrientation, error } = options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
-    let appliedImage = initialImage;
+    let appliedImage = initialImage === undefined ? undefined : { url: initialImage, src: element.src };
     let pendingImages: string[] | undefined;
 
-    const applyImage = (image: string): void => {
-        appliedImage = replaceImage(cropper, image, appliedImage);
+    const applyImage = (url: string): void => {
+        const { disabled } = cropper as Cropper & { disabled?: boolean };
+        if (!url || disabled || (appliedImage?.url === url && appliedImage.src === element.src)) return;
+
+        try {
+            cancelSizing(cropper, () => {
+                replaceWithOrientationLimit(cropper, url);
+                boundOrientationRequest(cropper);
+            });
+            appliedImage = { url, src: element.src };
+        } catch {
+            appliedImage = undefined;
+        }
     };
 
     const cropperOptions: Cropper.Options = {
@@ -64,21 +75,6 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
 };
 
 export const destroyCropper = (cropper: Cropper): void => cancelSizing(cropper, () => cropper.destroy());
-
-const replaceImage = (cropper: Cropper, url: string, appliedImage: string | undefined): string | undefined => {
-    const { disabled } = cropper as Cropper & { disabled?: boolean };
-    if (!url || disabled || appliedImage === url) return appliedImage;
-
-    try {
-        cancelSizing(cropper, () => {
-            replaceWithOrientationLimit(cropper, url);
-            boundOrientationRequest(cropper);
-        });
-        return url;
-    } catch {
-        return undefined;
-    }
-};
 
 const replaceWithOrientationLimit = (cropper: Cropper, url: string): void => {
     const { options } = cropper as CropperWithOptions;
