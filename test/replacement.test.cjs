@@ -477,11 +477,12 @@ test("disposing during image load drops pending and subsequent aspect ratios", t
     const element = document.querySelector("#cropper-image");
     const aspectRatio$ = Stream.never();
     const sinks = CropperComponent({
-        DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
+        DOM: {},
         image$: Stream.of("first.png"),
         props$: Stream.of({ aspectRatio: 1, data: { x: 20, y: 30, width: 100, height: 100 } }),
         aspectRatio$
     });
+    mountImage(sinks, element);
     let cropper;
     sinks.cropper$.addListener({ next: value => (cropper = value) });
     const setAspectRatio = t.mock.method(cropper, "setAspectRatio");

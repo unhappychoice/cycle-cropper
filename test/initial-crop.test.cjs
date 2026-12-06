@@ -3,6 +3,7 @@ const test = require("node:test");
 const { setImmediate } = require("node:timers/promises");
 const Cropper = require("cropperjs");
 const { default: Stream } = require("xstream");
+const { mountImage } = require("./image-lifecycle.cjs");
 const { CropperComponent } = require("../dist/component");
 
 test("passes saved crop data to the first load and clears it on replacement", t => {
@@ -13,19 +14,18 @@ test("passes saved crop data to the first load and clears it on replacement", t 
     });
 
     const element = createImageElement();
-    const elements$ = Stream.create();
     const image$ = Stream.create();
     const props$ = Stream.create();
-    const { cropper$ } = CropperComponent({
-        DOM: { select: () => ({ elements: () => elements$ }) },
+    const sinks = CropperComponent({
+        DOM: {},
         image$,
         props$
     });
     const instances = [];
-    cropper$.filter(Boolean).addListener({ next: cropper => instances.push(cropper) });
+    sinks.cropper$.filter(Boolean).addListener({ next: cropper => instances.push(cropper) });
 
     props$.shamefullySendNext({ data: savedCrop });
-    elements$.shamefullySendNext([element]);
+    mountImage(sinks, element);
     props$.shamefullySendNext(null);
     image$.shamefullySendNext("");
     assert.deepEqual(instances, []);
@@ -42,20 +42,19 @@ test("passes saved crop data to the first load and clears it on replacement", t 
 
 test("keeps the cropper available when the image URL arrives before mount and props arrive later", t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
-    const elements$ = Stream.create();
     const props$ = Stream.create();
     const load = t.mock.method(Cropper.prototype, "load", () => {});
-    const { cropper$ } = CropperComponent({
-        DOM: { select: () => ({ elements: () => elements$ }) },
+    const sinks = CropperComponent({
+        DOM: {},
         image$: Stream.of("first.png"),
         props$
     });
 
-    elements$.shamefullySendNext([createImageElement()]);
+    mountImage(sinks, createImageElement());
     assert.equal(load.mock.callCount(), 0);
     props$.shamefullySendNext({ data: savedCrop });
     const instances = [];
-    cropper$.addListener({ next: cropper => instances.push(cropper) });
+    sinks.cropper$.addListener({ next: cropper => instances.push(cropper) });
 
     assert.equal(load.mock.callCount(), 1);
     assert.deepEqual(load.mock.calls[0].arguments, ["first.png"]);
@@ -82,14 +81,15 @@ test("exports from the first cropper after waiting for an image with saved crop 
             }
         };
     });
-    const { exportResult$ } = CropperComponent({
-        DOM: { select: () => ({ elements: () => Stream.of([createImageElement()]) }) },
+    const sinks = CropperComponent({
+        DOM: {},
         image$,
         props$: Stream.of({ data: savedCrop }),
         export$
     });
     const results = [];
-    exportResult$.addListener({ next: result => results.push(result) });
+    mountImage(sinks, createImageElement());
+    sinks.exportResult$.addListener({ next: result => results.push(result) });
 
     export$.shamefullySendNext(null);
     image$.shamefullySendNext("first.png");
