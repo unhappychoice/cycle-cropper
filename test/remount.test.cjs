@@ -18,6 +18,8 @@ require.cache[cropperModule].exports = class {
         this.element.src = url;
     }
 
+    start() {}
+
     destroy() {
         assert.equal(this.destroyed, undefined);
         this.destroyed = true;
@@ -167,4 +169,26 @@ test("exports from the current cropper after remounting", async () => {
         { ok: false, reason: "not-ready" },
         { ok: true, blob }
     ]);
+});
+
+test("drops queued replacements for the previous cropper when the image is remounted", async () => {
+    const { elements$, image$, props$, croppers } = setup();
+    let replacements = 0;
+    props$.shamefullySendNext({
+        error() {
+            image$.shamefullySendNext("/fallback.png");
+        }
+    });
+    elements$.shamefullySendNext([{}]);
+    const firstCropper = croppers.at(-1);
+    firstCropper.replace = () => replacements++;
+    firstCropper.options.error({ type: "error" });
+
+    const secondImage = {};
+    elements$.shamefullySendNext([secondImage]);
+    await setImmediate();
+
+    assert.equal(firstCropper.destroyed, true);
+    assert.equal(replacements, 0);
+    assert.equal(secondImage.src, "/fallback.png");
 });

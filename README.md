@@ -99,7 +99,8 @@ run(main, {
 ```
 
 Call `cropperSinks.dispose()` when you remove or replace a component instance to
-release its subscriptions to `image$` and, when supplied, `aspectRatio$`.
+destroy the mounted cropper and release its subscriptions to the selected DOM
+element, `image$`, `props$`, and, when supplied, `aspectRatio$`.
 
 ### Unreleased props
 
@@ -211,6 +212,11 @@ pixels (64 MiB of RGBA pixel buffers).
 Each component allows two exports in flight. Further requests immediately return
 `busy` and can be retried after an active export finishes. The user can retry
 other failures with another click. `export$` is optional.
+
+### Troubleshooting
+
+See the [FAQ and troubleshooting guide](docs/troubleshooting.md) for help
+with mounting, updating options, and exporting PNGs from a source build.
 
 ### Tests
 

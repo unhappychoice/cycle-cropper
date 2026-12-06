@@ -3,13 +3,18 @@ import { setupReusable } from "@cycle/run";
 import { CropperComponent, Props, Sinks, Sources } from "cycle-cropper";
 import xs from "xstream";
 
-export const setupConsumer = () => {
-    const { sources: { DOM }, run, dispose: disposeDrivers } = setupReusable({ DOM: makeDOMDriver("#app") });
+export const setupConsumer = (inputs?: Omit<Sources, "DOM">) => {
+    const {
+        sources: { DOM },
+        run,
+        dispose: disposeDrivers
+    } = setupReusable({ DOM: makeDOMDriver("#app") });
     const sources: Sources = {
         DOM,
         image$: xs.never(),
         props$: xs.of<Props | null | undefined>({}),
-        export$: DOM.select(".save").events("click").map<unknown>(() => undefined)
+        export$: DOM.select(".save").events("click").map<unknown>(() => undefined),
+        ...inputs
     };
     const { dispose, ...streams } = CropperComponent(sources);
     const sinks: Sinks = streams;
@@ -31,6 +36,7 @@ export const setupConsumer = () => {
             disposeDrivers();
         },
         cropper$: sinks.cropper$,
+        exportResult$: sinks.exportResult$,
         uploadBody$,
         exportError$
     };
