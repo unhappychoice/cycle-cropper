@@ -1,9 +1,9 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { mountImage } = require("./image-lifecycle.cjs");
 const { setImmediate } = require("node:timers/promises");
 const Cropper = require("cropperjs");
 const { default: Stream } = require("xstream");
+const { mountImage } = require("./image-lifecycle.cjs");
 const { CropperComponent } = require("../dist/component");
 
 test("passes saved crop data to the first load and clears it on replacement", t => {
@@ -88,9 +88,9 @@ test("exports from the first cropper after waiting for an image with saved crop 
         export$
     });
     const results = [];
+    mountImage(sinks, createImageElement());
     sinks.exportResult$.addListener({ next: result => results.push(result) });
 
-    mountImage(sinks, createImageElement());
     export$.shamefullySendNext(null);
     image$.shamefullySendNext("first.png");
     export$.shamefullySendNext(null);
