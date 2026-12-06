@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { mountImage } = require("./image-lifecycle.cjs");
 const { setImmediate, setTimeout } = require("node:timers/promises");
 const { CropperComponent } = require("..");
 const Cropper = require("cropperjs");
@@ -13,27 +14,20 @@ function capture(stream) {
 
 function setup(props$, export$, image$ = Stream.never()) {
     const element = { tagName: "IMG", getAttribute: () => null };
-    const elements$ = Stream.never();
-    const selectors = [];
     const sinks = CropperComponent({
-        DOM: {
-            select(selector) {
-                selectors.push(selector);
-                return { elements: () => elements$ };
-            }
-        },
+        DOM: {},
         image$,
         props$,
         export$
     });
-    return { element, elements$, image$, selectors, sinks };
+    return { element, image$, sinks };
 }
 
 function mount(props, export$, imageSource$) {
-    const { element, elements$, image$, selectors, sinks } = setup(Stream.of(props), export$, imageSource$);
+    const { element, image$, sinks } = setup(Stream.of(props), export$, imageSource$);
     const croppers = capture(sinks.cropper$);
     assert.deepEqual(croppers, []);
-    elements$.shamefullySendNext([element]);
+    mountImage(sinks, element);
 
     assert.equal(croppers.length, 1);
     const [cropper] = croppers;
@@ -42,7 +36,7 @@ function mount(props, export$, imageSource$) {
     const lateCroppers = capture(sinks.cropper$);
     assert.equal(lateCroppers.length, 1);
     assert.equal(lateCroppers[0], cropper);
-    return { cropper, element, image$, selectors, sinks };
+    return { cropper, element, image$, sinks };
 }
 
 function mountForExport(t, export$) {
@@ -61,12 +55,10 @@ function mockExportGeometry(t, cropper) {
 }
 
 test("renders the image and applies URL changes to the mounted cropper", t => {
-    const { cropper, element, image$, selectors, sinks } = mount({ aspectRatio: 2 });
+    const { cropper, element, image$, sinks } = mount({ aspectRatio: 2 });
     const [view] = capture(sinks.DOM);
     assert.equal(view.sel, "div.cropper-container");
-    assert.equal(selectors.length, 1);
-    assert.match(selectors[0], /^#cropper-image-\d+$/);
-    assert.equal(view.children[0].sel, `img${selectors[0]}`);
+    assert.match(view.children[0].sel, /^img#cropper-image-\d+$/);
     assert.equal(cropper.options.aspectRatio, 2);
 
     // Stop at the image-loading boundary so the test needs no browser or network.
@@ -105,10 +97,11 @@ test("shares the mounted cropper and its events with late subscribers", t => {
     const image$ = Stream.never();
     const init = t.mock.method(Cropper.prototype, "init");
     const sinks = CropperComponent({
-        DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
+        DOM: {},
         image$,
         props$: Stream.of({})
     });
+    mountImage(sinks, element);
     const mountedCropper = element.cropper;
     assert.ok(mountedCropper instanceof Cropper);
 
@@ -197,10 +190,10 @@ test("retries a URL emitted while the cropper was disabled", t => {
 
 test("reports requests before mounting and while the image is loading", async () => {
     const export$ = Stream.never();
-    const { element, elements$, sinks } = setup(Stream.of(null), export$);
+    const { element, sinks } = setup(Stream.of(null), export$);
     const results = capture(sinks.exportResult$);
     export$.shamefullySendNext(null);
-    elements$.shamefullySendNext([element]);
+    mountImage(sinks, element);
     export$.shamefullySendNext(null);
     await setImmediate();
     assert.deepEqual(results, [
@@ -222,9 +215,9 @@ test("completes the result stream without an export source", () => {
 test("exports a PNG after the initial image stream completes", async t => {
     const init = t.mock.method(Cropper.prototype, "init");
     const export$ = Stream.never();
-    const { element, elements$, sinks } = setup(Stream.of(null), export$, Stream.of("/initial.png"));
+    const { element, sinks } = setup(Stream.of(null), export$, Stream.of("/initial.png"));
     const croppers = capture(sinks.cropper$);
-    elements$.shamefullySendNext([element]);
+    mountImage(sinks, element);
     const cropper = croppers.at(-1);
     assert.equal(element.src, "/initial.png");
     assert.deepEqual(capture(sinks.cropper$), [cropper]);
@@ -544,12 +537,12 @@ test("preserves explicit zero and false cropper options", () => {
 
 test("disposing before mount prevents a buffered image from being applied", t => {
     const load = t.mock.method(Cropper.prototype, "load", () => {});
-    const { element, elements$, image$, sinks } = setup(Stream.of({}));
+    const { element, image$, sinks } = setup(Stream.of({}));
     const croppers = capture(sinks.cropper$);
 
     image$.shamefullySendNext("buffered.png");
     sinks.dispose();
-    elements$.shamefullySendNext([element]);
+    mountImage(sinks, element);
 
     assert.equal(croppers.length, 1);
     assert.equal(element.src, undefined);
@@ -604,12 +597,12 @@ test("disposing a cropper releases its shared image subscription", async t => {
 test("initializes the current image when props arrive after the image mounts", () => {
     const props$ = Stream.never();
     const image$ = Stream.never();
-    const { element, elements$, sinks } = setup(props$, undefined, image$);
+    const { element, sinks } = setup(props$, undefined, image$);
     const croppers = capture(sinks.cropper$);
 
-    elements$.shamefullySendNext([element]);
+    mountImage(sinks, element);
     const currentElement = { ...element };
-    elements$.shamefullySendNext([currentElement]);
+    mountImage(sinks, currentElement);
     assert.deepEqual(croppers, []);
 
     image$.shamefullySendNext("/while-waiting.png");
@@ -621,20 +614,20 @@ test("initializes the current image when props arrive after the image mounts", (
     assert.equal(cropper.options.aspectRatio, 2);
 
     props$.shamefullySendNext({ aspectRatio: 3 });
-    elements$.shamefullySendNext([currentElement]);
+    mountImage(sinks, currentElement);
     assert.deepEqual(croppers, [cropper]);
 });
 
 test("initializes with the first props when they arrive before the image", () => {
     const props$ = Stream.never();
-    const { element, elements$, sinks } = setup(props$);
+    const { element, sinks } = setup(props$);
     const croppers = capture(sinks.cropper$);
 
     props$.shamefullySendNext({ aspectRatio: 2 });
     props$.shamefullySendNext({ aspectRatio: 3 });
     assert.deepEqual(croppers, []);
 
-    elements$.shamefullySendNext([element]);
+    mountImage(sinks, element);
     assert.equal(croppers.length, 1);
     const [cropper] = croppers;
     assert.ok(cropper instanceof Cropper);

@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { mountImage, unmountImage } = require("./image-lifecycle.cjs");
 const { setImmediate } = require("node:timers/promises");
 const Stream = require("xstream").default;
 
@@ -27,40 +28,33 @@ require.cache[cropperModule].exports = class {
 const { CropperComponent } = require("../dist/component");
 
 const setup = export$ => {
-    const elements$ = Stream.create();
     const image$ = Stream.create();
     const props$ = Stream.create();
-    const DOM = {
-        select(selector) {
-            assert.match(selector, /^#cropper-image-\d+$/);
-            return { elements: () => elements$ };
-        }
-    };
-    const sinks = CropperComponent({ DOM, image$, props$, export$ });
+    const sinks = CropperComponent({ DOM: {}, image$, props$, export$ });
     const croppers = [];
     sinks.cropper$.addListener({ next: cropper => croppers.push(cropper) });
 
-    return { elements$, image$, props$, sinks, croppers };
+    return { image$, props$, sinks, croppers };
 };
 
 test("rebinds the cropper and its events when the image is remounted", () => {
-    const { elements$, image$, props$, sinks, croppers } = setup();
+    const { image$, props$, sinks, croppers } = setup();
     const events = [];
     sinks.crop$.addListener({ next: event => events.push(event) });
 
     const firstImage = {};
     const secondImage = {};
     props$.shamefullySendNext({ aspectRatio: 1 });
-    elements$.shamefullySendNext([firstImage]);
+    mountImage(sinks, firstImage);
     const firstCropper = croppers.at(-1);
     image$.shamefullySendNext("/first.png");
 
-    elements$.shamefullySendNext([]);
+    unmountImage(sinks);
     assert.equal(firstCropper.destroyed, true);
     assert.deepEqual(croppers, [firstCropper]);
     image$.shamefullySendNext("/hidden.png");
 
-    elements$.shamefullySendNext([secondImage]);
+    mountImage(sinks, secondImage);
     const secondCropper = croppers.at(-1);
     assert.notEqual(secondCropper, firstCropper);
     assert.deepEqual(croppers, [firstCropper, secondCropper]);
@@ -78,55 +72,55 @@ test("rebinds the cropper and its events when the image is remounted", () => {
 });
 
 test("only recreates the cropper when the selected element changes", () => {
-    const { elements$, props$, croppers } = setup();
+    const { props$, sinks, croppers } = setup();
     const firstImage = {};
     const secondImage = {};
-    elements$.shamefullySendNext([firstImage]);
+    mountImage(sinks, firstImage);
     props$.shamefullySendNext({ aspectRatio: 1 });
     const firstCropper = croppers.at(-1);
     assert.equal(firstCropper.options.aspectRatio, 1);
 
-    elements$.shamefullySendNext([firstImage]);
+    mountImage(sinks, firstImage);
     props$.shamefullySendNext({ aspectRatio: 2 });
     assert.deepEqual(croppers, [firstCropper]);
     assert.equal(firstCropper.destroyed, undefined);
 
-    elements$.shamefullySendNext([secondImage]);
+    mountImage(sinks, secondImage);
     assert.equal(firstCropper.destroyed, true);
     assert.equal(croppers.at(-1).element, secondImage);
     assert.equal(croppers.at(-1).options.aspectRatio, 2);
 });
 
 test("uses a null first props emission and resets options on a later mount", () => {
-    const { elements$, props$, croppers } = setup();
+    const { props$, sinks, croppers } = setup();
     props$.shamefullySendNext(null);
     props$.shamefullySendNext({ aspectRatio: 2 });
 
-    elements$.shamefullySendNext([{}]);
+    mountImage(sinks, {});
     assert.equal(croppers.at(-1).options.aspectRatio, undefined);
-    elements$.shamefullySendNext([{}]);
+    mountImage(sinks, {});
     assert.equal(croppers.at(-1).options.aspectRatio, 2);
 
     props$.shamefullySendNext(undefined);
-    elements$.shamefullySendNext([{}]);
+    mountImage(sinks, {});
     assert.equal(croppers.at(-1).options.aspectRatio, undefined);
 });
 
 test("exports from the current cropper after remounting", async () => {
     const export$ = Stream.never();
-    const { elements$, props$, sinks, croppers } = setup(export$);
+    const { props$, sinks, croppers } = setup(export$);
     const results = [];
     const blob = new Blob(["current"], { type: "image/png" });
     sinks.exportResult$.addListener({ next: result => results.push(result) });
 
     props$.shamefullySendNext({});
-    elements$.shamefullySendNext([{}]);
+    mountImage(sinks, {});
     const firstCropper = croppers.at(-1);
     firstCropper.getCanvasData = () => assert.fail("The previous cropper was used");
-    elements$.shamefullySendNext([]);
+    unmountImage(sinks);
     export$.shamefullySendNext(null);
 
-    elements$.shamefullySendNext([{}]);
+    mountImage(sinks, {});
     const currentCropper = croppers.at(-1);
     currentCropper.getCanvasData = () => ({ naturalWidth: 320, naturalHeight: 240 });
     currentCropper.getImageData = currentCropper.getCanvasData;
@@ -148,20 +142,20 @@ test("exports from the current cropper after remounting", async () => {
 });
 
 test("drops queued replacements for the previous cropper when the image is remounted", async () => {
-    const { elements$, image$, props$, croppers } = setup();
+    const { image$, props$, sinks, croppers } = setup();
     let replacements = 0;
     props$.shamefullySendNext({
         error() {
             image$.shamefullySendNext("/fallback.png");
         }
     });
-    elements$.shamefullySendNext([{}]);
+    mountImage(sinks, {});
     const firstCropper = croppers.at(-1);
     firstCropper.replace = () => replacements++;
     firstCropper.options.error({ type: "error" });
 
     const secondImage = {};
-    elements$.shamefullySendNext([secondImage]);
+    mountImage(sinks, secondImage);
     await setImmediate();
 
     assert.equal(firstCropper.destroyed, true);

@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { mountImage } = require("./image-lifecycle.cjs");
 const { setImmediate } = require("node:timers/promises");
 const { JSDOM } = require("jsdom");
 const { default: Stream } = require("xstream");
@@ -36,7 +37,7 @@ test("exports at the default crop dimensions using Cropper.js", async t => {
     const element = document.querySelector("img");
     const export$ = Stream.never();
     const sinks = CropperComponent({
-        DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
+        DOM: {},
         image$: Stream.never(),
         props$: Stream.of(null),
         export$
@@ -54,6 +55,7 @@ test("exports at the default crop dimensions using Cropper.js", async t => {
             });
         }
     });
+    mountImage(sinks, element);
     const results = [];
     sinks.exportResult$.addListener({ next: result => results.push(result) });
 
