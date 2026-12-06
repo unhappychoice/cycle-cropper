@@ -28,11 +28,11 @@ the aspect ratio while the image stays mounted.
 | --- | --- | --- |
 | `DOM` | `Stream<VNode>` | Place this node in your app's DOM sink to render the cropper. |
 | `cropper$` | `Stream<Cropper>` | Emits the Cropper.js instance when it is created. Image loading can still be in progress. |
-| `crop$` | `Stream<Cropper.CropEvent>` | Crop updates. |
+| `crop$` | `Stream<CropEvent>` | Crop updates. The `rotate`, `scaleX`, and `scaleY` detail fields depend on whether rotation and scaling are enabled. |
 | `cropStart$` | `Stream<Cropper.CropStartEvent>` | Start of a crop interaction. |
 | `cropMove$` | `Stream<Cropper.CropMoveEvent>` | Movement during a crop interaction. |
 | `cropEnd$` | `Stream<Cropper.CropEndEvent>` | End of a crop interaction. |
-| `zoom$` | `Stream<Cropper.ZoomEvent>` | Zoom events. |
+| `zoom$` | `Stream<ZoomEvent>` | Zoom events. Programmatic zoom can emit a detail with `originalEvent` set to `undefined`. |
 | `exportResult$` | `Stream<ExportResult>` | Consume this stream to process export requests and receive results as they finish. |
 
 An export result is `{ ok: true, blob }` for a PNG or `{ ok: false, reason }`
