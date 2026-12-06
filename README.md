@@ -213,6 +213,11 @@ Each component allows two exports in flight. Further requests immediately return
 `busy` and can be retried after an active export finishes. The user can retry
 other failures with another click. `export$` is optional.
 
+### Troubleshooting
+
+See the [FAQ and troubleshooting guide](docs/troubleshooting.md) for help
+with mounting, updating options, and exporting PNGs from a source build.
+
 ### Tests
 
 Use Node.js 24.15.0 or later in the 24.x series and Yarn 1.22.22.
