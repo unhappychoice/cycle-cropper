@@ -2,6 +2,11 @@ import Cropper from "cropperjs";
 
 const orientationTimeoutMs = 3000;
 const orientationMaxBytes = 8 * 1024 * 1024;
+const inlineJpegPrefix = "data:image/jpeg;base64,";
+const inlineJpegPayloadLimit = 4 * 1024 * 1024;
+
+export const exceedsInlineJpegLimit = (url: string): boolean =>
+    url.length > inlineJpegPrefix.length + inlineJpegPayloadLimit && url.startsWith(inlineJpegPrefix);
 
 export const boundOrientationRequest = (cropper: Cropper): void => {
     const { xhr } = cropper as Cropper & { xhr?: XMLHttpRequest | null };

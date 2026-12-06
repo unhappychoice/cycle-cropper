@@ -71,6 +71,44 @@ test("restores a streamed image after an imperative replacement and skips duplic
     assert.equal(ready.mock.callCount(), 3);
 });
 
+test("readies a valid replacement on the same element after mounting with a malformed JPEG", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const Cropper = require("cropperjs");
+    const destroy = t.mock.method(Cropper.prototype, "destroy");
+    const element = document.querySelector("#cropper-image");
+    const replacements$ = Stream.never();
+    const sinks = CropperComponent({
+        DOM: {},
+        image$: Stream.merge(Stream.of("data:image/jpeg;base64,A"), replacements$),
+        props$: Stream.of({ checkOrientation: true })
+    });
+    const croppers = [];
+    const errors = [];
+    sinks.cropper$.addListener({ next: cropper => croppers.push(cropper), error: error => errors.push(error) });
+    const ready = t.mock.fn();
+    element.addEventListener("ready", ready);
+
+    assert.doesNotThrow(() => mountImage(sinks, element));
+    assert.deepEqual(errors, []);
+    assert.equal(destroy.mock.callCount(), 1);
+    assert.equal(croppers.length, 1);
+    const [cropper] = croppers;
+    assert.notEqual(cropper, destroy.mock.calls[0].this);
+    assert.equal(cropper, element.cropper);
+    assert.equal(ready.mock.callCount(), 0);
+
+    const validUrl =
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
+    replacements$.shamefullySendNext(validUrl);
+    assert.equal(element.src, validUrl);
+    cropper.image.dispatchEvent(new window.Event("load"));
+    cropper.sizingImage.width = 320;
+    cropper.sizingImage.height = 240;
+    cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(cropper.ready, true);
+});
+
 test("retries the same URL after a clone load failure without an error callback", async t => {
     const { window, element, image$, currentCropper } = setup(t, undefined, { error: undefined });
     const cropper = currentCropper();
@@ -824,6 +862,61 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
         assert.equal(send.mock.callCount(), expected.length);
         cropper.destroy();
     }
+});
+
+test("skips inline JPEGs above the EXIF limit on mount and replacement", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    // Keep multi-megabyte URLs out of jsdom's image loader while retaining the src attribute.
+    const sources = new WeakMap();
+    t.mock.getter(window.HTMLImageElement.prototype, "src", function () {
+        return sources.get(this) ?? "";
+    });
+    t.mock.setter(window.HTMLImageElement.prototype, "src", function (url) {
+        sources.set(this, url);
+        this.setAttribute("src", "image.jpg");
+    });
+    const element = document.querySelector("#cropper-image");
+    const prefix = "data:image/jpeg;base64,";
+    const oversized = prefix + "A".repeat(4 * 1024 * 1024 + 4);
+    const atLimit = prefix + "A".repeat(4 * 1024 * 1024);
+    // JPEG SOI and EXIF APP1 segment with orientation 6 (90 degrees clockwise).
+    const rotated =
+        prefix +
+        Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex").toString(
+            "base64"
+        );
+    const decode = t.mock.method(globalThis, "atob");
+    const image$ = Stream.never();
+    const sinks = CropperComponent({
+        DOM: {},
+        image$: image$.startWith(oversized),
+        props$: Stream.of({ checkOrientation: true })
+    });
+    let cropper;
+    sinks.cropper$.addListener({ next: value => (cropper = value) });
+    mountImage(sinks, element);
+    t.after(sinks.dispose);
+
+    assert.equal(decode.mock.callCount(), 0);
+    assert.ok(cropper.image.src === oversized);
+
+    image$.shamefullySendNext(atLimit);
+    assert.equal(decode.mock.callCount(), 1);
+
+    image$.shamefullySendNext(oversized);
+    assert.equal(decode.mock.callCount(), 1);
+    assert.ok(cropper.image.src === oversized);
+
+    const otherImage = "data:image/png;base64,AA==";
+    cropper.replace(otherImage);
+    assert.equal(cropper.image.src, otherImage);
+    image$.shamefullySendNext(oversized);
+    assert.equal(decode.mock.callCount(), 1);
+    assert.ok(cropper.image.src === oversized);
+
+    image$.shamefullySendNext(rotated);
+    assert.equal(decode.mock.callCount(), 2);
+    assert.equal(cropper.imageData.rotate, 90);
 });
 
 function setupOrientationRequests(t) {

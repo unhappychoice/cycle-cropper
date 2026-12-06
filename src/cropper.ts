@@ -1,8 +1,11 @@
 import Cropper from "cropperjs";
-import { boundOrientationRequest } from "./orientation";
+import { boundOrientationRequest, exceedsInlineJpegLimit } from "./orientation";
+
+type CropperWithOptions = Cropper & { options: Cropper.Options };
 
 export const createCropper = (element: HTMLImageElement, options: Cropper.Options, initialImage?: string) => {
-    const { error } = options;
+    const { checkOrientation, error } = options;
+    const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
     let appliedImage = initialImage === undefined ? undefined : { url: initialImage, src: element.src };
     let pendingImages: string[] | undefined;
 
@@ -12,7 +15,7 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
 
         try {
             cancelSizing(cropper, () => {
-                cropper.replace(url);
+                replaceWithOrientationLimit(cropper, url);
                 boundOrientationRequest(cropper);
             });
             appliedImage = { url, src: element.src };
@@ -21,8 +24,9 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
         }
     };
 
-    const cropper = new Cropper(element, {
+    const cropperOptions: Cropper.Options = {
         ...options,
+        checkOrientation: skipOrientation ? false : checkOrientation,
         error(this: HTMLImageElement, event) {
             appliedImage = undefined;
             if (!pendingImages) {
@@ -36,8 +40,22 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
             }
             if (typeof error === "function") error.call(this, event);
         }
-    });
+    };
 
+    let cropper: Cropper;
+    try {
+        cropper = new Cropper(element, cropperOptions);
+    } catch (error) {
+        // Cropper attaches itself before loading the initial image.
+        const partial = (element as HTMLImageElement & { cropper?: Cropper }).cropper;
+        if (!partial) throw error;
+        destroyCropper(partial);
+        element.removeAttribute("src");
+        appliedImage = undefined;
+        cropper = new Cropper(element, cropperOptions);
+    }
+
+    if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
     observeSizingErrors(cropper, () => {
         appliedImage = undefined;
     });
@@ -57,6 +75,22 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
 };
 
 export const destroyCropper = (cropper: Cropper): void => cancelSizing(cropper, () => cropper.destroy());
+
+const replaceWithOrientationLimit = (cropper: Cropper, url: string): void => {
+    const { options } = cropper as CropperWithOptions;
+    const { checkOrientation } = options;
+    if (!checkOrientation || !exceedsInlineJpegLimit(url)) {
+        cropper.replace(url);
+        return;
+    }
+
+    options.checkOrientation = false;
+    try {
+        cropper.replace(url);
+    } finally {
+        options.checkOrientation = checkOrientation;
+    }
+};
 
 const observeSizingErrors = (cropper: Cropper, clearAppliedImage: () => void): void => {
     const instance = cropper as CropperInstance;
