@@ -104,6 +104,9 @@ element, `image$`, `props$`, and, when supplied, `aspectRatio$`.
 
 ### Unreleased props
 
+See the [API reference](docs/api.md) for the current source build's inputs, outputs,
+and option lifecycle.
+
 The current source expands `Props` to cover [Cropper.js 1.x options](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
 such as `aspectRatio`, `initialAspectRatio`, `data`, `dragMode`, and `wheelZoomRatio`. These options require a build from the current source until a newer release includes them.
 
