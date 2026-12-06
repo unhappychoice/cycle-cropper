@@ -18,6 +18,8 @@ require.cache[cropperModule].exports = class {
         this.element.src = url;
     }
 
+    start() {}
+
     destroy() {
         assert.equal(this.destroyed, undefined);
         this.destroyed = true;
@@ -151,6 +153,44 @@ test("replays mapped values only while the cropper is mounted", () => {
     assert.deepEqual(original, [firstImage, secondImage]);
     assert.deepEqual(mounted, [firstImage, secondImage]);
     assert.deepEqual(unmounted, [secondImage]);
+});
+
+test("replays croppers through replaceError only while mounted", () => {
+    const { elements$, props$, sinks, croppers } = setup();
+    const recovered$ = sinks.cropper$.replaceError(() => Stream.never());
+    const plainFallback$ = Stream.create();
+    const error = new Error("Projection failed");
+    const failed$ = sinks.cropper$.map(() => {
+        throw error;
+    });
+    const mountedFallback$ = failed$.replaceError(cause => {
+        assert.equal(cause, error);
+        return recovered$;
+    });
+    const ordinaryFallback$ = failed$.replaceError(() => plainFallback$);
+    const listen = stream => {
+        const values = [];
+        stream.addListener({ next: value => values.push(value) });
+        return values;
+    };
+    const active = [recovered$, mountedFallback$, ordinaryFallback$].map(listen);
+
+    props$.shamefullySendNext({});
+    elements$.shamefullySendNext([{}]);
+    const firstCropper = croppers[0];
+    plainFallback$.shamefullySendNext("fallback");
+    assert.deepEqual(active, [[firstCropper], [firstCropper], ["fallback"]]);
+    assert.deepEqual(listen(ordinaryFallback$), ["fallback"]);
+    assert.deepEqual(listen(mountedFallback$), [firstCropper]);
+
+    elements$.shamefullySendNext([]);
+    const unmounted = [recovered$, mountedFallback$].map(listen);
+    assert.deepEqual(unmounted, [[], []]);
+
+    elements$.shamefullySendNext([{}]);
+    assert.deepEqual(unmounted, [[croppers[1]], [croppers[1]]]);
+    sinks.dispose();
+    assert.deepEqual(listen(mountedFallback$), []);
 });
 
 test("supports xstream operators on the mounted cropper stream", () => {

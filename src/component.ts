@@ -2,6 +2,7 @@ import Cropper from "cropperjs";
 import Stream, { InternalListener } from "xstream";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
+import { drawCrop } from "./draw-crop";
 import { intent } from "./intent";
 import { ExportResult, Sinks, Sources } from "./interfaces";
 import { model, State } from "./model";
@@ -37,18 +38,20 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     state$.addListener({});
 
     const dispose = () => {
-        disposed$.shamefullySendNext();
         disconnectAspectRatio?.();
+        disposed$.shamefullySendNext();
     };
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
 };
 
 type MountedValue<T> = { value: T } | undefined;
+const mountedValues = Symbol("mountedValues");
+type MountedStream<T> = Stream<T> & { [mountedValues]?: Stream<MountedValue<T>> };
 
 const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>): Stream<T> => {
     let current: MountedValue<T>;
-    const stream = new Stream<T>({
+    const stream: MountedStream<T> = new Stream<T>({
         _start: () => mounted$._add(listener),
         _stop: () => {
             mounted$._remove(listener);
@@ -64,10 +67,11 @@ const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>): Stream<T> =>
         _c: stream._c.bind(stream)
     };
 
+    const initialTarget = stream["_target"];
     const add = stream._add.bind(stream);
     stream._add = subscriber => {
         // The first listener receives the current state when the producer starts.
-        const replay = stream["_target"] ? undefined : current;
+        const replay = stream["_target"] === initialTarget ? current : undefined;
         add(subscriber);
         if (replay !== undefined) subscriber._n(replay.value);
     };
@@ -79,6 +83,15 @@ const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>): Stream<T> =>
             .remember();
         return createMountedStream(mapped$);
     };
+    stream[mountedValues] = mounted$;
+    stream.replaceError = replace =>
+        createMountedStream(
+            mounted$.replaceError(error => {
+                const fallback: MountedStream<T> = replace(error);
+                const values$ = fallback[mountedValues] ?? fallback.map<MountedValue<T>>(value => ({ value }));
+                return values$.startWith(undefined);
+            })
+        );
     stream.take = amount => createMountedStream(takeMounted(mounted$, amount));
     stream.endWhen = other => createMountedStream(mounted$.endWhen(other));
     stream.debug = (labelOrSpy?: string | ((value: T) => void)) =>
@@ -117,14 +130,14 @@ const takeMounted = <T>(mounted$: Stream<MountedValue<T>>, amount: number): Stre
     });
 };
 
-type MountedCropper = Cropper & { element: HTMLElement; ready: boolean };
+type MountedCropper = Cropper & { element: HTMLElement; ready: boolean; disabled: boolean };
 
 const connectAspectRatio = (state$: Stream<State>, aspectRatio$: Stream<number>): (() => void) => {
     let cropper: MountedCropper | undefined;
     let latestRatio: number | undefined;
     let pendingRatio: number | undefined;
     const applyRatio = () => {
-        if (!cropper?.ready || pendingRatio === undefined) return;
+        if (!cropper?.ready || cropper.disabled || pendingRatio === undefined) return;
         const ratio = pendingRatio;
         pendingRatio = undefined;
         cropper.setAspectRatio(ratio);
@@ -202,7 +215,7 @@ const encodeCrop = (cropper?: Cropper): Promise<ExportResult> =>
             resolve({ ok: false, reason: "pixel-budget-exceeded" });
             return;
         }
-        const canvas = cropper.getCroppedCanvas();
+        const canvas = drawCrop(cropper, source, image, crop) ?? cropper.getCroppedCanvas();
         if (!canvas) {
             resolve({ ok: false, reason: "not-ready" });
             return;
