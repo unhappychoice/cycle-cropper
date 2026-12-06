@@ -2,35 +2,117 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { mountImage } = require("./image-lifecycle.cjs");
 const { setImmediate } = require("node:timers/promises");
+const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { JSDOM } = require("jsdom");
 const { default: Stream } = require("xstream");
 
-test("exports at the default crop dimensions using Cropper.js", async t => {
-    const { window } = new JSDOM("<img>", { pretendToBeVisual: true });
-    t.after(() => window.close());
-    const { document } = window;
-    Object.assign(globalThis, { window, document });
-    t.after(() => {
-        delete globalThis.window;
-        delete globalThis.document;
+test("exports a small PNG with the selected pixels and only one output canvas", async t => {
+    const source = createCanvas(4096, 2048);
+    const context = source.getContext("2d");
+    context.fillStyle = "#ff0000";
+    context.fillRect(123, 321, 32, 64);
+    context.fillStyle = "#00ff00";
+    context.fillRect(155, 321, 32, 64);
+
+    const { window, element, export$, results } = mountExport(t, {
+        imageData: { width: 2048, naturalWidth: 4096, naturalHeight: 2048, aspectRatio: 2 },
+        canvasData: { naturalWidth: 4096, naturalHeight: 2048, aspectRatio: 2 },
+        cropBoxData: { left: 61.75, top: 160.75, width: 32.25, height: 32.25 }
+    });
+    const allocations = [];
+    const createElement = window.document.createElement.bind(window.document);
+    t.mock.method(window.document, "createElement", (tag, ...args) => {
+        const node = createElement(tag, ...args);
+        if (tag === "canvas") allocations.push(node);
+        return node;
+    });
+    const canvases = new WeakMap();
+    const prototype = window.HTMLCanvasElement.prototype;
+    t.mock.method(prototype, "getContext", function () {
+        const output = createCanvas(this.width, this.height);
+        canvases.set(this, output);
+        return {
+            drawImage(image, ...rectangle) {
+                assert.equal(image, element);
+                output.getContext("2d").drawImage(source, ...rectangle);
+            }
+        };
+    });
+    t.mock.method(prototype, "toBlob", function (callback, type) {
+        assert.equal(type, "image/png");
+        callback(new Blob([canvases.get(this).toBuffer(type)], { type }));
     });
 
-    const canvas = window.HTMLCanvasElement.prototype;
-    const noop = () => {};
-    t.mock.method(canvas, "getContext", () => ({
-        fillRect: noop,
-        save: noop,
-        translate: noop,
-        rotate: noop,
-        scale: noop,
-        drawImage: noop,
-        restore: noop
-    }));
-    const blob = new Blob(["crop"], { type: "image/png" });
-    const encoded = [];
-    t.mock.method(canvas, "toBlob", function (callback, type) {
-        encoded.push([this.width, this.height, type]);
-        callback(blob);
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.deepEqual(
+        allocations.map(canvas => [canvas.width, canvas.height]),
+        [[64, 64]]
+    );
+    assert.equal(results.length, 1);
+    assert.equal(results[0].ok, true);
+    const { blob } = results[0];
+    assert.equal(blob.type, "image/png");
+    const png = await loadImage(Buffer.from(await blob.arrayBuffer()));
+    assert.deepEqual([png.width, png.height], [64, 64]);
+    const decoded = createCanvas(png.width, png.height).getContext("2d");
+    decoded.drawImage(png, 0, 0);
+    const { data } = decoded.getImageData(0, 0, png.width, png.height);
+    const expected = Buffer.concat([
+        Buffer.alloc(128, Buffer.from([255, 0, 0, 255])),
+        Buffer.alloc(128, Buffer.from([0, 255, 0, 255]))
+    ]);
+    assert.deepEqual(Buffer.from(data), Buffer.alloc(64 * expected.length, expected));
+});
+
+for (const [label, imageChanges, boxChanges] of [
+    ["rotated", { rotate: 180 }, {}],
+    ["horizontally flipped", { scaleX: -1 }, {}],
+    ["vertically flipped", { scaleY: -1 }, {}],
+    ["out-of-bounds", {}, { left: -10 }],
+    ["odd-sized source", { naturalHeight: 241 }, {}]
+]) {
+    test(`uses Cropper.js for ${label} crops`, async t => {
+        const { window, export$, results, cropper } = mountExport(t, {
+            imageData: { width: 160, naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3, ...imageChanges },
+            canvasData: { naturalWidth: 320, naturalHeight: imageChanges.naturalHeight ?? 240, aspectRatio: 4 / 3 },
+            cropBoxData: { left: 10, top: 20, width: 50, height: 30, ...boxChanges }
+        });
+        const fallback = t.mock.method(cropper, "getCroppedCanvas");
+        const blob = new Blob(["crop"], { type: "image/png" });
+        const noop = () => {};
+        const prototype = window.HTMLCanvasElement.prototype;
+        t.mock.method(prototype, "getContext", () => ({
+            fillRect: noop,
+            save: noop,
+            translate: noop,
+            rotate: noop,
+            scale: noop,
+            drawImage: noop,
+            restore: noop
+        }));
+        t.mock.method(prototype, "toBlob", function (callback, type) {
+            assert.deepEqual([this.width, this.height, type], [100, 60, "image/png"]);
+            callback(blob);
+        });
+
+        export$.shamefullySendNext(null);
+        await setImmediate();
+
+        assert.equal(fallback.mock.callCount(), 1);
+        assert.deepEqual(results, [{ ok: true, blob }]);
+    });
+}
+
+function mountExport(t, { imageData, canvasData, cropBoxData }) {
+    const { window } = new JSDOM("<img>", { pretendToBeVisual: true });
+    const { document } = window;
+    const previousGlobals = { window: globalThis.window, document: globalThis.document };
+    Object.assign(globalThis, { window, document });
+    t.after(() => {
+        window.close();
+        Object.assign(globalThis, previousGlobals);
     });
 
     const { CropperComponent } = require("..");
@@ -42,25 +124,22 @@ test("exports at the default crop dimensions using Cropper.js", async t => {
         props$: Stream.of(null),
         export$
     });
+    let cropper;
     sinks.cropper$.addListener({
-        next(cropper) {
-            Object.assign(cropper, {
+        next(instance) {
+            cropper = Object.assign(instance, {
                 ready: true,
                 sized: true,
                 cropped: true,
                 image: element,
-                imageData: { width: 160, naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3 },
-                canvasData: { left: 0, top: 0, naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3 },
-                cropBoxData: { left: 10, top: 20, width: 50, height: 30 }
+                imageData,
+                canvasData: { left: 0, top: 0, ...canvasData },
+                cropBoxData
             });
         }
     });
     mountImage(sinks, element);
     const results = [];
     sinks.exportResult$.addListener({ next: result => results.push(result) });
-
-    export$.shamefullySendNext(null);
-    await setImmediate();
-    assert.deepEqual(encoded, [[100, 60, "image/png"]]);
-    assert.deepEqual(results, [{ ok: true, blob }]);
-});
+    return { window, element, export$, results, cropper };
+}

@@ -30,6 +30,9 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
                 : error
     });
 
+    observeSizingErrors(cropper, () => {
+        appliedImage = undefined;
+    });
     boundOrientationRequest(cropper);
     return {
         cropper,
@@ -62,24 +65,62 @@ const replaceImage = (cropper: Cropper, url: string, appliedImage: string | unde
     }
 };
 
+const observeSizingErrors = (cropper: Cropper, clearAppliedImage: () => void): void => {
+    const instance = cropper as CropperInstance;
+    const start = instance.start.bind(instance);
+    // Cropper.js 1.7.0 handles clone errors but only listens for load during sizing.
+    instance.start = () => {
+        start();
+        const { sizingImage, image } = instance;
+        if (!sizingImage) return;
+        sizingImage.onerror = error => {
+            if (instance.sizing && instance.sizingImage === sizingImage) {
+                instance.uncreate();
+                removeSizingImages(instance, sizingImage, image);
+                clearAppliedImage();
+                instance.element.dispatchEvent(
+                    new CustomEvent("error", { detail: error, bubbles: true, cancelable: true })
+                );
+            }
+        };
+    };
+    // The constructor can bind the original start handler before this observer is installed.
+    if (instance.image?.onload) {
+        instance.image.onload = instance.start;
+    }
+};
+
+type CropperInstance = Cropper & {
+    element: HTMLImageElement;
+    sizing: boolean;
+    sizingImage?: HTMLImageElement;
+    image?: HTMLImageElement | null;
+    start(): void;
+    uncreate(): void;
+};
+
+const removeSizingImages = (
+    instance: CropperInstance,
+    sizingImage?: HTMLImageElement,
+    image?: HTMLImageElement | null
+): void => {
+    if (sizingImage) {
+        sizingImage.onerror = null;
+        sizingImage.remove();
+    }
+    image?.remove();
+    if (instance.image === image) {
+        instance.image = null;
+    }
+};
+
 const cancelSizing = (cropper: Cropper, cancel: () => void): void => {
     // Cropper.js 1.7.0 clears the sizing callback without removing either image.
-    const instance = cropper as Cropper & {
-        sizing?: boolean;
-        sizingImage?: HTMLImageElement;
-        image?: HTMLImageElement | null;
-    };
+    const instance = cropper as CropperInstance;
     const { sizing, sizingImage, image } = instance;
     try {
         cancel();
     } finally {
-        if (sizing) {
-            sizingImage?.remove();
-            image?.remove();
-            // A failed load can leave Cropper pointing at the removed clone.
-            if (instance.image === image) {
-                instance.image = null;
-            }
-        }
+        if (sizing) removeSizingImages(instance, sizingImage, image);
     }
 };
