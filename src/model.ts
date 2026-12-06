@@ -10,6 +10,7 @@ type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
 export interface State extends EventSinks {
     cropper?: Cropper;
+    setAspectRatio: (ratio: number) => void;
     replaceImage?: (image: string | undefined) => void;
 }
 
@@ -28,7 +29,10 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
     const mount$ = Stream.combine(actions.onImageElementLoaded$, props$).compose(
         dropRepeats(([previous], [current]) => previous === current)
     );
-    const image$ = actions.onImageChanged$.map<string | undefined>(image => image).startWith(undefined);
+    const image$ = actions.onImageChanged$
+        .filter(image => !!image)
+        .map<string | undefined>(image => image)
+        .startWith(undefined);
     const updates$ = Stream.merge(
         Stream.combine(image$, mount$).endWhen(disposed$),
         disposed$.map(() => undefined)
@@ -45,8 +49,13 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
 
                 state.replaceImage?.(undefined);
                 if (state.cropper) destroyCropper(state.cropper);
+                const options = hasMounted ? props?.latest : props?.first;
+                if (element && options?.data && image === undefined) {
+                    return { state: state.cropper ? createState() : state, element: undefined, hasMounted };
+                }
+
                 return {
-                    state: createState(element, hasMounted ? props?.latest : props?.first, image),
+                    state: createState(element, options, image),
                     element,
                     hasMounted: hasMounted || element !== undefined
                 };
@@ -66,14 +75,29 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     const cropStart$ = Stream.never<Cropper.CropStartEvent>();
     const zoom$ = Stream.never<Cropper.ZoomEvent>();
 
-    const crop = (e: Cropper.CropEvent) => crop$.shamefullySendNext(e);
+    let pendingRatio: number | undefined;
+    const applyPendingRatio = () => {
+        if (pendingRatio === undefined || !cropper?.ready || cropper.disabled) return;
+        const ratio = pendingRatio;
+        pendingRatio = undefined;
+        cropper.setAspectRatio(ratio);
+    };
+    const crop = (e: Cropper.CropEvent) => {
+        // Cropper emits the initial crop before ready. Applying the queued ratio emits the updated crop.
+        if (pendingRatio === undefined) crop$.shamefullySendNext(e);
+    };
     const cropend = (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e);
     const cropmove = (e: Cropper.CropMoveEvent) => cropMove$.shamefullySendNext(e);
     const cropstart = (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e);
     const zoom = (e: Cropper.ZoomEvent) => zoom$.shamefullySendNext(e);
 
-    const options = {
-        ...toCropperOptions(props),
+    const cropperOptions = toCropperOptions(props);
+    const options: Cropper.Options = {
+        ...cropperOptions,
+        ready(event) {
+            applyPendingRatio();
+            cropperOptions.ready?.call(this, event);
+        },
         crop,
         cropend,
         cropmove,
@@ -84,5 +108,20 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     if (element && image !== undefined) element.src = image;
     const mounted = element && createCropper(element, options, image);
 
-    return { ...mounted, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
+    const cropper = mounted?.cropper as (Cropper & { ready: boolean; disabled: boolean }) | undefined;
+    if (cropper) {
+        // Re-enabling an existing cropper does not trigger another ready event.
+        const enable = cropper.enable;
+        cropper.enable = function () {
+            const result = enable.call(this);
+            applyPendingRatio();
+            return result;
+        };
+    }
+    const setAspectRatio = (ratio: number) => {
+        if (pendingRatio === undefined && cropper?.ready && !cropper.disabled) cropper.setAspectRatio(ratio);
+        else pendingRatio = ratio;
+    };
+
+    return { ...mounted, setAspectRatio, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
 };
