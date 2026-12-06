@@ -99,7 +99,8 @@ run(main, {
 ```
 
 Call `cropperSinks.dispose()` when you remove or replace a component instance to
-release its subscriptions to `image$` and, when supplied, `aspectRatio$`.
+destroy the mounted cropper and release its subscriptions to the selected DOM
+element, `image$`, `props$`, and, when supplied, `aspectRatio$`.
 
 ### Unreleased props
 
