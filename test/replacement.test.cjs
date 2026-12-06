@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { mountImage, unmountImage } = require("./image-lifecycle.cjs");
 const { setImmediate } = require("node:timers/promises");
 const { JSDOM } = require("jsdom");
 const { default: Stream } = require("xstream");
@@ -23,10 +24,9 @@ const setup = (t, export$, initialImage) => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
-    const elements$ = Stream.create();
     const error = t.mock.fn();
     const sinks = CropperComponent({
-        DOM: { select: () => ({ elements: () => elements$ }) },
+        DOM: {},
         image$: initialImage === undefined ? image$ : image$.startWith(initialImage),
         export$,
         props$: Stream.of({ checkOrientation: false, autoCrop: false, error })
@@ -37,8 +37,8 @@ const setup = (t, export$, initialImage) => {
             cropper = value;
         }
     });
-    elements$.shamefullySendNext([element]);
-    return { window, document, element, elements$, image$, sinks, currentCropper: () => cropper, error };
+    mountImage(sinks, element);
+    return { window, document, element, image$, sinks, currentCropper: () => cropper, error };
 };
 
 test("cleans up a failed sizing attempt for the initial image", async t => {
@@ -135,7 +135,7 @@ test("cleans up failed and canceled sizing attempts and readies the latest repla
 });
 
 test("removes pending sizing images when the cropper is remounted", t => {
-    const { window, document, element, elements$, image$, currentCropper, error } = setup(t);
+    const { window, document, element, image$, sinks, currentCropper, error } = setup(t);
     const container = element.parentNode;
     const firstCropper = currentCropper();
     const oldReady = t.mock.fn();
@@ -149,7 +149,7 @@ test("removes pending sizing images when the cropper is remounted", t => {
     assert.equal(sizingImage.parentNode, document.body);
 
     element.remove();
-    elements$.shamefullySendNext([]);
+    unmountImage(sinks);
     assert.equal(clone.isConnected, false);
     assert.equal(sizingImage.isConnected, false);
     sizingImage.dispatchEvent(new window.Event("load"));
@@ -159,7 +159,7 @@ test("removes pending sizing images when the cropper is remounted", t => {
 
     const remounted = document.createElement("img");
     container.append(remounted);
-    elements$.shamefullySendNext([remounted]);
+    mountImage(sinks, remounted);
     const cropper = currentCropper();
     assert.notEqual(cropper, firstCropper);
     assert.equal(remounted.getAttribute("src"), "first.png");
@@ -237,7 +237,7 @@ for (const replace of [false, true]) {
         const export$ = Stream.never();
         const ready = t.mock.fn();
         const sinks = CropperComponent({
-            DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
+            DOM: {},
             image$: image$.startWith("first.png"),
             aspectRatio$,
             export$,
@@ -246,6 +246,7 @@ for (const replace of [false, true]) {
         t.after(() => sinks.dispose());
         let cropper;
         sinks.cropper$.addListener({ next: value => (cropper = value) });
+        mountImage(sinks, element);
         const loadImage = () => {
             cropper.image.dispatchEvent(new window.Event("load"));
             cropper.sizingImage.width = 320;
@@ -254,12 +255,7 @@ for (const replace of [false, true]) {
         };
 
         assert.equal(cropper.image.getAttribute("src"), "first.png");
-        if (replace) {
-            loadImage();
-            image$.shamefullySendNext("replacement.png");
-        }
-        aspectRatio$.shamefullySendNext(4 / 3);
-        aspectRatio$.shamefullySendNext(16 / 9);
+        if (replace) loadImage();
 
         const canvas = window.HTMLCanvasElement.prototype;
         const noop = () => {};
@@ -274,7 +270,8 @@ for (const replace of [false, true]) {
         }));
         const blob = new Blob(["crop"], { type: "image/png" });
         const dimensions = [];
-        t.mock.method(canvas, "toBlob", function (callback) {
+        t.mock.method(canvas, "toBlob", function (callback, type) {
+            assert.equal(type, "image/png");
             dimensions.push([this.width, this.height]);
             callback(blob);
         });
@@ -288,12 +285,16 @@ for (const replace of [false, true]) {
             }
         });
 
+        if (replace) image$.shamefullySendNext("replacement.png");
+        aspectRatio$.shamefullySendNext(4 / 3);
+        aspectRatio$.shamefullySendNext(16 / 9);
+        assert.deepEqual(crops, []);
+
         loadImage();
-        assert.ok(crops.length > 0);
+        assert.equal(crops.length, 1);
         const [{ width, height }] = crops;
         assert.ok(Math.abs(width / height - 16 / 9) < 0.001);
         assert.deepEqual(dimensions, [[Math.floor(width), Math.floor(height)]]);
-        assert.equal(crops.length, 1);
         const readyCall = ready.mock.calls.at(-1);
         assert.equal(ready.mock.callCount(), replace ? 2 : 1);
         assert.equal(readyCall.this, element);
@@ -308,16 +309,16 @@ function setupRatioSelection(t) {
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
     const aspectRatio$ = Stream.never();
-    const elements$ = Stream.create();
-    const { cropper$, crop$, dispose } = CropperComponent({
-        DOM: { select: () => ({ elements: () => elements$ }) },
+    const sinks = CropperComponent({
+        DOM: {},
         image$,
         props$: Stream.of({ aspectRatio: 1 }),
         aspectRatio$
     });
+    const { cropper$, crop$, dispose } = sinks;
     let cropper;
     cropper$.addListener({ next: value => (cropper = value) });
-    elements$.shamefullySendNext([element]);
+    mountImage(sinks, element);
     const selectRatio = ratio => aspectRatio$.shamefullySendNext(ratio);
     const loadImage = () => {
         cropper.image.dispatchEvent(new window.Event("load"));
@@ -337,7 +338,7 @@ function setupRatioSelection(t) {
         element,
         image$,
         aspectRatio$,
-        elements$,
+        sinks,
         dispose,
         crop$,
         currentCropper: () => cropper,
@@ -401,18 +402,8 @@ test("carries the ratio selected while disabled over to the first crop of the re
 });
 
 test("switches the active crop ratio and carries the latest preset over to replacements", t => {
-    const {
-        document,
-        element,
-        image$,
-        aspectRatio$,
-        elements$,
-        dispose,
-        currentCropper,
-        selectRatio,
-        loadImage,
-        ratio
-    } = setupRatioSelection(t);
+    const { document, element, image$, aspectRatio$, sinks, dispose, currentCropper, selectRatio, loadImage, ratio } =
+        setupRatioSelection(t);
     const cropper = currentCropper();
     const setAspectRatio = t.mock.method(cropper, "setAspectRatio");
     image$.shamefullySendNext("first.png");
@@ -448,10 +439,10 @@ test("switches the active crop ratio and carries the latest preset over to repla
 
     const container = element.parentNode;
     element.remove();
-    elements$.shamefullySendNext([]);
+    unmountImage(sinks);
     const remounted = document.createElement("img");
     container.append(remounted);
-    elements$.shamefullySendNext([remounted]);
+    mountImage(sinks, remounted);
     assert.equal(remounted.getAttribute("src"), "latest.png");
     loadImage();
     assert.ok(Number.isNaN(currentCropper().options.aspectRatio));
@@ -486,7 +477,7 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
         document.body.append(element);
         const image$ = Stream.never();
         const sinks = CropperComponent({
-            DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
+            DOM: {},
             image$,
             props$: Stream.of(props)
         });
@@ -496,6 +487,7 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
                 cropper = value;
             }
         });
+        mountImage(sinks, element);
         image$.shamefullySendNext(replacement);
         image$.shamefullySendNext(replacement);
 
@@ -550,13 +542,14 @@ test("times out stalled orientation requests and cancels superseded requests", a
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
     const error = t.mock.fn();
-    const { cropper$ } = CropperComponent({
-        DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
+    const sinks = CropperComponent({
+        DOM: {},
         image$: image$.startWith("initial.jpg"),
         props$: Stream.of({ checkOrientation: true, error })
     });
     let cropper;
-    cropper$.addListener({ next: value => (cropper = value) });
+    sinks.cropper$.addListener({ next: value => (cropper = value) });
+    mountImage(sinks, element);
     const ready = t.mock.fn();
     element.addEventListener("ready", ready);
 
