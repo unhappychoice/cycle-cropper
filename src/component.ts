@@ -2,6 +2,7 @@ import Cropper from "cropperjs";
 import Stream from "xstream";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
+import { drawCrop } from "./draw-crop";
 import { intent } from "./intent";
 import { ExportResult, Sinks, Sources } from "./interfaces";
 import { model, State } from "./model";
@@ -38,8 +39,8 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     state$.addListener({});
 
     const dispose = () => {
-        disposed$.shamefullySendNext();
         disconnectAspectRatio?.();
+        disposed$.shamefullySendNext();
     };
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
@@ -48,6 +49,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
 type MountedCropper = Cropper & {
     element: HTMLElement;
     ready: boolean;
+    disabled: boolean;
     options: { aspectRatio: number };
 };
 
@@ -56,7 +58,7 @@ const connectAspectRatio = (state$: Stream<State>, aspectRatio$: Stream<number>)
     let latestRatio: number | undefined;
     let pendingRatio: number | undefined;
     const applyRatio = () => {
-        if (!cropper?.ready || pendingRatio === undefined) return;
+        if (!cropper?.ready || cropper.disabled || pendingRatio === undefined) return;
         const ratio = pendingRatio;
         pendingRatio = undefined;
         if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
@@ -135,7 +137,7 @@ const encodeCrop = (cropper?: Cropper): Promise<ExportResult> =>
             resolve({ ok: false, reason: "pixel-budget-exceeded" });
             return;
         }
-        const canvas = cropper.getCroppedCanvas();
+        const canvas = drawCrop(cropper, source, image, crop) ?? cropper.getCroppedCanvas();
         if (!canvas) {
             resolve({ ok: false, reason: "not-ready" });
             return;
