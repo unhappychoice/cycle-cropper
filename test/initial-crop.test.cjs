@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const { mountImage } = require("./image-lifecycle.cjs");
 const { setImmediate } = require("node:timers/promises");
 const Cropper = require("cropperjs");
 const { default: Stream } = require("xstream");
