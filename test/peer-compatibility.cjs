@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { minVersion, satisfies } = require("semver");
 const manifest = require("../package.json");
@@ -15,7 +16,7 @@ rejectedRunVersions.forEach(version => {
     assert.ok(!satisfies(version, runRange), `@cycle/run@${version} satisfies peer range "${runRange}"`);
 });
 
-const workspace = mkdtempSync(path.join(root, "node_modules", ".consumer-"));
+const workspace = mkdtempSync(path.join(tmpdir(), "cycle-cropper-consumer-"));
 const cache = process.env.PEER_COMPATIBILITY_NPM_CACHE;
 const env = {
     ...process.env,

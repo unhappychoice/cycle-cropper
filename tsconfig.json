@@ -11,6 +11,7 @@
     "moduleResolution": "bundler",
     "newLine": "LF",
     "noEmitOnError": true,
+    "noUncheckedIndexedAccess": true,
     "noUncheckedSideEffectImports": false,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,

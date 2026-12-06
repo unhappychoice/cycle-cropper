@@ -99,9 +99,13 @@ run(main, {
 ```
 
 Call `cropperSinks.dispose()` when you remove or replace a component instance to
-release its subscriptions to `image$` and, when supplied, `aspectRatio$`.
+destroy the mounted cropper and release its subscriptions to the selected DOM
+element, `image$`, `props$`, and, when supplied, `aspectRatio$`.
 
 ### Unreleased props
+
+See the [API reference](docs/api.md) for the current source build's inputs, outputs,
+and option lifecycle.
 
 The current source expands `Props` to cover [Cropper.js 1.x options](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
 such as `aspectRatio`, `initialAspectRatio`, `data`, `dragMode`, and `wheelZoomRatio`. These options require a build from the current source until a newer release includes them.
@@ -211,6 +215,11 @@ pixels (64 MiB of RGBA pixel buffers).
 Each component allows two exports in flight. Further requests immediately return
 `busy` and can be retried after an active export finishes. The user can retry
 other failures with another click. `export$` is optional.
+
+### Troubleshooting
+
+See the [FAQ and troubleshooting guide](docs/troubleshooting.md) for help
+with mounting, updating options, and exporting PNGs from a source build.
 
 ### Tests
 
