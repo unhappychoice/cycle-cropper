@@ -1,9 +1,9 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { setImmediate } = require("node:timers/promises");
-const { mountImage } = require("./image-lifecycle.cjs");
 const Cropper = require("cropperjs");
 const { default: Stream } = require("xstream");
+const { mountImage } = require("./image-lifecycle.cjs");
 const { CropperComponent } = require("../dist/component");
 
 test("passes saved crop data to the first load and clears it on replacement", t => {

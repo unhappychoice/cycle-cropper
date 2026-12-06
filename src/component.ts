@@ -1,5 +1,5 @@
 import Cropper from "cropperjs";
-import Stream from "xstream";
+import Stream, { InternalListener } from "xstream";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
 import { drawCrop } from "./draw-crop";
@@ -20,10 +20,9 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const state$ = model(actions, disposed$.take(1));
     const vdom$ = view(imageSelector, element => imageElement$.shamefullySendNext(element));
 
-    const cropper$ = state$
-        .map(state => state.cropper)
-        .filter(cropper => cropper !== undefined)
-        .remember();
+    const cropper$ = createMountedStream(
+        state$.map(({ cropper }) => (cropper === undefined ? undefined : { value: cropper })).remember()
+    );
     const crop$ = state$.map(state => state.crop$).flatten();
     const cropEnd$ = state$.map(state => state.cropEnd$).flatten();
     const cropMove$ = state$.map(state => state.cropMove$).flatten();
@@ -45,6 +44,91 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     };
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
+};
+
+type MountedValue<T> = { value: T } | undefined;
+const mountedValues = Symbol("mountedValues");
+type MountedStream<T> = Stream<T> & { [mountedValues]?: Stream<MountedValue<T>> };
+
+const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>): Stream<T> => {
+    let current: MountedValue<T>;
+    const stream: MountedStream<T> = new Stream<T>({
+        _start: () => mounted$._add(listener),
+        _stop: () => {
+            mounted$._remove(listener);
+            current = undefined;
+        }
+    });
+    const listener: InternalListener<MountedValue<T>> = {
+        _n: mounted => {
+            current = mounted;
+            if (mounted !== undefined) stream._n(mounted.value);
+        },
+        _e: stream._e.bind(stream),
+        _c: stream._c.bind(stream)
+    };
+
+    const initialTarget = stream["_target"];
+    const add = stream._add.bind(stream);
+    stream._add = subscriber => {
+        // The first listener receives the current state when the producer starts.
+        const replay = stream["_target"] === initialTarget ? current : undefined;
+        add(subscriber);
+        if (replay !== undefined) subscriber._n(replay.value);
+    };
+
+    stream.map = project => {
+        // Carry unmounts through maps without passing them to the projection.
+        const mapped$ = mounted$
+            .map(mounted => (mounted === undefined ? undefined : { value: project(mounted.value) }))
+            .remember();
+        return createMountedStream(mapped$);
+    };
+    stream[mountedValues] = mounted$;
+    stream.replaceError = replace =>
+        createMountedStream(
+            mounted$.replaceError(error => {
+                const fallback: MountedStream<T> = replace(error);
+                const values$ = fallback[mountedValues] ?? fallback.map<MountedValue<T>>(value => ({ value }));
+                return values$.startWith(undefined);
+            })
+        );
+    stream.take = amount => createMountedStream(takeMounted(mounted$, amount));
+    stream.endWhen = other => createMountedStream(mounted$.endWhen(other));
+    stream.debug = (labelOrSpy?: string | ((value: T) => void)) =>
+        createMountedStream(
+            mounted$.debug(mounted => {
+                if (mounted === undefined) return;
+                if (typeof labelOrSpy === "function") labelOrSpy(mounted.value);
+                else if (labelOrSpy) console.log(`${labelOrSpy}:`, mounted.value);
+                else console.log(mounted.value);
+            })
+        );
+
+    return stream;
+};
+
+const takeMounted = <T>(mounted$: Stream<MountedValue<T>>, amount: number): Stream<MountedValue<T>> => {
+    if (amount <= 0) return Stream.empty();
+
+    let listener: InternalListener<MountedValue<T>>;
+    return Stream.createWithMemory<MountedValue<T>>({
+        start: out => {
+            let taken = 0;
+            listener = {
+                _n: mounted => {
+                    // Unmounts clear replay without using up a value.
+                    const count = mounted === undefined ? taken : ++taken;
+                    if (mounted === undefined || count <= amount) out.next(mounted);
+                    if (mounted !== undefined && count === amount) out.complete();
+                },
+                _e: out.error.bind(out),
+                _c: out.complete.bind(out)
+            };
+            mounted$._add(listener);
+        },
+        stop: () => mounted$._remove(listener)
+    });
 };
 
 const connectAspectRatio = (state$: Stream<State>, aspectRatio$: Stream<number>): (() => void) => {
