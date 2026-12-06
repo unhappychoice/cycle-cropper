@@ -318,6 +318,40 @@ test("bounds a burst of exports and frees capacity after success and failure", a
     ]);
 });
 
+test("keeps PNG export capacity and results separate for each cropper", async t => {
+    const firstExport$ = Stream.never();
+    const secondExport$ = Stream.never();
+    const first = mountForExport(t, firstExport$);
+    const second = mountForExport(t, secondExport$);
+    const firstCallbacks = [];
+    const blob = new Blob(["second crop"], { type: "image/png" });
+    t.mock.method(first.cropper, "getCroppedCanvas", () => ({
+        toBlob: callback => firstCallbacks.push(callback)
+    }));
+    t.mock.method(second.cropper, "getCroppedCanvas", () => ({ toBlob: callback => callback(blob) }));
+    const firstResults = capture(first.sinks.exportResult$);
+    const secondResults = capture(second.sinks.exportResult$);
+
+    firstExport$.shamefullySendNext(null);
+    firstExport$.shamefullySendNext(null);
+    firstExport$.shamefullySendNext(null);
+    assert.equal(firstCallbacks.length, 2);
+    const busy = { ok: false, reason: "busy" };
+    assert.deepEqual(firstResults, [busy]);
+    assert.deepEqual(secondResults, []);
+
+    secondExport$.shamefullySendNext(null);
+    await setImmediate();
+    assert.deepEqual(secondResults, [{ ok: true, blob }]);
+    assert.deepEqual(firstResults, [busy]);
+
+    const firstBlob = new Blob(["first crop"], { type: "image/png" });
+    firstCallbacks.forEach(callback => callback(firstBlob));
+    await setImmediate();
+    assert.deepEqual(firstResults, [busy, { ok: true, blob: firstBlob }, { ok: true, blob: firstBlob }]);
+    assert.deepEqual(secondResults, [{ ok: true, blob }]);
+});
+
 test("ignores pending PNG exports from a stopped subscription", async t => {
     const export$ = Stream.never();
     const { cropper, sinks } = mountForExport(t, export$);
