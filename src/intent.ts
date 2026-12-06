@@ -7,12 +7,8 @@ export interface Actions {
     onPropsLoaded$: Stream<Props | null | undefined>;
 }
 
-export const intent = (sources: Sources, imageSelector: string): Actions => {
-    const onImageChanged$ = sources.image$;
-    const onImageElementLoaded$ = sources.DOM.select(imageSelector)
-        .elements()
-        .map(elements => elements[0] as HTMLImageElement | undefined);
-    const onPropsLoaded$ = sources.props$;
-
-    return { onImageChanged$, onImageElementLoaded$, onPropsLoaded$ };
-};
+export const intent = (sources: Sources, onImageElementLoaded$: Stream<HTMLImageElement | undefined>): Actions => ({
+    onImageChanged$: sources.image$,
+    onImageElementLoaded$,
+    onPropsLoaded$: sources.props$
+});

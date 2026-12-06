@@ -11,13 +11,14 @@ See the [public types](../src/interfaces.ts) for the TypeScript declarations.
 
 | Input | Type | Behavior |
 | --- | --- | --- |
-| `DOM` | `DOMSource` | Cycle.js DOM source used to find this instance's image element. |
+| `DOM` | `DOMSource` | Cycle.js DOM source accepted for API compatibility. |
 | `image$` | `Stream<string>` | Image URLs. Emit a new URL to replace the image. |
 | `props$` | `Stream<Props \| null \| undefined>` | Mount options. Emit `null` or `undefined` to use defaults. |
 | `aspectRatio$` | `Stream<number>` (optional) | Changes the crop ratio on the current image. Use `NaN` for free-form cropping. The latest ratio carries over to replacement images and remounts. |
 | `export$` | `Stream<unknown>` (optional) | Requests a PNG of the current crop. The emitted value is ignored. |
 
-The first mount waits for the image element and the first `props$` emission.
+The first mount waits for the DOM driver to insert the image element and for the
+first `props$` emission.
 Later props emissions are saved for the next mount. Use `aspectRatio$` to change
 the aspect ratio while the image stays mounted.
 
@@ -39,7 +40,7 @@ for a failure. See [Export a PNG on demand](../README.md#export-a-png-on-demand)
 for the failure reasons, limits, and a usage example.
 
 Call `dispose()` when removing or replacing a component instance to release its
-subscriptions to `image$` and `aspectRatio$`.
+subscriptions to `image$`, `props$`, and, when supplied, `aspectRatio$`.
 
 ## Options
 
