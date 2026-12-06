@@ -68,6 +68,12 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     const zoom$ = Stream.never<Cropper.ZoomEvent>();
 
     let pendingRatio: number | undefined;
+    const applyPendingRatio = () => {
+        if (pendingRatio === undefined || !cropper?.ready || cropper.disabled) return;
+        const ratio = pendingRatio;
+        pendingRatio = undefined;
+        cropper.setAspectRatio(ratio);
+    };
     const crop = (e: Cropper.CropEvent) => {
         // Cropper emits the initial crop before ready. Applying the queued ratio emits the updated crop.
         if (pendingRatio === undefined) crop$.shamefullySendNext(e);
@@ -81,11 +87,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     const options: Cropper.Options = {
         ...cropperOptions,
         ready(event) {
-            if (pendingRatio !== undefined && cropper && !cropper.disabled) {
-                const ratio = pendingRatio;
-                pendingRatio = undefined;
-                cropper.setAspectRatio(ratio);
-            }
+            applyPendingRatio();
             cropperOptions.ready?.call(this, event);
         },
         crop,
@@ -99,6 +101,15 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     const mounted = element && createCropper(element, options, image);
 
     const cropper = mounted?.cropper as (Cropper & { ready: boolean; disabled: boolean }) | undefined;
+    if (cropper) {
+        // Re-enabling an existing cropper does not trigger another ready event.
+        const enable = cropper.enable;
+        cropper.enable = function () {
+            const result = enable.call(this);
+            applyPendingRatio();
+            return result;
+        };
+    }
     const setAspectRatio = (ratio: number) => {
         if (pendingRatio === undefined && cropper?.ready && !cropper.disabled) cropper.setAspectRatio(ratio);
         else pendingRatio = ratio;

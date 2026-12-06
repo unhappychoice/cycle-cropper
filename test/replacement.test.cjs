@@ -347,7 +347,34 @@ function setupRatioSelection(t) {
     };
 }
 
-test("applies the latest ratio selected while disabled when the replacement is ready", t => {
+test("applies the latest disabled ratio on enable and resumes crop notifications on the same image", t => {
+    const { element, image$, crop$, currentCropper, selectRatio, loadImage, ratio, dispose } = setupRatioSelection(t);
+    t.after(dispose);
+    image$.shamefullySendNext("first.png");
+    loadImage();
+    const cropper = currentCropper();
+    const crops = [];
+    crop$.addListener({ next: ({ detail: { width, height } }) => crops.push(width / height) });
+
+    cropper.disable();
+    selectRatio(4 / 3);
+    selectRatio(16 / 9);
+    assert.deepEqual(crops, []);
+    assert.equal(cropper.options.aspectRatio, 1);
+
+    assert.equal(cropper.enable(), cropper);
+    assert.equal(crops.length, 1);
+    assert.ok(Math.abs(crops[0] - 16 / 9) < 0.001);
+    assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
+
+    selectRatio(1);
+    assert.deepEqual(crops.slice(1), [1]);
+    assert.equal(ratio(), 1);
+    assert.equal(element.getAttribute("src"), "first.png");
+    assert.equal(currentCropper(), cropper);
+});
+
+test("carries the ratio selected while disabled over to the first crop of the replacement", t => {
     const { element, image$, crop$, currentCropper, selectRatio, loadImage, ratio, dispose } = setupRatioSelection(t);
     t.after(dispose);
     image$.shamefullySendNext("first.png");
