@@ -200,13 +200,12 @@ test("reports requests before mounting and while the image is loading", async ()
     const { element, elements$, sinks } = setup(Stream.of(null), export$);
     const results = capture(sinks.exportResult$);
     export$.shamefullySendNext(null);
+    export$.shamefullySendNext(null);
+    export$.shamefullySendNext(null);
     elements$.shamefullySendNext([element]);
     export$.shamefullySendNext(null);
     await setImmediate();
-    assert.deepEqual(results, [
-        { ok: false, reason: "not-ready" },
-        { ok: false, reason: "not-ready" }
-    ]);
+    assert.deepEqual(results, Array(4).fill({ ok: false, reason: "not-ready" }));
 });
 
 test("completes the result stream without an export source", () => {
@@ -298,11 +297,10 @@ test("bounds a burst of exports and frees capacity after success and failure", a
 
     const blob = new Blob(["crop"], { type: "image/png" });
     callbacks[1](blob);
-    await setImmediate();
-    assert.equal(getCanvas.mock.callCount(), 2);
-    assert.deepEqual(results.at(-1), { ok: true, blob });
     export$.shamefullySendNext(null);
     assert.equal(callbacks.length, 3);
+    await setImmediate();
+    assert.deepEqual(results.at(-1), { ok: true, blob });
 
     callbacks[2](null);
     await setImmediate();
@@ -474,20 +472,8 @@ test("reports unavailable and failed canvas captures and allows a later PNG expo
     }, 1);
     const results = capture(sinks.exportResult$);
 
-    export$.shamefullySendNext(null);
-    await setImmediate();
-    assert.deepEqual(results, [{ ok: false, reason: "not-ready" }]);
-    assert.equal(getCanvas.mock.callCount(), 0);
-
-    export$.shamefullySendNext(null);
-    await setImmediate();
-    assert.deepEqual(results.at(-1), { ok: false, reason: "not-ready" });
-
-    export$.shamefullySendNext(null);
-    await setImmediate();
-    assert.deepEqual(results.at(-1), { ok: false, reason: "encoding-failed" });
-
-    export$.shamefullySendNext(null);
+    Array.from({ length: 4 }, () => export$.shamefullySendNext(null));
+    assert.equal(getCanvas.mock.callCount(), 3);
     await setImmediate();
     assert.deepEqual(results, [
         { ok: false, reason: "not-ready" },

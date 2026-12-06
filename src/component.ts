@@ -93,50 +93,55 @@ const fitsPixelBudget = (width: number, height: number): boolean =>
 
 const createExporter = () => {
     let pending = 0;
-    const finish = (result: ExportResult) => {
-        pending--;
-        return result;
-    };
     return (cropper?: Cropper): Stream<ExportResult> => {
         if (pending >= MAX_PENDING_EXPORTS) {
             return Stream.of<ExportResult>({ ok: false, reason: "busy" });
         }
         pending++;
         return Stream.fromPromise(
-            encodeCrop(cropper).then(finish, () => finish({ ok: false, reason: "encoding-failed" }))
+            new Promise<ExportResult>(resolve => {
+                let finished = false;
+                const finish = (result: ExportResult) => {
+                    if (finished) return;
+                    finished = true;
+                    pending--;
+                    resolve(result);
+                };
+                try {
+                    encodeCrop(cropper, finish);
+                } catch {
+                    finish({ ok: false, reason: "encoding-failed" });
+                }
+            })
         );
     };
 };
 
-const encodeCrop = (cropper?: Cropper): Promise<ExportResult> =>
-    new Promise<ExportResult>(resolve => {
-        const source = cropper?.getCanvasData();
-        if (!cropper || source?.naturalWidth === undefined) {
-            resolve({ ok: false, reason: "not-ready" });
-            return;
-        }
-        const { width, height } = cropper.getCropBoxData();
-        if (!(width > 0 && height > 0)) {
-            resolve({ ok: false, reason: "no-crop" });
-            return;
-        }
-        const image = cropper.getImageData();
-        const crop = cropper.getData();
-        if (
-            !fitsPixelBudget(image.naturalWidth, image.naturalHeight) ||
-            !fitsPixelBudget(source.naturalWidth, source.naturalHeight) ||
-            !fitsPixelBudget(crop.width, crop.height)
-        ) {
-            resolve({ ok: false, reason: "pixel-budget-exceeded" });
-            return;
-        }
-        const canvas = cropper.getCroppedCanvas();
-        if (!canvas) {
-            resolve({ ok: false, reason: "not-ready" });
-            return;
-        }
-        canvas.toBlob(
-            blob => resolve(blob ? { ok: true, blob } : { ok: false, reason: "encoding-failed" }),
-            "image/png"
-        );
-    });
+const encodeCrop = (cropper: Cropper | undefined, finish: (result: ExportResult) => void): void => {
+    const source = cropper?.getCanvasData();
+    if (!cropper || source?.naturalWidth === undefined) {
+        finish({ ok: false, reason: "not-ready" });
+        return;
+    }
+    const { width, height } = cropper.getCropBoxData();
+    if (!(width > 0 && height > 0)) {
+        finish({ ok: false, reason: "no-crop" });
+        return;
+    }
+    const image = cropper.getImageData();
+    const crop = cropper.getData();
+    if (
+        !fitsPixelBudget(image.naturalWidth, image.naturalHeight) ||
+        !fitsPixelBudget(source.naturalWidth, source.naturalHeight) ||
+        !fitsPixelBudget(crop.width, crop.height)
+    ) {
+        finish({ ok: false, reason: "pixel-budget-exceeded" });
+        return;
+    }
+    const canvas = cropper.getCroppedCanvas();
+    if (!canvas) {
+        finish({ ok: false, reason: "not-ready" });
+        return;
+    }
+    canvas.toBlob(blob => finish(blob ? { ok: true, blob } : { ok: false, reason: "encoding-failed" }), "image/png");
+};
