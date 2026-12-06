@@ -2,6 +2,7 @@ import Cropper from "cropperjs";
 import Stream from "xstream";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
+import { drawCrop } from "./draw-crop";
 import { intent } from "./intent";
 import { ExportResult, Sinks, Sources } from "./interfaces";
 import { model, State } from "./model";
@@ -130,7 +131,7 @@ const encodeCrop = (cropper?: Cropper): Promise<ExportResult> =>
             resolve({ ok: false, reason: "pixel-budget-exceeded" });
             return;
         }
-        const canvas = cropper.getCroppedCanvas();
+        const canvas = drawCrop(cropper, source, image, crop) ?? cropper.getCroppedCanvas();
         if (!canvas) {
             resolve({ ok: false, reason: "not-ready" });
             return;

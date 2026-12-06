@@ -186,16 +186,7 @@ test("exports only a positive crop and rejects saves before selection and after 
     assert.equal(cropper.ready, true);
 
     const drawImage = t.mock.fn();
-    const noop = () => {};
-    t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({
-        drawImage,
-        fillRect: noop,
-        save: noop,
-        translate: noop,
-        rotate: noop,
-        scale: noop,
-        restore: noop
-    }));
+    t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({ drawImage }));
     const blob = new Blob(["crop"], { type: "image/png" });
     const toBlob = t.mock.method(window.HTMLCanvasElement.prototype, "toBlob", function (callback, type) {
         assert.equal(type, "image/png");
@@ -203,7 +194,6 @@ test("exports only a positive crop and rejects saves before selection and after 
         assert.equal(this.height, 60);
         callback(blob);
     });
-    const getCanvas = t.mock.method(cropper, "getCroppedCanvas");
     const results = [];
     sinks.exportResult$.addListener({ next: result => results.push(result) });
 
@@ -214,7 +204,7 @@ test("exports only a positive crop and rejects saves before selection and after 
     cropper.setCropBoxData({ width: 80, height: 0 });
     export$.shamefullySendNext(null);
     await setImmediate();
-    assert.equal(getCanvas.mock.callCount(), 0);
+    assert.equal(drawImage.mock.callCount(), 0);
 
     cropper.setCropBoxData({ width: 80, height: 60 });
     export$.shamefullySendNext(null);
@@ -229,10 +219,9 @@ test("exports only a positive crop and rejects saves before selection and after 
         { ok: true, blob },
         { ok: false, reason: "no-crop" }
     ]);
-    assert.equal(getCanvas.mock.callCount(), 1);
     assert.equal(toBlob.mock.callCount(), 1);
-    assert.equal(drawImage.mock.callCount(), 2);
-    assert.deepEqual(drawImage.mock.calls[1].arguments.slice(1), [20, 30, 80, 60, 0, 0, 80, 60]);
+    assert.equal(drawImage.mock.callCount(), 1);
+    assert.deepEqual(drawImage.mock.calls[0].arguments.slice(1), [20, 30, 80, 60, 0, 0, 80, 60]);
 });
 
 function setupRatioSelection(t) {

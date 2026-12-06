@@ -41,6 +41,7 @@
   "devDependencies": {
     "@cycle/dom": "^23.0.0",
     "@cycle/run": "^5.2.0",
+    "@napi-rs/canvas": "1.2.1",
     "chokidar-cli": "^3.0.0",
     "jsdom": "31.0.1",
     "oxlint": "^1.95.0",
