@@ -19,7 +19,7 @@ function setupDOM(t) {
     return { window, document, CropperComponent };
 }
 
-const setup = (t, export$) => {
+const setup = (t, export$, props = { checkOrientation: false, autoCrop: false }) => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
@@ -28,7 +28,7 @@ const setup = (t, export$) => {
         DOM: { select: () => ({ elements: () => elements$ }) },
         image$,
         export$,
-        props$: Stream.of({ checkOrientation: false, autoCrop: false })
+        props$: Stream.of(props)
     });
     let cropper;
     sinks.cropper$.addListener({
@@ -39,6 +39,40 @@ const setup = (t, export$) => {
     elements$.shamefullySendNext([element]);
     return { window, document, element, elements$, image$, sinks, currentCropper: () => cropper };
 };
+
+test("retries the same URL after a clone load failure without an error callback", async t => {
+    const { window, element, image$, currentCropper } = setup(t, undefined, {});
+    const cropper = currentCropper();
+    const ready = t.mock.fn();
+    const replace = t.mock.method(cropper, "replace");
+    element.addEventListener("ready", ready);
+
+    const url = "retry.png";
+    image$.shamefullySendNext(url);
+    const failedClone = cropper.image;
+    failedClone.dispatchEvent(new window.Event("error"));
+    assert.equal(failedClone.isConnected, false);
+    assert.equal(ready.mock.callCount(), 0);
+
+    image$.shamefullySendNext(url);
+    await Promise.resolve();
+    assert.equal(replace.mock.callCount(), 2);
+    const retryClone = cropper.image;
+    assert.notEqual(retryClone, failedClone);
+    assert.equal(retryClone.getAttribute("src"), url);
+    retryClone.dispatchEvent(new window.Event("load"));
+    const sizingImage = cropper.sizingImage;
+    sizingImage.width = 320;
+    sizingImage.height = 240;
+    sizingImage.dispatchEvent(new window.Event("load"));
+
+    assert.equal(cropper.ready, true);
+    assert.equal(ready.mock.callCount(), 1);
+    image$.shamefullySendNext(url);
+    assert.equal(replace.mock.callCount(), 2);
+    assert.equal(cropper.image, retryClone);
+    assert.equal(ready.mock.callCount(), 1);
+});
 
 test("removes canceled sizing images and clones and readies the latest replacement", t => {
     const { window, document, element, image$, currentCropper } = setup(t);
