@@ -45,14 +45,14 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
 };
 
-type MountedCropper = Cropper & { element: HTMLElement; ready: boolean };
+type MountedCropper = Cropper & { element: HTMLElement; ready: boolean; disabled: boolean };
 
 const connectAspectRatio = (state$: Stream<State>, aspectRatio$: Stream<number>): (() => void) => {
     let cropper: MountedCropper | undefined;
     let latestRatio: number | undefined;
     let pendingRatio: number | undefined;
     const applyRatio = () => {
-        if (!cropper?.ready || pendingRatio === undefined) return;
+        if (!cropper?.ready || cropper.disabled || pendingRatio === undefined) return;
         const ratio = pendingRatio;
         pendingRatio = undefined;
         cropper.setAspectRatio(ratio);
