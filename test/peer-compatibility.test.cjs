@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const childProcess = require("node:child_process");
 const { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } = require("node:fs");
+const { createRequire } = require("node:module");
 const path = require("node:path");
 const test = require("node:test");
 const { minVersion, satisfies } = require("semver");
@@ -9,7 +10,8 @@ const root = path.resolve(__dirname, "..");
 const { devDependencies, peerDependencies } = require("../package.json");
 const script = require.resolve("./peer-compatibility.cjs");
 
-test("peer checks reuse only the configured cache across runs", t => {
+test("peer checks isolate consumers and reuse only the configured cache across runs", t => {
+    assert.ok(require.resolve("cropperjs").startsWith(path.join(root, "node_modules") + path.sep));
     const cache = mkdtempSync(path.join(root, "node_modules", ".peer-cache-test-"));
     const cacheVariable = "PEER_COMPATIBILITY_NPM_CACHE";
     const previousCache = process.env[cacheVariable];
@@ -24,8 +26,21 @@ test("peer checks reuse only the configured cache across runs", t => {
     const runMinimum = minVersion(runRange).version;
     const cachedDownload = path.join(cache, "download");
     const installs = [];
+    const runtimeChecks = [];
     t.mock.method(childProcess, "execFileSync", (command, args, { cwd, env }) => {
-        if (command !== "npm") return;
+        if (command === process.execPath) {
+            const consumerRequire = createRequire(path.join(cwd, "render.cjs"));
+            const packageRequire = createRequire(path.join(cwd, "node_modules", "cycle-cropper", "dist", "index.js"));
+            [consumerRequire, packageRequire].forEach(resolveFrom => {
+                assert.throws(() => resolveFrom.resolve("cropperjs"), { code: "MODULE_NOT_FOUND" });
+            });
+            runtimeChecks.push(cwd);
+            return;
+        }
+        if (command !== "npm") {
+            assert.equal(command, path.join(root, "node_modules", ".bin", "tsc"));
+            return;
+        }
         if (args[0] === "pack") {
             workspace = args[args.indexOf("--pack-destination") + 1];
             assert.deepEqual(readdirSync(workspace), []);
@@ -56,9 +71,11 @@ test("peer checks reuse only the configured cache across runs", t => {
         else process.env[cacheVariable] = cacheSetting;
         if (cacheSetting === cache) assert.ok(existsSync(cachedDownload));
         installs.length = 0;
+        runtimeChecks.length = 0;
         delete require.cache[script];
         require(script);
-        assert.ok(installs.length > 0);
+        assert.deepEqual(runtimeChecks, installs.slice(2));
+        assert.ok(runtimeChecks.length > 0);
         assert.equal(new Set(installs).size, installs.length);
         assert.equal(existsSync(workspace), false);
         return workspace;
