@@ -1,8 +1,11 @@
 import Cropper from "cropperjs";
-import { boundOrientationRequest } from "./orientation";
+import { boundOrientationRequest, exceedsInlineJpegLimit } from "./orientation";
+
+type CropperWithOptions = Cropper & { options: Cropper.Options };
 
 export const createCropper = (element: HTMLImageElement, options: Cropper.Options, initialImage?: string) => {
-    const { error } = options;
+    const { checkOrientation, error } = options;
+    const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
     let appliedImage = initialImage;
     let pendingImages: string[] | undefined;
 
@@ -12,6 +15,7 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
 
     const cropper = new Cropper(element, {
         ...options,
+        checkOrientation: skipOrientation ? false : checkOrientation,
         error:
             typeof error === "function"
                 ? function (this: HTMLImageElement, event) {
@@ -30,6 +34,7 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
                 : error
     });
 
+    if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
     boundOrientationRequest(cropper);
     return {
         cropper,
@@ -53,12 +58,28 @@ const replaceImage = (cropper: Cropper, url: string, appliedImage: string | unde
 
     try {
         cancelSizing(cropper, () => {
-            cropper.replace(url);
+            replaceWithOrientationLimit(cropper, url);
             boundOrientationRequest(cropper);
         });
         return url;
     } catch {
         return undefined;
+    }
+};
+
+const replaceWithOrientationLimit = (cropper: Cropper, url: string): void => {
+    const { options } = cropper as CropperWithOptions;
+    const { checkOrientation } = options;
+    if (!checkOrientation || !exceedsInlineJpegLimit(url)) {
+        cropper.replace(url);
+        return;
+    }
+
+    options.checkOrientation = false;
+    try {
+        cropper.replace(url);
+    } finally {
+        options.checkOrientation = checkOrientation;
     }
 };
 

@@ -323,6 +323,48 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
     }
 });
 
+test("skips inline JPEGs above the EXIF limit on mount and replacement", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    // These URLs are already absolute. Avoid jsdom normalizing multi-megabyte strings.
+    t.mock.getter(window.HTMLImageElement.prototype, "src", function () {
+        return this.getAttribute("src") ?? "";
+    });
+    const element = document.querySelector("#cropper-image");
+    const prefix = "data:image/jpeg;base64,";
+    const oversized = prefix + "A".repeat(4 * 1024 * 1024 + 4);
+    const atLimit = prefix + "A".repeat(4 * 1024 * 1024);
+    // JPEG SOI and EXIF APP1 segment with orientation 6 (90 degrees clockwise).
+    const rotated =
+        prefix +
+        Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex").toString(
+            "base64"
+        );
+    const decode = t.mock.method(globalThis, "atob");
+    const image$ = Stream.never();
+    const { cropper$, dispose } = CropperComponent({
+        DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
+        image$: image$.startWith(oversized),
+        props$: Stream.of({ checkOrientation: true })
+    });
+    let cropper;
+    cropper$.addListener({ next: value => (cropper = value) });
+    t.after(dispose);
+
+    assert.equal(decode.mock.callCount(), 0);
+    assert.ok(cropper.image.src === oversized);
+
+    image$.shamefullySendNext(atLimit);
+    assert.equal(decode.mock.callCount(), 1);
+
+    image$.shamefullySendNext(oversized);
+    assert.equal(decode.mock.callCount(), 1);
+    assert.ok(cropper.image.src === oversized);
+
+    image$.shamefullySendNext(rotated);
+    assert.equal(decode.mock.callCount(), 2);
+    assert.equal(cropper.imageData.rotate, 90);
+});
+
 test("times out stalled orientation requests and cancels superseded requests", t => {
     const { window } = new JSDOM('<div><img id="cropper-image"></div>', {
         pretendToBeVisual: true,
