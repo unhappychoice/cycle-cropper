@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { mountImage } = require("./image-lifecycle.cjs");
 const { setImmediate } = require("node:timers/promises");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { JSDOM } = require("jsdom");
@@ -146,7 +147,7 @@ function mountExport(t, { imageData, canvasData, cropBoxData }) {
     const element = document.querySelector("img");
     const export$ = Stream.never();
     const sinks = CropperComponent({
-        DOM: { select: () => ({ elements: () => Stream.of([element]) }) },
+        DOM: {},
         image$: Stream.never(),
         props$: Stream.of(null),
         export$
@@ -165,6 +166,7 @@ function mountExport(t, { imageData, canvasData, cropBoxData }) {
             });
         }
     });
+    mountImage(sinks, element);
     const results = [];
     sinks.exportResult$.addListener({ next: result => results.push(result) });
     return { window, element, export$, results, cropper };

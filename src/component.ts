@@ -14,10 +14,11 @@ let nextImageId = 0;
 
 export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } => {
     const imageSelector = `#cropper-image-${++nextImageId}`;
-    const actions = intent(sources, imageSelector);
+    const imageElement$ = Stream.never<HTMLImageElement | undefined>();
+    const actions = intent(sources, imageElement$.startWith(undefined));
     const disposed$ = Stream.never<void>();
     const state$ = model(actions, disposed$.take(1));
-    const vdom$ = view(imageSelector);
+    const vdom$ = view(imageSelector, element => imageElement$.shamefullySendNext(element));
 
     const cropper$ = state$
         .map(state => state.cropper)
