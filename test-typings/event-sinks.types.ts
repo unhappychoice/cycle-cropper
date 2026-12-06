@@ -6,10 +6,30 @@ declare const sources: Sources;
 const sinks = CropperComponent(sources);
 
 export const cropWidth$: Stream<number> = sinks.crop$.map(event => event.detail.width);
+export const cropHeight$: Stream<number> = sinks.crop$.map(event => event.detail.height);
 export const cropEndAction$: Stream<Cropper.Action> = sinks.cropEnd$.map(event => event.detail.action);
 export const cropMoveAction$: Stream<Cropper.Action> = sinks.cropMove$.map(event => event.detail.action);
 export const cropStartAction$: Stream<Cropper.Action> = sinks.cropStart$.map(event => event.detail.action);
 export const zoomRatio$: Stream<number> = sinks.zoom$.map(event => event.detail.ratio);
+export const zoomOldRatio$: Stream<number> = sinks.zoom$.map(event => event.detail.oldRatio);
+export const zoomEventType$: Stream<string | undefined> = sinks.zoom$.map(event => event.detail.originalEvent?.type);
+
+type CropDetail = Parameters<typeof sinks.crop$.shamefullySendNext>[0]["detail"];
+export const cropDetail: CropDetail = { x: 0, y: 0, width: 100, height: 80 };
+
+sinks.crop$.map(event => {
+    const { rotate, scaleX, scaleY } = event.detail;
+    // @ts-expect-error Rotation can be disabled.
+    rotate.toFixed();
+    // @ts-expect-error Horizontal scaling can be disabled.
+    scaleX.toFixed();
+    // @ts-expect-error Vertical scaling can be disabled.
+    scaleY.toFixed();
+    return [rotate ?? 0, scaleX ?? 1, scaleY ?? 1];
+});
+
+// @ts-expect-error Programmatic zoom does not supply an original event.
+sinks.zoom$.map(event => event.detail.originalEvent.type);
 
 // @ts-expect-error The zoom detail does not contain crop dimensions.
 sinks.zoom$.map(event => event.detail.width);
