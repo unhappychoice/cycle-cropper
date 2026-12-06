@@ -14,10 +14,11 @@ let nextImageId = 0;
 
 export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } => {
     const imageSelector = `#cropper-image-${++nextImageId}`;
-    const actions = intent(sources, imageSelector);
+    const imageElement$ = Stream.never<HTMLImageElement | undefined>();
+    const actions = intent(sources, imageElement$.startWith(undefined));
     const disposed$ = Stream.never<void>();
     const state$ = model(actions, disposed$.take(1));
-    const vdom$ = view(imageSelector);
+    const vdom$ = view(imageSelector, element => imageElement$.shamefullySendNext(element));
 
     const cropper$ = state$
         .map(state => state.cropper)
@@ -46,48 +47,27 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
 };
 
-type MountedCropper = Cropper & {
-    element: HTMLElement;
-    ready: boolean;
-    disabled: boolean;
-    options: { aspectRatio: number };
-};
-
 const connectAspectRatio = (state$: Stream<State>, aspectRatio$: Stream<number>): (() => void) => {
-    let cropper: MountedCropper | undefined;
+    let state: State | undefined;
     let latestRatio: number | undefined;
-    let pendingRatio: number | undefined;
-    const applyRatio = () => {
-        if (!cropper?.ready || cropper.disabled || pendingRatio === undefined) return;
-        const ratio = pendingRatio;
-        pendingRatio = undefined;
-        if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
-    };
-    const detach = () => cropper?.element.removeEventListener("ready", applyRatio);
 
     const ratioSubscription = aspectRatio$.subscribe({
         next: selection => {
             const ratio = Math.max(0, selection) || NaN;
             latestRatio = ratio;
-            pendingRatio = ratio;
-            applyRatio();
+            state?.setAspectRatio(ratio);
         }
     });
     const mountSubscription = state$.subscribe({
-        next: state => {
-            detach();
-            cropper = state.cropper as MountedCropper | undefined;
-            pendingRatio = latestRatio;
-            cropper?.element.addEventListener("ready", applyRatio);
-            applyRatio();
+        next: mounted => {
+            state = mounted;
+            if (latestRatio !== undefined) mounted.setAspectRatio(latestRatio);
         }
     });
 
     return () => {
         ratioSubscription.unsubscribe();
         mountSubscription.unsubscribe();
-        detach();
-        cropper = undefined;
     };
 };
 
@@ -100,50 +80,55 @@ const fitsPixelBudget = (width: number, height: number): boolean =>
 
 const createExporter = () => {
     let pending = 0;
-    const finish = (result: ExportResult) => {
-        pending--;
-        return result;
-    };
     return (cropper?: Cropper): Stream<ExportResult> => {
         if (pending >= MAX_PENDING_EXPORTS) {
             return Stream.of<ExportResult>({ ok: false, reason: "busy" });
         }
         pending++;
         return Stream.fromPromise(
-            encodeCrop(cropper).then(finish, () => finish({ ok: false, reason: "encoding-failed" }))
+            new Promise<ExportResult>(resolve => {
+                let finished = false;
+                const finish = (result: ExportResult) => {
+                    if (finished) return;
+                    finished = true;
+                    pending--;
+                    resolve(result);
+                };
+                try {
+                    encodeCrop(cropper, finish);
+                } catch {
+                    finish({ ok: false, reason: "encoding-failed" });
+                }
+            })
         );
     };
 };
 
-const encodeCrop = (cropper?: Cropper): Promise<ExportResult> =>
-    new Promise<ExportResult>(resolve => {
-        const source = cropper?.getCanvasData();
-        if (!cropper || source?.naturalWidth === undefined) {
-            resolve({ ok: false, reason: "not-ready" });
-            return;
-        }
-        const { width, height } = cropper.getCropBoxData();
-        if (!(width > 0 && height > 0)) {
-            resolve({ ok: false, reason: "no-crop" });
-            return;
-        }
-        const image = cropper.getImageData();
-        const crop = cropper.getData();
-        if (
-            !fitsPixelBudget(image.naturalWidth, image.naturalHeight) ||
-            !fitsPixelBudget(source.naturalWidth, source.naturalHeight) ||
-            !fitsPixelBudget(crop.width, crop.height)
-        ) {
-            resolve({ ok: false, reason: "pixel-budget-exceeded" });
-            return;
-        }
-        const canvas = drawCrop(cropper, source, image, crop) ?? cropper.getCroppedCanvas();
-        if (!canvas) {
-            resolve({ ok: false, reason: "not-ready" });
-            return;
-        }
-        canvas.toBlob(
-            blob => resolve(blob ? { ok: true, blob } : { ok: false, reason: "encoding-failed" }),
-            "image/png"
-        );
-    });
+const encodeCrop = (cropper: Cropper | undefined, finish: (result: ExportResult) => void): void => {
+    const source = cropper?.getCanvasData();
+    if (!cropper || source?.naturalWidth === undefined) {
+        finish({ ok: false, reason: "not-ready" });
+        return;
+    }
+    const { width, height } = cropper.getCropBoxData();
+    if (!(width > 0 && height > 0)) {
+        finish({ ok: false, reason: "no-crop" });
+        return;
+    }
+    const image = cropper.getImageData();
+    const crop = cropper.getData();
+    if (
+        !fitsPixelBudget(image.naturalWidth, image.naturalHeight) ||
+        !fitsPixelBudget(source.naturalWidth, source.naturalHeight) ||
+        !fitsPixelBudget(crop.width, crop.height)
+    ) {
+        finish({ ok: false, reason: "pixel-budget-exceeded" });
+        return;
+    }
+    const canvas = drawCrop(cropper, source, image, crop) ?? cropper.getCroppedCanvas();
+    if (!canvas) {
+        finish({ ok: false, reason: "not-ready" });
+        return;
+    }
+    canvas.toBlob(blob => finish(blob ? { ok: true, blob } : { ok: false, reason: "encoding-failed" }), "image/png");
+};
