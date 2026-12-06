@@ -66,6 +66,34 @@ test("exports a small PNG with the selected pixels and only one output canvas", 
     assert.deepEqual(Buffer.from(data), Buffer.alloc(64 * expected.length, expected));
 });
 
+test("releases slots immediately when direct canvas capture throws", async t => {
+    const { window, export$, results, cropper } = mountExport(t, {
+        imageData: { width: 160, naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3 },
+        canvasData: { naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3 },
+        cropBoxData: { left: 10, top: 20, width: 50, height: 30 }
+    });
+    const fallback = t.mock.method(cropper, "getCroppedCanvas");
+    const prototype = window.HTMLCanvasElement.prototype;
+    const getContext = t.mock.method(prototype, "getContext", () => ({ drawImage() {} }));
+    const failCapture = () => {
+        throw new Error("Canvas capture failed");
+    };
+    getContext.mock.mockImplementationOnce(failCapture, 0);
+    getContext.mock.mockImplementationOnce(failCapture, 1);
+    const blob = new Blob(["crop"], { type: "image/png" });
+    t.mock.method(prototype, "toBlob", callback => callback(blob));
+
+    Array.from({ length: 3 }, () => export$.shamefullySendNext(null));
+    await setImmediate();
+
+    assert.equal(fallback.mock.callCount(), 0);
+    assert.deepEqual(results, [
+        { ok: false, reason: "encoding-failed" },
+        { ok: false, reason: "encoding-failed" },
+        { ok: true, blob }
+    ]);
+});
+
 for (const [label, imageChanges, boxChanges] of [
     ["rotated", { rotate: 180 }, {}],
     ["horizontally flipped", { scaleX: -1 }, {}],
