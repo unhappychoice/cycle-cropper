@@ -13,12 +13,24 @@ export interface Sources {
 export interface Sinks {
     DOM: Stream<VNode>;
     cropper$: Stream<Cropper>;
-    crop$: Stream<Cropper.CropEvent>;
+    crop$: Stream<CropEvent>;
     cropEnd$: Stream<Cropper.CropEndEvent>;
     cropMove$: Stream<Cropper.CropMoveEvent>;
     cropStart$: Stream<Cropper.CropStartEvent>;
-    zoom$: Stream<Cropper.ZoomEvent>;
+    zoom$: Stream<ZoomEvent>;
     exportResult$: Stream<ExportResult>;
+}
+
+type CropTransform = "rotate" | "scaleX" | "scaleY";
+
+export interface CropEvent extends Omit<Cropper.CropEvent, "detail"> {
+    detail: Omit<Cropper.Data, CropTransform> & Partial<Pick<Cropper.Data, CropTransform>>;
+}
+
+export interface ZoomEvent extends Omit<Cropper.ZoomEvent, "detail"> {
+    detail: Omit<Cropper.ZoomEventData, "originalEvent"> & {
+        originalEvent: Cropper.ZoomEventData["originalEvent"] | undefined;
+    };
 }
 
 export type ExportResult =

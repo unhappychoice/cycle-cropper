@@ -136,7 +136,8 @@ const connectAspectRatio = (state$: Stream<State>, aspectRatio$: Stream<number>)
     let latestRatio: number | undefined;
 
     const ratioSubscription = aspectRatio$.subscribe({
-        next: ratio => {
+        next: selection => {
+            const ratio = Math.max(0, selection) || NaN;
             latestRatio = ratio;
             state?.setAspectRatio(ratio);
         }
