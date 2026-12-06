@@ -16,22 +16,19 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
     const cropper = new Cropper(element, {
         ...options,
         checkOrientation: skipOrientation ? false : checkOrientation,
-        error:
-            typeof error === "function"
-                ? function (this: HTMLImageElement, event) {
-                      appliedImage = undefined;
-                      if (!pendingImages) {
-                          const images: string[] = [];
-                          pendingImages = images;
-                          // Cropper stops the failed load after dispatching the error event.
-                          queueMicrotask(() => {
-                              pendingImages = undefined;
-                              images.forEach(applyImage);
-                          });
-                      }
-                      error.call(this, event);
-                  }
-                : error
+        error(this: HTMLImageElement, event) {
+            appliedImage = undefined;
+            if (!pendingImages) {
+                const images: string[] = [];
+                pendingImages = images;
+                // Cropper stops the failed load after dispatching the error event.
+                queueMicrotask(() => {
+                    pendingImages = undefined;
+                    images.forEach(applyImage);
+                });
+            }
+            if (typeof error === "function") error.call(this, event);
+        }
     });
 
     if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
