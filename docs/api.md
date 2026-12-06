@@ -1,0 +1,51 @@
+# API reference
+
+This reference describes builds from the current source. For the published npm
+release, see the [README](../README.md).
+
+`CropperComponent(sources: Sources): Sinks & { dispose(): void }` is exported
+from `cycle-cropper` along with `Sources`, `Sinks`, `Props`, and `ExportResult`.
+See the [public types](../src/interfaces.ts) for the TypeScript declarations.
+
+## Sources
+
+| Input | Type | Behavior |
+| --- | --- | --- |
+| `DOM` | `DOMSource` | Cycle.js DOM source used to find this instance's image element. |
+| `image$` | `Stream<string>` | Image URLs. Emit a new URL to replace the image. |
+| `props$` | `Stream<Props \| null \| undefined>` | Mount options. Emit `null` or `undefined` to use defaults. |
+| `aspectRatio$` | `Stream<number>` (optional) | Changes the crop ratio on the current image. Use `NaN` for free-form cropping. The latest ratio carries over to replacement images and remounts. |
+| `export$` | `Stream<unknown>` (optional) | Requests a PNG of the current crop. The emitted value is ignored. |
+
+The first mount waits for the image element and the first `props$` emission.
+Later props emissions are saved for the next mount. Use `aspectRatio$` to change
+the aspect ratio while the image stays mounted.
+
+## Sinks
+
+| Output | Type | Behavior |
+| --- | --- | --- |
+| `DOM` | `Stream<VNode>` | Place this node in your app's DOM sink to render the cropper. |
+| `cropper$` | `Stream<Cropper>` | Emits the Cropper.js instance when it is created. Image loading can still be in progress. |
+| `crop$` | `Stream<CropEvent>` | Crop updates. The `rotate`, `scaleX`, and `scaleY` detail fields depend on whether rotation and scaling are enabled. |
+| `cropStart$` | `Stream<Cropper.CropStartEvent>` | Start of a crop interaction. |
+| `cropMove$` | `Stream<Cropper.CropMoveEvent>` | Movement during a crop interaction. |
+| `cropEnd$` | `Stream<Cropper.CropEndEvent>` | End of a crop interaction. |
+| `zoom$` | `Stream<ZoomEvent>` | Zoom events. Programmatic zoom can emit a detail with `originalEvent` set to `undefined`. |
+| `exportResult$` | `Stream<ExportResult>` | Consume this stream to process export requests and receive results as they finish. |
+
+An export result is `{ ok: true, blob }` for a PNG or `{ ok: false, reason }`
+for a failure. See [Export a PNG on demand](../README.md#export-a-png-on-demand)
+for the failure reasons, limits, and a usage example.
+
+Call `dispose()` when removing or replacing a component instance to release its
+subscriptions to `image$` and `aspectRatio$`.
+
+## Options
+
+`Props` accepts [Cropper.js 1.x options](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
+except for `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom`. Subscribe to
+the corresponding sinks to handle those events.
+
+- `checkOrientation` defaults to `false`. Set it to `true` to enable EXIF orientation handling.
+- `wheelZoomRation` is a deprecated alias for `wheelZoomRatio`. If both are present, `wheelZoomRatio` takes precedence.
