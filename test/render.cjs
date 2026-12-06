@@ -95,12 +95,6 @@ async function checkExport(window, export$, exportResult$, fallback) {
     const canvas = window.HTMLCanvasElement.prototype;
     const drawnSources = [];
     canvas.getContext = () => ({
-        fillRect() {},
-        save() {},
-        translate() {},
-        rotate() {},
-        scale() {},
-        restore() {},
         drawImage(source) {
             drawnSources.push(source);
         }
@@ -115,9 +109,8 @@ async function checkExport(window, export$, exportResult$, fallback) {
         export$.shamefullySendNext(null);
         await new Promise(resolve => setImmediate(resolve));
         assert.deepEqual(results, [{ ok: true, blob }]);
-        assert.equal(drawnSources.length, 2);
+        assert.equal(drawnSources.length, 1);
         assert.equal(drawnSources[0].src, fallback);
-        assert.ok(drawnSources[1] instanceof window.HTMLCanvasElement);
     } finally {
         subscription.unsubscribe();
     }

@@ -28,14 +28,16 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
     const mount$ = Stream.combine(actions.onImageElementLoaded$, props$).compose(
         dropRepeats(([previous], [current]) => previous === current)
     );
-    const image$ = Stream.merge<string | undefined>(
-        actions.onImageChanged$.endWhen(disposed$).map<string | undefined>(image => image),
-        disposed$.map<string | undefined>(() => undefined)
-    ).startWith(undefined);
+    const image$ = actions.onImageChanged$.map<string | undefined>(image => image).startWith(undefined);
+    const updates$ = Stream.merge(
+        Stream.combine(image$, mount$).endWhen(disposed$),
+        disposed$.map(() => undefined)
+    );
 
-    return Stream.combine(image$, mount$)
+    return updates$
         .fold(
-            ({ state, element: previousElement, hasMounted }, [image, [element, props]]) => {
+            ({ state, element: previousElement, hasMounted }, update) => {
+                const [image, [element, props] = []] = update ?? [];
                 if (element === previousElement) {
                     state.replaceImage?.(image);
                     return { state, element, hasMounted };
