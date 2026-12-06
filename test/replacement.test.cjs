@@ -42,6 +42,44 @@ const setup = (t, export$, { initialImage, aspectRatio$, ...props } = {}) => {
     return { window, document, element, image$, sinks, currentCropper: () => cropper, error };
 };
 
+test("readies a valid replacement on the same element after mounting with a malformed JPEG", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const Cropper = require("cropperjs");
+    const destroy = t.mock.method(Cropper.prototype, "destroy");
+    const element = document.querySelector("#cropper-image");
+    const replacements$ = Stream.never();
+    const sinks = CropperComponent({
+        DOM: {},
+        image$: Stream.merge(Stream.of("data:image/jpeg;base64,A"), replacements$),
+        props$: Stream.of({ checkOrientation: true })
+    });
+    const croppers = [];
+    const errors = [];
+    sinks.cropper$.addListener({ next: cropper => croppers.push(cropper), error: error => errors.push(error) });
+    const ready = t.mock.fn();
+    element.addEventListener("ready", ready);
+
+    assert.doesNotThrow(() => mountImage(sinks, element));
+    assert.deepEqual(errors, []);
+    assert.equal(destroy.mock.callCount(), 1);
+    assert.equal(croppers.length, 1);
+    const [cropper] = croppers;
+    assert.notEqual(cropper, destroy.mock.calls[0].this);
+    assert.equal(cropper, element.cropper);
+    assert.equal(ready.mock.callCount(), 0);
+
+    const validUrl =
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
+    replacements$.shamefullySendNext(validUrl);
+    assert.equal(element.src, validUrl);
+    cropper.image.dispatchEvent(new window.Event("load"));
+    cropper.sizingImage.width = 320;
+    cropper.sizingImage.height = 240;
+    cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(cropper.ready, true);
+});
+
 test("retries the same URL after a clone load failure without an error callback", async t => {
     const { window, element, image$, currentCropper } = setup(t, undefined, { error: undefined });
     const cropper = currentCropper();

@@ -10,7 +10,7 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
         appliedImage = replaceImage(cropper, image, appliedImage);
     };
 
-    const cropper = new Cropper(element, {
+    const cropperOptions: Cropper.Options = {
         ...options,
         error(this: HTMLImageElement, event) {
             appliedImage = undefined;
@@ -25,7 +25,20 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
             }
             if (typeof error === "function") error.call(this, event);
         }
-    });
+    };
+
+    let cropper: Cropper;
+    try {
+        cropper = new Cropper(element, cropperOptions);
+    } catch (error) {
+        // Cropper attaches itself before loading the initial image.
+        const partial = (element as HTMLImageElement & { cropper?: Cropper }).cropper;
+        if (!partial) throw error;
+        destroyCropper(partial);
+        element.removeAttribute("src");
+        appliedImage = undefined;
+        cropper = new Cropper(element, cropperOptions);
+    }
 
     observeSizingErrors(cropper, () => {
         appliedImage = undefined;
