@@ -246,6 +246,86 @@ test("exports only a positive crop and rejects saves before selection and after 
     assert.deepEqual(drawImage.mock.calls[0].arguments.slice(1), [20, 30, 80, 60, 0, 0, 80, 60]);
 });
 
+for (const replace of [false, true]) {
+    test(`publishes and exports the latest queued ratio on the first crop of ${replace ? "an image replacement" : "an initial load"}`, async t => {
+        const { window, document, CropperComponent } = setupDOM(t);
+        const element = document.querySelector("#cropper-image");
+        Object.defineProperties(element.parentNode, {
+            offsetWidth: { value: 320 },
+            offsetHeight: { value: 240 }
+        });
+        const image$ = Stream.never();
+        const aspectRatio$ = Stream.never();
+        const export$ = Stream.never();
+        const ready = t.mock.fn();
+        const sinks = CropperComponent({
+            DOM: {},
+            image$: image$.startWith("first.png"),
+            aspectRatio$,
+            export$,
+            props$: Stream.of({ autoCrop: true, aspectRatio: 1, ready })
+        });
+        t.after(() => sinks.dispose());
+        let cropper;
+        sinks.cropper$.addListener({ next: value => (cropper = value) });
+        mountImage(sinks, element);
+        const loadImage = () => {
+            cropper.image.dispatchEvent(new window.Event("load"));
+            cropper.sizingImage.width = 320;
+            cropper.sizingImage.height = 240;
+            cropper.sizingImage.dispatchEvent(new window.Event("load"));
+        };
+
+        assert.equal(cropper.image.getAttribute("src"), "first.png");
+        if (replace) loadImage();
+
+        const canvas = window.HTMLCanvasElement.prototype;
+        const noop = () => {};
+        t.mock.method(canvas, "getContext", () => ({
+            drawImage: noop,
+            fillRect: noop,
+            save: noop,
+            translate: noop,
+            rotate: noop,
+            scale: noop,
+            restore: noop
+        }));
+        const blob = new Blob(["crop"], { type: "image/png" });
+        const dimensions = [];
+        t.mock.method(canvas, "toBlob", function (callback, type) {
+            assert.equal(type, "image/png");
+            dimensions.push([this.width, this.height]);
+            callback(blob);
+        });
+        const results = [];
+        sinks.exportResult$.addListener({ next: result => results.push(result) });
+        const crops = [];
+        sinks.crop$.addListener({
+            next: ({ detail }) => {
+                crops.push(detail);
+                if (crops.length === 1) export$.shamefullySendNext(null);
+            }
+        });
+
+        if (replace) image$.shamefullySendNext("replacement.png");
+        aspectRatio$.shamefullySendNext(4 / 3);
+        aspectRatio$.shamefullySendNext(16 / 9);
+        assert.deepEqual(crops, []);
+
+        loadImage();
+        assert.equal(crops.length, 1);
+        const [{ width, height }] = crops;
+        assert.ok(Math.abs(width / height - 16 / 9) < 0.001);
+        assert.deepEqual(dimensions, [[Math.floor(width), Math.floor(height)]]);
+        const readyCall = ready.mock.calls.at(-1);
+        assert.equal(ready.mock.callCount(), replace ? 2 : 1);
+        assert.equal(readyCall.this, element);
+        assert.equal(readyCall.arguments[0].type, "ready");
+        await setImmediate();
+        assert.deepEqual(results, [{ ok: true, blob }]);
+    });
+}
+
 function setupRatioSelection(t) {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
@@ -257,7 +337,7 @@ function setupRatioSelection(t) {
         props$: Stream.of({ aspectRatio: 1 }),
         aspectRatio$
     });
-    const { cropper$, dispose } = sinks;
+    const { cropper$, crop$, dispose } = sinks;
     let cropper;
     cropper$.addListener({ next: value => (cropper = value) });
     mountImage(sinks, element);
@@ -282,6 +362,7 @@ function setupRatioSelection(t) {
         aspectRatio$,
         sinks,
         dispose,
+        crop$,
         currentCropper: () => cropper,
         selectRatio,
         loadImage,
@@ -289,23 +370,56 @@ function setupRatioSelection(t) {
     };
 }
 
-test("applies the latest ratio selected while disabled when the replacement is ready", t => {
-    const { element, image$, currentCropper, selectRatio, loadImage, ratio, dispose } = setupRatioSelection(t);
+test("applies the latest disabled ratio on enable and resumes crop notifications on the same image", t => {
+    const { element, image$, crop$, currentCropper, selectRatio, loadImage, ratio, dispose } = setupRatioSelection(t);
+    t.after(dispose);
+    image$.shamefullySendNext("first.png");
+    loadImage();
+    const cropper = currentCropper();
+    const crops = [];
+    crop$.addListener({ next: ({ detail: { width, height } }) => crops.push(width / height) });
+
+    cropper.disable();
+    selectRatio(4 / 3);
+    selectRatio(16 / 9);
+    assert.deepEqual(crops, []);
+    assert.equal(cropper.options.aspectRatio, 1);
+
+    assert.equal(cropper.enable(), cropper);
+    assert.equal(crops.length, 1);
+    assert.ok(Math.abs(crops[0] - 16 / 9) < 0.001);
+    assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
+
+    selectRatio(1);
+    assert.deepEqual(crops.slice(1), [1]);
+    assert.equal(ratio(), 1);
+    assert.equal(element.getAttribute("src"), "first.png");
+    assert.equal(currentCropper(), cropper);
+});
+
+test("carries the ratio selected while disabled over to the first crop of the replacement", t => {
+    const { element, image$, crop$, currentCropper, selectRatio, loadImage, ratio, dispose } = setupRatioSelection(t);
     t.after(dispose);
     image$.shamefullySendNext("first.png");
     loadImage();
     assert.equal(ratio(), 1);
 
     const cropper = currentCropper();
+    const setAspectRatio = t.mock.method(cropper, "setAspectRatio");
     cropper.disable();
     selectRatio(4 / 3);
     selectRatio(16 / 9);
+    assert.equal(setAspectRatio.mock.callCount(), 0);
     cropper.enable();
 
+    const crops = [];
+    crop$.addListener({ next: ({ detail: { width, height } }) => crops.push(width / height) });
     image$.shamefullySendNext("second.png");
     loadImage();
     assert.equal(element.getAttribute("src"), "second.png");
     assert.equal(currentCropper(), cropper);
+    assert.equal(crops.length, 1);
+    assert.ok(Math.abs(crops[0] - 16 / 9) < 0.001);
     assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
 });
 
@@ -355,9 +469,7 @@ test("switches the active crop ratio and carries the latest preset over to repla
     loadImage();
     assert.ok(Number.isNaN(currentCropper().options.aspectRatio));
 
-    const removeListener = t.mock.method(remounted, "removeEventListener");
     dispose();
-    assert.equal(removeListener.mock.calls[0].arguments[0], "ready");
 });
 
 test("disposing during image load drops pending and subsequent aspect ratios", t => {

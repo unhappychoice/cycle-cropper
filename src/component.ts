@@ -47,42 +47,26 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
 };
 
-type MountedCropper = Cropper & { element: HTMLElement; ready: boolean; disabled: boolean };
-
 const connectAspectRatio = (state$: Stream<State>, aspectRatio$: Stream<number>): (() => void) => {
-    let cropper: MountedCropper | undefined;
+    let state: State | undefined;
     let latestRatio: number | undefined;
-    let pendingRatio: number | undefined;
-    const applyRatio = () => {
-        if (!cropper?.ready || cropper.disabled || pendingRatio === undefined) return;
-        const ratio = pendingRatio;
-        pendingRatio = undefined;
-        cropper.setAspectRatio(ratio);
-    };
-    const detach = () => cropper?.element.removeEventListener("ready", applyRatio);
 
     const ratioSubscription = aspectRatio$.subscribe({
         next: ratio => {
             latestRatio = ratio;
-            pendingRatio = ratio;
-            applyRatio();
+            state?.setAspectRatio(ratio);
         }
     });
     const mountSubscription = state$.subscribe({
-        next: state => {
-            detach();
-            cropper = state.cropper as MountedCropper | undefined;
-            pendingRatio = latestRatio;
-            cropper?.element.addEventListener("ready", applyRatio);
-            applyRatio();
+        next: mounted => {
+            state = mounted;
+            if (latestRatio !== undefined) mounted.setAspectRatio(latestRatio);
         }
     });
 
     return () => {
         ratioSubscription.unsubscribe();
         mountSubscription.unsubscribe();
-        detach();
-        cropper = undefined;
     };
 };
 
