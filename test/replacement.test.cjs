@@ -41,6 +41,40 @@ const setup = (t, export$, { initialImage, ...props } = {}) => {
     return { window, document, element, image$, sinks, currentCropper: () => cropper, error };
 };
 
+test("retries the same URL after a clone load failure without an error callback", async t => {
+    const { window, element, image$, currentCropper } = setup(t, undefined, { error: undefined });
+    const cropper = currentCropper();
+    const ready = t.mock.fn();
+    const replace = t.mock.method(cropper, "replace");
+    element.addEventListener("ready", ready);
+
+    const url = "retry.png";
+    image$.shamefullySendNext(url);
+    const failedClone = cropper.image;
+    failedClone.dispatchEvent(new window.Event("error"));
+    assert.equal(failedClone.isConnected, false);
+    assert.equal(ready.mock.callCount(), 0);
+
+    image$.shamefullySendNext(url);
+    await Promise.resolve();
+    assert.equal(replace.mock.callCount(), 2);
+    const retryClone = cropper.image;
+    assert.notEqual(retryClone, failedClone);
+    assert.equal(retryClone.getAttribute("src"), url);
+    retryClone.dispatchEvent(new window.Event("load"));
+    const sizingImage = cropper.sizingImage;
+    sizingImage.width = 320;
+    sizingImage.height = 240;
+    sizingImage.dispatchEvent(new window.Event("load"));
+
+    assert.equal(cropper.ready, true);
+    assert.equal(ready.mock.callCount(), 1);
+    image$.shamefullySendNext(url);
+    assert.equal(replace.mock.callCount(), 2);
+    assert.equal(cropper.image, retryClone);
+    assert.equal(ready.mock.callCount(), 1);
+});
+
 test("applies saved crop data when the first image becomes ready", t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
     const { window, image$, currentCropper } = setup(t, undefined, { data: savedCrop, autoCrop: true });
