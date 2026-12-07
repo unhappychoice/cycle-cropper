@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const childProcess = require("node:child_process");
-const { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } = require("node:fs");
+const fs = require("node:fs");
+const { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } = fs;
 const { createRequire } = require("node:module");
 const path = require("node:path");
 const test = require("node:test");
@@ -44,6 +45,7 @@ test("peer checks isolate consumers and reuse only the configured cache across r
         if (args[0] === "pack") {
             workspace = args[args.indexOf("--pack-destination") + 1];
             assert.deepEqual(readdirSync(workspace), []);
+            writeFileSync(path.join(workspace, "cycle-cropper.tgz"), "packed");
             return JSON.stringify([{ filename: "cycle-cropper.tgz" }]);
         }
         if (args[0] !== "install") return;
@@ -51,11 +53,16 @@ test("peer checks isolate consumers and reuse only the configured cache across r
         assert.equal(env.npm_config_cache, expectedCache);
         assert.deepEqual(readdirSync(cwd), ["package.json"]);
         assert.equal(path.dirname(cwd), workspace);
-        assert.ok(args.includes(path.join(workspace, "cycle-cropper.tgz")));
+        const tarball = path.join(workspace, "cycle-cropper.tgz");
+        assert.ok(args.includes(tarball));
+        assert.ok(existsSync(tarball));
+        installs.forEach(previous => assert.equal(existsSync(previous), false));
+        if (installs.length > 0) assert.ok(existsSync(path.join(expectedCache, "download")));
         assert.ok(args.includes(`jsdom@${devDependencies.jsdom}`));
         assert.equal(args.includes("--prefer-offline"), expectedCache === cache);
         mkdirSync(expectedCache, { recursive: true });
         writeFileSync(path.join(expectedCache, "download"), "cached");
+        mkdirSync(path.join(cwd, "node_modules"));
         installs.push(cwd);
         const runVersion = args.find(arg => arg.startsWith("@cycle/run@")).slice("@cycle/run@".length);
         if (!satisfies(runVersion, runRange)) {
@@ -82,6 +89,42 @@ test("peer checks isolate consumers and reuse only the configured cache across r
     });
     assert.equal(new Set(workspaces).size, 3);
     assert.ok(existsSync(cachedDownload));
+});
+
+test("peer checks remove the consumer before the workspace when a check fails", t => {
+    let workspace;
+    let failedConsumer;
+    const failure = new Error("Type check failed");
+    const runRange = peerDependencies["@cycle/run"];
+    const remove = t.mock.method(fs, "rmSync");
+    t.mock.method(childProcess, "execFileSync", (command, args, { cwd }) => {
+        if (args[0] === "pack") {
+            workspace = args[args.indexOf("--pack-destination") + 1];
+            return JSON.stringify([{ filename: "cycle-cropper.tgz" }]);
+        }
+        if (command !== "npm") {
+            failedConsumer = cwd;
+            throw failure;
+        }
+        const runVersion = args.find(arg => arg.startsWith("@cycle/run@")).slice("@cycle/run@".length);
+        if (!satisfies(runVersion, runRange)) {
+            throw Object.assign(new Error("Peer dependency conflict"), {
+                stderr: `npm error ERESOLVE peer @cycle/run@"${runRange}" from cycle-cropper@1.1.18`
+            });
+        }
+        mkdirSync(path.join(cwd, "node_modules"));
+    });
+
+    delete require.cache[script];
+    assert.throws(
+        () => require(script),
+        error => error === failure
+    );
+    assert.deepEqual(
+        remove.mock.calls.slice(-2).map(call => call.arguments[0]),
+        [failedConsumer, workspace]
+    );
+    assert.equal(existsSync(failedConsumer), false);
 });
 
 test("peer checks follow the minimum in the declared range", t => {
