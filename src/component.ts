@@ -17,6 +17,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const imageElement$ = Stream.never<HTMLImageElement | undefined>();
     const actions = intent(sources, imageElement$.startWith(undefined));
     const disposed$ = Stream.never<void>();
+    let disposed = false;
     const state$ = model(actions, disposed$.take(1));
     const vdom$ = view(imageSelector, element => imageElement$.shamefullySendNext(element));
 
@@ -30,15 +31,20 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const zoom$ = state$.map(state => state.zoom$).flatten();
     const exportCrop = createExporter();
     const exports$ = (sources.export$ || Stream.empty())
+        .endWhen(disposed$)
         .compose(sampleCombine(state$))
+        .filter(() => !disposed)
         .map(([, state]) => exportCrop(state.cropper));
     // Deliver results only to the subscription cycle that accepted each request.
-    const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
+    const exportResult$ = Stream.of(exports$)
+        .map(requests$ => (disposed ? Stream.empty<ExportResult>() : flattenConcurrently(requests$)))
+        .flatten();
 
     const disconnectAspectRatio = sources.aspectRatio$ && connectAspectRatio(state$, sources.aspectRatio$);
     state$.addListener({});
 
     const dispose = () => {
+        disposed = true;
         disconnectAspectRatio?.();
         disposed$.shamefullySendNext();
     };
