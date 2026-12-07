@@ -139,12 +139,12 @@ const deferCropReplacements = (
     { cropper, replaceImage }: ReturnType<typeof createCropper>,
     isEmittingCrop: () => boolean
 ): ((image: string | undefined) => void) => {
-    const pending: string[] = [];
+    let pendingImage: string | undefined;
     let task: ReturnType<typeof setTimeout> | undefined;
     let destroyed = false;
     const clearPending = () => {
         clearTimeout(task);
-        pending.length = 0;
+        pendingImage = undefined;
         task = undefined;
     };
     const destroy = cropper.destroy;
@@ -154,9 +154,10 @@ const deferCropReplacements = (
         return destroy.call(this);
     };
     const flush = () => {
-        for (const image of pending) replaceImage(image);
-        pending.length = 0;
+        const image = pendingImage;
+        pendingImage = undefined;
         task = undefined;
+        replaceImage(image);
     };
 
     return image => {
@@ -164,7 +165,7 @@ const deferCropReplacements = (
             clearPending();
         } else if (isEmittingCrop() || task !== undefined) {
             if (destroyed) return;
-            pending.push(image);
+            pendingImage = image;
             // Let Cropper.js finish its build and dispatch ready before replacing the image.
             task ??= setTimeout(flush, 0);
             return;
