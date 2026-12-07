@@ -44,6 +44,7 @@ test("peer checks isolate consumers and reuse only the configured cache across r
         if (args[0] === "pack") {
             workspace = args[args.indexOf("--pack-destination") + 1];
             assert.deepEqual(readdirSync(workspace), []);
+            writeFileSync(path.join(workspace, "cycle-cropper.tgz"), "packed");
             return JSON.stringify([{ filename: "cycle-cropper.tgz" }]);
         }
         if (args[0] !== "install") return;
@@ -51,11 +52,16 @@ test("peer checks isolate consumers and reuse only the configured cache across r
         assert.equal(env.npm_config_cache, expectedCache);
         assert.deepEqual(readdirSync(cwd), ["package.json"]);
         assert.equal(path.dirname(cwd), workspace);
-        assert.ok(args.includes(path.join(workspace, "cycle-cropper.tgz")));
+        installs.forEach(previous => assert.equal(existsSync(previous), false, previous));
+        const tarball = path.join(workspace, "cycle-cropper.tgz");
+        assert.ok(args.includes(tarball));
+        assert.ok(existsSync(tarball));
+        if (installs.length > 0) assert.ok(existsSync(path.join(expectedCache, "download")));
         assert.ok(args.includes(`jsdom@${devDependencies.jsdom}`));
         assert.equal(args.includes("--prefer-offline"), expectedCache === cache);
         mkdirSync(expectedCache, { recursive: true });
         writeFileSync(path.join(expectedCache, "download"), "cached");
+        mkdirSync(path.join(cwd, "node_modules"));
         installs.push(cwd);
         const runVersion = args.find(arg => arg.startsWith("@cycle/run@")).slice("@cycle/run@".length);
         if (!satisfies(runVersion, runRange)) {
