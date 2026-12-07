@@ -43,9 +43,13 @@ test("replays the cropper only while its image is mounted", () => {
     const { props$, sinks, croppers } = setup();
     const mounted = [];
     const unmounted = [];
+    const firstImage = {};
+    const secondImage = {};
     props$.shamefullySendNext({});
-    mountImage(sinks, {});
+    assert.deepEqual(croppers, []);
+    mountImage(sinks, firstImage);
     const firstCropper = croppers[0];
+    assert.equal(firstCropper.element, firstImage);
 
     sinks.cropper$.addListener({ next: cropper => mounted.push(cropper) });
     assert.deepEqual(mounted, [firstCropper]);
@@ -55,8 +59,9 @@ test("replays the cropper only while its image is mounted", () => {
     sinks.cropper$.addListener({ next: cropper => unmounted.push(cropper) });
     assert.deepEqual(unmounted, []);
 
-    mountImage(sinks, {});
+    mountImage(sinks, secondImage);
     const secondCropper = croppers[1];
+    assert.equal(secondCropper.element, secondImage);
     assert.notEqual(secondCropper, firstCropper);
     assert.deepEqual(croppers, [firstCropper, secondCropper]);
     assert.deepEqual(mounted, [firstCropper, secondCropper]);
