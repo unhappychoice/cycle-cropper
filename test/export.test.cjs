@@ -66,7 +66,7 @@ test("exports a small PNG with the selected pixels and only one output canvas", 
     assert.deepEqual(Buffer.from(data), Buffer.alloc(64 * expected.length, expected));
 });
 
-test("releases slots immediately when direct canvas capture throws", async t => {
+test("releases slots immediately when a direct crop cannot get a canvas context", async t => {
     const { window, export$, results, cropper } = mountExport(t, {
         imageData: { width: 160, naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3 },
         canvasData: { naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3 },
@@ -79,7 +79,7 @@ test("releases slots immediately when direct canvas capture throws", async t => 
         throw new Error("Canvas capture failed");
     };
     getContext.mock.mockImplementationOnce(failCapture, 0);
-    getContext.mock.mockImplementationOnce(failCapture, 1);
+    getContext.mock.mockImplementationOnce(() => null, 1);
     const blob = new Blob(["crop"], { type: "image/png" });
     t.mock.method(prototype, "toBlob", callback => callback(blob));
 
