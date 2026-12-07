@@ -16,8 +16,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const imageSelector = `#cropper-image-${++nextImageId}`;
     const imageElement$ = Stream.never<HTMLImageElement | undefined>();
     const actions = intent(sources, imageElement$.startWith(undefined));
-    const disposed$ = Stream.never<void>();
-    const state$ = model(actions, disposed$.take(1));
+    const { state$, dispose: disposeModel } = model(actions);
     const vdom$ = view(imageSelector, element => imageElement$.shamefullySendNext(element));
 
     const cropper$ = createMountedStream(
@@ -40,7 +39,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
 
     const dispose = () => {
         disconnectAspectRatio?.();
-        disposed$.shamefullySendNext();
+        disposeModel();
     };
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };

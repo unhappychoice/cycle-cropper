@@ -14,7 +14,18 @@ export interface State extends EventSinks {
     replaceImage?: (image: string | undefined) => void;
 }
 
-export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> => {
+export const model = (actions: Actions): { state$: Stream<State>; dispose(): void } => {
+    const disposal$ = Stream.never<void>();
+    const disposed$ = disposal$.take(1);
+    // Keep the mounted instance available even if an input error resets the fold.
+    let mounted: State | undefined;
+    const destroyMounted = () => {
+        const previous = mounted;
+        mounted = undefined;
+        previous?.replaceImage?.(undefined);
+        if (previous?.cropper) destroyCropper(previous.cropper);
+    };
+
     const props$ = actions.onPropsLoaded$
         .map(props => props ?? undefined)
         .fold(
@@ -38,7 +49,7 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
         disposed$.map(() => undefined)
     );
 
-    return updates$
+    const state$ = updates$
         .fold(
             ({ state, element: previousElement, hasMounted }, update) => {
                 const [image, [element, props] = []] = update ?? [];
@@ -47,18 +58,15 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
                     return { state, element, hasMounted };
                 }
 
-                state.replaceImage?.(undefined);
-                if (state.cropper) destroyCropper(state.cropper);
+                destroyMounted();
                 const options = hasMounted ? props?.latest : props?.first;
                 if (element && options?.data && image === undefined) {
                     return { state: state.cropper ? createState() : state, element: undefined, hasMounted };
                 }
 
-                return {
-                    state: createState(element, options, image),
-                    element,
-                    hasMounted: hasMounted || element !== undefined
-                };
+                const next = createState(element, options, image);
+                if (next.cropper) mounted = next;
+                return { state: next, element, hasMounted: hasMounted || element !== undefined };
             },
             { state: createState(), element: undefined as HTMLImageElement | undefined, hasMounted: false }
         )
@@ -66,6 +74,14 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
         .compose(dropRepeats())
         .compose(state$ => Stream.merge(state$, Stream.never<State>()))
         .remember();
+
+    return {
+        state$,
+        dispose() {
+            disposal$.shamefullySendNext();
+            destroyMounted();
+        }
+    };
 };
 
 const createState = (element?: HTMLImageElement, props?: Props, image?: string): State => {
