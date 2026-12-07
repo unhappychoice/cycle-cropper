@@ -1,7 +1,7 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
-import { createCropper, destroyCropper } from "./cropper";
+import { createCropper } from "./cropper";
 import { Actions } from "./intent";
 import { CropEvent, Props, Sinks, ZoomEvent } from "./interfaces";
 import { toCropperOptions } from "./options";
@@ -12,6 +12,7 @@ export interface State extends EventSinks {
     cropper?: Cropper;
     setAspectRatio: (ratio: number) => void;
     replaceImage?: (image: string | undefined) => void;
+    destroy?: () => void;
 }
 
 export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> => {
@@ -48,7 +49,7 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
                 }
 
                 state.replaceImage?.(undefined);
-                if (state.cropper) destroyCropper(state.cropper);
+                state.destroy?.();
                 const options = hasMounted ? props?.latest : props?.first;
                 if (element && options?.data && image === undefined) {
                     return { state: state.cropper ? createState() : state, element: undefined, hasMounted };
@@ -132,7 +133,17 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     };
 
     const replaceImage = mounted && deferCropReplacements(mounted, () => cropDepth > 0);
-    return { cropper, replaceImage, setAspectRatio, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
+    return {
+        cropper,
+        replaceImage,
+        destroy: mounted?.destroy,
+        setAspectRatio,
+        crop$,
+        cropEnd$,
+        cropMove$,
+        cropStart$,
+        zoom$
+    };
 };
 
 const deferCropReplacements = (

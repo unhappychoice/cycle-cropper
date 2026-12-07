@@ -51,6 +51,10 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
     boundOrientationRequest(cropper);
     return {
         cropper,
+        destroy: () => {
+            if (pendingImages) queueMicrotask(() => destroyCropper(cropper));
+            else destroyCropper(cropper);
+        },
         replaceImage: (image: string | undefined) => {
             if (image === undefined) {
                 if (pendingImages) pendingImages.length = 0;
@@ -63,7 +67,7 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
     };
 };
 
-export const destroyCropper = (cropper: Cropper): void => cancelSizing(cropper, () => cropper.destroy());
+const destroyCropper = (cropper: Cropper): void => cancelSizing(cropper, () => cropper.destroy());
 
 const replaceImage = (cropper: Cropper, url: string, appliedImage: string | undefined): string | undefined => {
     const { disabled } = cropper as Cropper & { disabled?: boolean };
