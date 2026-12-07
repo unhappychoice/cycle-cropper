@@ -27,13 +27,17 @@ the aspect ratio while the image stays mounted.
 | Output | Type | Behavior |
 | --- | --- | --- |
 | `DOM` | `Stream<VNode>` | Place this node in your app's DOM sink to render the cropper. |
-| `cropper$` | `Stream<Cropper>` | Emits the Cropper.js instance when it is created. Image loading can still be in progress. |
+| `cropper$` | `Stream<CropperInstance>` | Emits the Cropper.js instance when it is created. Image loading can still be in progress. |
 | `crop$` | `Stream<CropEvent>` | Crop updates. The `rotate`, `scaleX`, and `scaleY` detail fields depend on whether rotation and scaling are enabled. |
 | `cropStart$` | `Stream<Cropper.CropStartEvent>` | Start of a crop interaction. |
 | `cropMove$` | `Stream<Cropper.CropMoveEvent>` | Movement during a crop interaction. |
 | `cropEnd$` | `Stream<Cropper.CropEndEvent>` | End of a crop interaction. |
 | `zoom$` | `Stream<ZoomEvent>` | Zoom events. Programmatic zoom can emit a detail with `originalEvent` set to `undefined`. |
 | `exportResult$` | `Stream<ExportResult>` | Consume this stream to process export requests and receive results as they finish. |
+
+`getCroppedCanvas()` can return `null` while the image is loading. Check its
+return value before reading canvas properties, or wait for the current image's
+`ready` callback in `props$` before requesting the canvas.
 
 An export result is `{ ok: true, blob }` for a PNG or `{ ok: false, reason }`
 for a failure. See [Export a PNG on demand](../README.md#export-a-png-on-demand)

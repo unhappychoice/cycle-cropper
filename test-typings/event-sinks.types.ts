@@ -5,6 +5,16 @@ import { Stream } from "xstream";
 declare const sources: Sources;
 const sinks = CropperComponent(sources);
 
+export const canvasWidth$: Stream<number | undefined> = sinks.cropper$.map(
+    cropper => cropper.getCroppedCanvas({ width: 100 })?.width
+);
+
+// @ts-expect-error The cropped canvas can be unavailable.
+sinks.cropper$.map(cropper => cropper.getCroppedCanvas().width);
+
+// @ts-expect-error Chaining a Cropper method preserves the nullable canvas type.
+sinks.cropper$.map(cropper => cropper.reset().getCroppedCanvas().width);
+
 export const cropWidth$: Stream<number> = sinks.crop$.map(event => event.detail.width);
 export const cropHeight$: Stream<number> = sinks.crop$.map(event => event.detail.height);
 export const cropEndAction$: Stream<Cropper.Action> = sinks.cropEnd$.map(event => event.detail.action);

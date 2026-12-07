@@ -12,7 +12,7 @@ export interface Sources {
 
 export interface Sinks {
     DOM: Stream<VNode>;
-    cropper$: Stream<Cropper>;
+    cropper$: Stream<CropperInstance>;
     crop$: Stream<CropEvent>;
     cropEnd$: Stream<Cropper.CropEndEvent>;
     cropMove$: Stream<Cropper.CropMoveEvent>;
@@ -20,6 +20,16 @@ export interface Sinks {
     zoom$: Stream<ZoomEvent>;
     exportResult$: Stream<ExportResult>;
 }
+
+export interface CropperInstance extends CropperMethods {
+    getCroppedCanvas(options?: Cropper.GetCroppedCanvasOptions): HTMLCanvasElement | null;
+}
+
+type CropperMethods = {
+    [Method in Exclude<keyof Cropper, "getCroppedCanvas">]: Cropper[Method] extends (...args: infer Args) => Cropper
+        ? (...args: Args) => CropperInstance
+        : Cropper[Method];
+};
 
 type CropTransform = "rotate" | "scaleX" | "scaleY";
 
