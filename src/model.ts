@@ -151,6 +151,7 @@ const deferCropReplacements = (
     cropper.destroy = function () {
         destroyed = true;
         clearPending();
+        replaceImage(undefined);
         return destroy.call(this);
     };
     const flush = () => {
@@ -160,10 +161,10 @@ const deferCropReplacements = (
     };
 
     return image => {
+        if (destroyed) return;
         if (image === undefined) {
             clearPending();
         } else if (isEmittingCrop() || task !== undefined) {
-            if (destroyed) return;
             pending.push(image);
             // Let Cropper.js finish its build and dispatch ready before replacing the image.
             task ??= setTimeout(flush, 0);
