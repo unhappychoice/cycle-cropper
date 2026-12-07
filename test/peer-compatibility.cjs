@@ -26,9 +26,18 @@ const cacheFlags = cache ? ["--prefer-offline"] : [];
 const compiler = path.join(root, "node_modules", ".bin", "tsc");
 const versions = ["22.2.0", "22.3.0", "22.4.0", "22.6.0", "22.7.0", "22.8.0", "23.0.0", "23.1.0"];
 
-function installConsumer(tarball, domVersion, runVersion, stdio) {
+function withConsumer(tarball, domVersion, runVersion, stdio, check = () => {}) {
     const cwd = path.join(workspace, `dom-${domVersion}-run-${runVersion}`);
     mkdirSync(cwd);
+    try {
+        installConsumer(cwd, tarball, domVersion, runVersion, stdio);
+        check(cwd);
+    } finally {
+        rmSync(cwd, { recursive: true, force: true });
+    }
+}
+
+function installConsumer(cwd, tarball, domVersion, runVersion, stdio) {
     writeFileSync(
         path.join(cwd, "package.json"),
         JSON.stringify({
@@ -51,7 +60,6 @@ function installConsumer(tarball, domVersion, runVersion, stdio) {
         ],
         { cwd, env, stdio, encoding: "utf8" }
     );
-    return cwd;
 }
 
 try {
@@ -62,7 +70,7 @@ try {
     rejectedRunVersions.forEach(version => {
         console.log(`Checking that @cycle/run@${version} is rejected`);
         assert.throws(
-            () => installConsumer(tarball, "23.1.0", version, "pipe"),
+            () => withConsumer(tarball, "23.1.0", version, "pipe"),
             error => {
                 assert.match(error.stderr ?? "", /\bERESOLVE\b/);
                 assert.match(error.stderr, /peer @cycle\/run@"[^"\r\n]+" from cycle-cropper@/);
@@ -72,15 +80,18 @@ try {
     });
     versions.forEach(version => {
         console.log(`Testing @cycle/dom@${version} with @cycle/run@${runMinimum}`);
-        const cwd = installConsumer(tarball, version, runMinimum, "inherit");
-        const options = { cwd, env, stdio: "inherit" };
-        ["render.cjs", "tsconfig.json"].forEach(file => {
-            copyFileSync(path.join(__dirname, file), path.join(cwd, file));
-        });
-        copyFileSync(path.join(__dirname, "fixtures", "consumer.ts.txt"), path.join(cwd, "consumer.ts"));
-        execFileSync(compiler, ["-p", "tsconfig.json"], options);
-        execFileSync(process.execPath, ["render.cjs"], options);
+        withConsumer(tarball, version, runMinimum, "inherit", checkConsumer);
     });
 } finally {
     rmSync(workspace, { recursive: true, force: true });
+}
+
+function checkConsumer(cwd) {
+    const options = { cwd, env, stdio: "inherit" };
+    ["render.cjs", "tsconfig.json"].forEach(file => {
+        copyFileSync(path.join(__dirname, file), path.join(cwd, file));
+    });
+    copyFileSync(path.join(__dirname, "fixtures", "consumer.ts.txt"), path.join(cwd, "consumer.ts"));
+    execFileSync(compiler, ["-p", "tsconfig.json"], options);
+    execFileSync(process.execPath, ["render.cjs"], options);
 }
