@@ -286,6 +286,50 @@ test("captures only on request and delivers pending PNG exports after requests c
     assert.deepEqual(events, [{ ok: true, blob: second }, { ok: true, blob: first }, "complete"]);
 });
 
+test("releases export requests on disposal while delivering an accepted PNG", async t => {
+    const start = t.mock.fn(listener => listener.next(null));
+    const stop = t.mock.fn();
+    const export$ = Stream.create({ start, stop });
+    const { cropper, sinks } = mountForExport(t, export$);
+    const toBlob = t.mock.fn();
+    t.mock.method(cropper, "getCroppedCanvas", () => ({ toBlob }));
+    const destroy = cropper.destroy.bind(cropper);
+    t.mock.method(cropper, "destroy", () => {
+        export$.shamefullySendNext(null);
+        destroy();
+    });
+    const results = capture(sinks.exportResult$);
+    assert.equal(start.mock.callCount(), 1);
+
+    sinks.dispose();
+    export$.shamefullySendNext(null);
+    await setTimeout(0);
+    assert.equal(stop.mock.callCount(), 1);
+    assert.deepEqual(results, []);
+    assert.equal(toBlob.mock.callCount(), 1);
+
+    const blob = new Blob(["accepted"], { type: "image/png" });
+    toBlob.mock.calls[0].arguments[0](blob);
+    await setImmediate();
+    assert.deepEqual(results, [{ ok: true, blob }]);
+    assert.deepEqual(capture(sinks.exportResult$), []);
+    assert.equal(start.mock.callCount(), 1);
+});
+
+test("does not subscribe to export requests when first observed after disposal", async t => {
+    const start = t.mock.fn(listener => listener.next(null));
+    const export$ = Stream.create({ start, stop() {} });
+    const { sinks } = mountForExport(t, export$);
+
+    sinks.dispose();
+    const results = capture(sinks.exportResult$);
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.equal(start.mock.callCount(), 0);
+    assert.deepEqual(results, []);
+});
+
 test("bounds a burst of exports and frees capacity after success and failure", async t => {
     const export$ = Stream.never();
     const { cropper, sinks } = mountForExport(t, export$);

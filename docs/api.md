@@ -47,7 +47,9 @@ for a failure. See [Export a PNG on demand](../README.md#export-a-png-on-demand)
 for the failure reasons, limits, and a usage example.
 
 Call `dispose()` when removing or replacing a component instance to release its
-subscriptions to `image$`, `props$`, and, when supplied, `aspectRatio$`.
+subscriptions to `image$`, `props$`, and any supplied `aspectRatio$` or `export$`.
+Disposal stops new export requests. Pending PNG results can still reach an active
+`exportResult$` subscriber.
 
 ## Options
 
