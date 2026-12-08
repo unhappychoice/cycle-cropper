@@ -75,6 +75,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     const cropStart$ = Stream.never<Cropper.CropStartEvent>();
     const zoom$ = Stream.never<ZoomEvent>();
 
+    let cropper: (Cropper & { ready: boolean; disabled: boolean; options: { aspectRatio: number } }) | undefined;
     let pendingRatio: number | undefined;
     const applyPendingRatio = () => {
         if (pendingRatio === undefined || !cropper?.ready || cropper.disabled) return;
@@ -82,27 +83,32 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
         pendingRatio = undefined;
         if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
     };
-    let cropDepth = 0;
+    let eventDepth = 0;
+    const emit = <T>(stream: Stream<T>, event: T) => {
+        eventDepth++;
+        try {
+            stream.shamefullySendNext(event);
+        } finally {
+            eventDepth--;
+        }
+    };
     const crop = (e: CropEvent) => {
         // Cropper emits the initial crop before ready. Applying the queued ratio emits the updated crop.
         if (pendingRatio !== undefined && !Object.is(pendingRatio, cropper?.options.aspectRatio)) return;
-        cropDepth++;
-        try {
-            crop$.shamefullySendNext(e);
-        } finally {
-            cropDepth--;
-        }
+        emit(crop$, e);
     };
     const cropend = (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e);
     const cropmove = (e: Cropper.CropMoveEvent) => cropMove$.shamefullySendNext(e);
     const cropstart = (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e);
-    const zoom = (e: ZoomEvent) => zoom$.shamefullySendNext(e);
+    const zoom = (e: ZoomEvent) => emit(zoom$, e);
 
     const cropperOptions = toCropperOptions(props);
     const options: Cropper.Options = {
         ...cropperOptions,
         ready(event) {
             applyPendingRatio();
+            // A crop listener can tear down the instance before ready is dispatched or during ratio application.
+            if (cropper?.ready === false) return;
             cropperOptions.ready?.call(this, event);
         },
         crop,
@@ -115,8 +121,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     if (element && image !== undefined) element.src = image;
     const mounted = element && createCropper(element, options, image);
 
-    const cropper = mounted?.cropper as
-        (Cropper & { ready: boolean; disabled: boolean; options: { aspectRatio: number } }) | undefined;
+    cropper = mounted?.cropper as typeof cropper;
     if (cropper) {
         // Re-enabling an existing cropper does not trigger another ready event.
         const enable = cropper.enable;
@@ -131,13 +136,13 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
         applyPendingRatio();
     };
 
-    const replaceImage = mounted && deferCropReplacements(mounted, () => cropDepth > 0);
+    const replaceImage = mounted && deferImageReplacements(mounted, () => eventDepth > 0);
     return { cropper, replaceImage, setAspectRatio, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
 };
 
-const deferCropReplacements = (
+const deferImageReplacements = (
     { cropper, replaceImage }: ReturnType<typeof createCropper>,
-    isEmittingCrop: () => boolean
+    isEmittingEvent: () => boolean
 ): ((image: string | undefined) => void) => {
     let pendingImage: string | undefined;
     let task: ReturnType<typeof setTimeout> | undefined;
@@ -163,10 +168,10 @@ const deferCropReplacements = (
     return image => {
         if (image === undefined) {
             clearPending();
-        } else if (isEmittingCrop() || task !== undefined) {
+        } else if (isEmittingEvent() || task !== undefined) {
             if (destroyed) return;
             pendingImage = image;
-            // Let Cropper.js finish its build and dispatch ready before replacing the image.
+            // Let Cropper.js finish its current build or zoom before replacing the image.
             task ??= setTimeout(flush, 0);
             return;
         }

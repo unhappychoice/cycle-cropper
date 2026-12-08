@@ -6,7 +6,7 @@
 ![npm](https://img.shields.io/npm/dt/cycle-cropper.svg)
 ![GitHub](https://img.shields.io/github/license/unhappychoice/cycle-cropper.svg)
 
-cycle-cropper is component for [cropper.js](https://github.com/fengyuanchen/cropperjs)
+cycle-cropper is a [Cropper.js](https://github.com/fengyuanchen/cropperjs) wrapper for developers adding interactive image cropping to Cycle.js apps.
 
 ![Image Cropper example with a square crop selection around a yellow circle](docs/cropper-example.png)
 
@@ -57,10 +57,21 @@ The 1.1.18 type also declares the misspelling `wheelZoomRation`. This release fo
 
 ### Stylesheet setup for source builds
 
+See the [getting started walkthrough](docs/getting-started.md) to build the
+package and try your first crop.
+
 The current source's JavaScript entry point loads independently of the stylesheet.
 In browser apps, add Cropper.js 1.x as a direct dependency
 (`npm install cropperjs@^1.7.0`) and import its stylesheet once in your browser
 entry point using a bundler that handles CSS imports.
+
+If `noUncheckedSideEffectImports` is enabled and your tooling does not already
+declare CSS imports, add the following to a `cropper-css.d.ts` file included by
+your app's `tsconfig.json` (for example, under `src/`).
+
+```ts
+declare module "cropperjs/dist/cropper.css";
+```
 
 Add a mount point to your page.
 
@@ -110,7 +121,7 @@ and option lifecycle.
 The current source expands `Props` to cover [Cropper.js 1.x options](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
 such as `aspectRatio`, `initialAspectRatio`, `data`, `dragMode`, and `wheelZoomRatio`. These options require a build from the current source until a newer release includes them.
 
-The current source also converts the deprecated `wheelZoomRation` alias to `wheelZoomRatio` before passing options to Cropper.js. When both spellings are supplied, `wheelZoomRatio` takes precedence.
+The current source also converts the deprecated `wheelZoomRation` alias to `wheelZoomRatio` before passing options to Cropper.js. A defined `wheelZoomRatio` takes precedence.
 
 The current `Props` type excludes the `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom` callbacks. The component exposes these events as the `crop$`, `cropEnd$`, `cropMove$`, `cropStart$`, and `zoom$` sinks.
 
@@ -119,8 +130,9 @@ Cropper.js EXIF orientation handling. This can send a separate XMLHttpRequest fo
 governed by the Content Security Policy `connect-src` directive. The image element request is
 governed by `img-src`.
 
-On mount and replacement, inline JPEGs with a `data:image/jpeg;base64,` prefix
-and more than 4,194,304 base64 payload characters (4 MiB of encoded ASCII)
+On mount and replacement (via `image$` or `cropper.replace()`), inline JPEGs
+with a `data:image/jpeg;base64,` prefix and more than 4,194,304 base64 payload
+characters (4 MiB of encoded ASCII)
 bypass Cropper.js EXIF processing and load through the browser. Subsequent
 images within the limit still receive EXIF processing when enabled.
 
