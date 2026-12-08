@@ -12,7 +12,7 @@ See the [public types](../src/interfaces.ts) for the TypeScript declarations.
 | Input | Type | Behavior |
 | --- | --- | --- |
 | `DOM` | `DOMSource` | Cycle.js DOM source accepted for API compatibility. |
-| `image$` | `Stream<string>` | Image URLs. Emit a new URL to replace the image. |
+| `image$` | `Stream<string>` | Emit a nonempty URL to replace the image. An empty string leaves the image unchanged. If you emit a URL while the cropper is disabled, emit it again after calling `enable()` to update the same mounted instance. |
 | `props$` | `Stream<Props \| null \| undefined>` | Mount options. Emit `null` or `undefined` to use defaults. |
 | `aspectRatio$` | `Stream<number>` (optional) | Changes the crop ratio on the current image. Use `NaN` for free-form cropping. The latest ratio carries over to replacement images and remounts. |
 | `export$` | `Stream<unknown>` (optional) | Requests a PNG of the current crop. The emitted value is ignored. |
@@ -39,12 +39,21 @@ the aspect ratio while the image stays mounted.
 return value before reading canvas properties, or wait for the current image's
 `ready` callback in `props$` before requesting the canvas.
 
+`getCanvasData()` returns an empty object until the image is ready.
+`getCropBoxData()` returns an empty object until the image is ready and a crop
+is selected. This includes the time before the first selection with
+`autoCrop: false` and the time after calling `clear()`. Check the fields
+before using them as numbers, for example with
+`cropper.getCanvasData().naturalWidth?.toFixed()`.
+
 An export result is `{ ok: true, blob }` for a PNG or `{ ok: false, reason }`
 for a failure. See [Export a PNG on demand](../README.md#export-a-png-on-demand)
 for the failure reasons, limits, and a usage example.
 
 Call `dispose()` when removing or replacing a component instance to release its
-subscriptions to `image$`, `props$`, and, when supplied, `aspectRatio$`.
+subscriptions to `image$`, `props$`, and any supplied `aspectRatio$` or `export$`.
+Disposal stops new export requests. Pending PNG results can still reach an active
+`exportResult$` subscriber.
 
 ## Options
 
@@ -53,4 +62,4 @@ except for `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom`. Subscribe to
 the corresponding sinks to handle those events.
 
 - `checkOrientation` defaults to `false`. Set it to `true` to enable EXIF orientation handling.
-- `wheelZoomRation` is a deprecated alias for `wheelZoomRatio`. If both are present, `wheelZoomRatio` takes precedence.
+- `wheelZoomRation` is a deprecated alias for `wheelZoomRatio`. The alias applies when `wheelZoomRatio` is omitted or `undefined`.

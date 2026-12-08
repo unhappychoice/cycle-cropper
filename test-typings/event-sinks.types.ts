@@ -24,6 +24,18 @@ export const zoomRatio$: Stream<number> = sinks.zoom$.map(event => event.detail.
 export const zoomOldRatio$: Stream<number> = sinks.zoom$.map(event => event.detail.oldRatio);
 export const zoomEventType$: Stream<string | undefined> = sinks.zoom$.map(event => event.detail.originalEvent?.type);
 
+sinks.cropper$.map(cropper => {
+    const { naturalWidth } = cropper.getCanvasData();
+    const { width } = cropper.getCropBoxData();
+    // @ts-expect-error Canvas geometry can be missing while the image loads.
+    naturalWidth.toFixed();
+    // @ts-expect-error Crop box geometry can be missing without a selection.
+    width.toFixed();
+    // @ts-expect-error Fluent methods preserve the sink type after clearing the selection.
+    cropper.clear().getCropBoxData().width.toFixed();
+    return [naturalWidth?.toFixed(), width === undefined ? undefined : width.toFixed()];
+});
+
 type CropDetail = Parameters<typeof sinks.crop$.shamefullySendNext>[0]["detail"];
 export const cropDetail: CropDetail = { x: 0, y: 0, width: 100, height: 80 };
 

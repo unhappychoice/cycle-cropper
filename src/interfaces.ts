@@ -21,14 +21,14 @@ export interface Sinks {
     exportResult$: Stream<ExportResult>;
 }
 
-export interface CropperInstance extends CropperMethods {
-    getCroppedCanvas(options?: Cropper.GetCroppedCanvasOptions): HTMLCanvasElement | null;
-}
-
-type CropperMethods = {
-    [Method in Exclude<keyof Cropper, "getCroppedCanvas">]: Cropper[Method] extends (...args: infer Args) => Cropper
-        ? (...args: Args) => CropperInstance
-        : Cropper[Method];
+export type CropperInstance = {
+    [Method in keyof Cropper]: Method extends "getCroppedCanvas"
+        ? (options?: Cropper.GetCroppedCanvasOptions) => HTMLCanvasElement | null
+        : Method extends "getCanvasData" | "getCropBoxData"
+          ? () => Partial<ReturnType<Cropper[Method]>>
+          : Cropper[Method] extends (...args: infer Args) => Cropper
+            ? (...args: Args) => CropperInstance
+            : Cropper[Method];
 };
 
 type CropTransform = "rotate" | "scaleX" | "scaleY";
