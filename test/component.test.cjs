@@ -72,6 +72,18 @@ test("renders the image and applies URL changes to the mounted cropper", t => {
     );
 });
 
+test("leaves the mounted image unchanged when an empty URL is emitted", t => {
+    const { cropper, element, image$ } = mount();
+    const load = t.mock.method(cropper, "load", () => {});
+    image$.shamefullySendNext("https://example.test/image.png");
+    const currentImage = element.src;
+
+    image$.shamefullySendNext("");
+
+    assert.equal(element.src, currentImage);
+    assert.equal(load.mock.callCount(), 1);
+});
+
 test("keeps accepting images after a malformed JPEG data URL with orientation checking enabled", t => {
     const { cropper, element, image$ } = mount({ checkOrientation: true });
     globalThis.window = { ArrayBuffer };
@@ -178,6 +190,8 @@ test("retries a URL emitted while the cropper was disabled", t => {
     assert.equal(element.src, "A");
 
     cropper.enable();
+    assert.equal(element.src, "A");
+    assert.equal(load.mock.callCount(), 1);
     t.mock.method(cropper, "uncreate", () => {});
     image$.shamefullySendNext("B");
     image$.shamefullySendNext("B");
