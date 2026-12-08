@@ -114,6 +114,57 @@ test("retries the same URL after a clone load failure without an error callback"
     assert.equal(ready.mock.callCount(), 1);
 });
 
+test("only loads the latest fallback emitted during a clone load error", async t => {
+    const ready = t.mock.fn();
+    const { window, image$, currentCropper } = setup(t, undefined, {
+        initialImage: "failed.png",
+        ready,
+        error() {
+            image$.shamefullySendNext("first.png");
+            image$.shamefullySendNext("second.png");
+            image$.shamefullySendNext("final.png");
+        }
+    });
+    const cropper = currentCropper();
+    const replace = t.mock.method(cropper, "replace");
+
+    cropper.image.dispatchEvent(new window.Event("error"));
+    assert.equal(replace.mock.callCount(), 0);
+    await Promise.resolve();
+    assert.deepEqual(
+        replace.mock.calls.map(call => call.arguments),
+        [["final.png"]]
+    );
+    assert.equal(cropper.image.getAttribute("src"), "final.png");
+
+    finishLoading(window, cropper, 320);
+    assert.equal(cropper.ready, true);
+    assert.equal(ready.mock.callCount(), 1);
+});
+
+test("discards queued error fallbacks on unmount or disposal", async t => {
+    for (const [name, remove] of [
+        ["unmount", unmountImage],
+        ["disposal", sinks => sinks.dispose()]
+    ]) {
+        await t.test(name, async t => {
+            const { window, image$, sinks, currentCropper, error } = setup(t, undefined, {
+                initialImage: "failed.png"
+            });
+            const cropper = currentCropper();
+            const replace = t.mock.method(cropper, "replace");
+            error.mock.mockImplementation(() => image$.shamefullySendNext("fallback.png"));
+
+            cropper.image.dispatchEvent(new window.Event("error"));
+            assert.equal(error.mock.callCount(), 1);
+            remove(sinks);
+            await Promise.resolve();
+
+            assert.equal(replace.mock.callCount(), 0);
+        });
+    }
+});
+
 test("applies saved crop data when the first image becomes ready", t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
     const { window, image$, currentCropper } = setup(t, undefined, { data: savedCrop, autoCrop: true });

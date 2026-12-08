@@ -125,7 +125,7 @@ test("shares the mounted cropper and its events with late subscribers", t => {
     assert.equal(init.mock.callCount(), 1);
 });
 
-test("applies queued image updates in emission order after the error callback", async t => {
+test("applies the latest queued image update after the error callback", async t => {
     const fallback = "https://example.test/fallback.png";
     const next = "https://example.test/next.png";
     const { cropper, element, image$ } = mount({
@@ -142,7 +142,7 @@ test("applies queued image updates in emission order after the error callback", 
     await Promise.resolve();
     assert.deepEqual(
         load.mock.calls.map(call => call.arguments),
-        [[fallback], [next]]
+        [[next]]
     );
     assert.equal(element.src, next);
 });
