@@ -66,6 +66,44 @@ test("exports a small PNG with the selected pixels and only one output canvas", 
     assert.deepEqual(Buffer.from(data), Buffer.alloc(64 * expected.length, expected));
 });
 
+test("exports a rounded PNG with transparent corners", async t => {
+    const source = createCanvas(40, 40);
+    const context = source.getContext("2d");
+    context.fillStyle = "#ff0000";
+    context.fillRect(0, 0, 40, 40);
+
+    const { window, element, export$, results } = mountExport(t, {
+        props: { borderRadius: "50%" },
+        imageData: { width: 40, naturalWidth: 40, naturalHeight: 40, aspectRatio: 1 },
+        canvasData: { naturalWidth: 40, naturalHeight: 40, aspectRatio: 1 },
+        cropBoxData: { left: 10, top: 10, width: 20, height: 20 }
+    });
+    const createElement = window.document.createElement.bind(window.document);
+    t.mock.method(window.document, "createElement", (tag, ...args) => {
+        if (tag !== "canvas") return createElement(tag, ...args);
+        const canvas = createCanvas(300, 150);
+        const context = canvas.getContext("2d");
+        const drawImage = context.drawImage.bind(context);
+        context.drawImage = (image, ...rectangle) => drawImage(image === element ? source : image, ...rectangle);
+        canvas.toBlob = (callback, type) => callback(new Blob([canvas.toBuffer(type)], { type }));
+        return canvas;
+    });
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.equal(results.length, 1);
+    assert.equal(results[0].ok, true);
+    const { blob } = results[0];
+    assert.equal(blob.type, "image/png");
+    const png = await loadImage(Buffer.from(await blob.arrayBuffer()));
+    assert.deepEqual([png.width, png.height], [20, 20]);
+    const decoded = createCanvas(png.width, png.height).getContext("2d");
+    decoded.drawImage(png, 0, 0);
+    assert.equal(decoded.getImageData(0, 0, 1, 1).data[3], 0);
+    assert.deepEqual([...decoded.getImageData(10, 10, 1, 1).data], [255, 0, 0, 255]);
+});
+
 test("releases slots immediately when a direct crop cannot get a canvas context", async t => {
     const { window, export$, results, cropper } = mountExport(t, {
         imageData: { width: 160, naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3 },
@@ -133,7 +171,7 @@ for (const [label, imageChanges, boxChanges] of [
     });
 }
 
-function mountExport(t, { imageData, canvasData, cropBoxData }) {
+function mountExport(t, { props = null, imageData, canvasData, cropBoxData }) {
     const { window } = new JSDOM("<img>", { pretendToBeVisual: true });
     const { document } = window;
     const previousGlobals = { window: globalThis.window, document: globalThis.document };
@@ -149,7 +187,7 @@ function mountExport(t, { imageData, canvasData, cropBoxData }) {
     const sinks = CropperComponent({
         DOM: {},
         image$: Stream.never(),
-        props$: Stream.of(null),
+        props$: Stream.of(props),
         export$
     });
     let cropper;
