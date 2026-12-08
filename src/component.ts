@@ -4,7 +4,7 @@ import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
 import { drawCrop } from "./draw-crop";
 import { intent } from "./intent";
-import { ExportResult, Sinks, Sources } from "./interfaces";
+import { CropperInstance, ExportResult, Sinks, Sources } from "./interfaces";
 import { model, State } from "./model";
 import { view } from "./view";
 
@@ -21,7 +21,11 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const vdom$ = view(imageSelector, element => imageElement$.shamefullySendNext(element));
 
     const cropper$ = createMountedStream(
-        state$.map(({ cropper }) => (cropper === undefined ? undefined : { value: cropper })).remember()
+        state$
+            .map<MountedValue<CropperInstance>>(({ cropper }) =>
+                cropper === undefined ? undefined : { value: cropper }
+            )
+            .remember()
     );
     const crop$ = state$.map(state => state.crop$).flatten();
     const cropEnd$ = state$.map(state => state.cropEnd$).flatten();

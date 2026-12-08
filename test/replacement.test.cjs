@@ -42,6 +42,26 @@ const setup = (t, export$, { initialImage, aspectRatio$, ...props } = {}) => {
     return { window, document, element, image$, sinks, currentCropper: () => cropper, error };
 };
 
+test("exposes geometry as the image becomes ready and a crop is selected or cleared", t => {
+    const { window, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
+    const cropper = currentCropper();
+    assert.deepEqual(cropper.getCanvasData(), {});
+    assert.deepEqual(cropper.getCropBoxData(), {});
+
+    finishLoading(window, cropper, 320);
+    assert.equal(cropper.getCanvasData().naturalWidth, 320);
+    assert.equal(cropper.getCanvasData().naturalHeight, 240);
+    assert.deepEqual(cropper.getCropBoxData(), {});
+
+    cropper.crop().setCropBoxData({ width: 100, height: 80 });
+    const { width, height } = cropper.getCropBoxData();
+    assert.equal(width, 100);
+    assert.equal(height, 80);
+
+    assert.deepEqual(cropper.clear().getCropBoxData(), {});
+    assert.equal(cropper.getCanvasData().naturalWidth, 320);
+});
+
 test("readies a valid replacement on the same element after mounting with a malformed JPEG", t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const Cropper = require("cropperjs");
