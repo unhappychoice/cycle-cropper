@@ -62,6 +62,14 @@ In browser apps, add Cropper.js 1.x as a direct dependency
 (`npm install cropperjs@^1.7.0`) and import its stylesheet once in your browser
 entry point using a bundler that handles CSS imports.
 
+If `noUncheckedSideEffectImports` is enabled and your tooling does not already
+declare CSS imports, add the following to a `cropper-css.d.ts` file included by
+your app's `tsconfig.json` (for example, under `src/`).
+
+```ts
+declare module "cropperjs/dist/cropper.css";
+```
+
 Add a mount point to your page.
 
 ```html
