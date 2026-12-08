@@ -42,6 +42,29 @@ const setup = (t, export$, { initialImage, aspectRatio$, ...props } = {}) => {
     return { window, document, element, image$, sinks, currentCropper: () => cropper, error };
 };
 
+test("restores a streamed image after an imperative replacement and skips duplicates", t => {
+    const { window, element, image$, currentCropper } = setup(t);
+    const cropper = currentCropper();
+    const ready = t.mock.fn();
+    element.addEventListener("ready", ready);
+
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, cropper, 320);
+    cropper.replace("second.png");
+    finishLoading(window, cropper, 320);
+    assert.equal(cropper.image.getAttribute("src"), "second.png");
+    assert.equal(ready.mock.callCount(), 2);
+
+    image$.shamefullySendNext("first.png");
+    assert.equal(cropper.image.getAttribute("src"), "first.png");
+    finishLoading(window, cropper, 320);
+    const restoredImage = cropper.image;
+    image$.shamefullySendNext("first.png");
+    assert.equal(cropper.image, restoredImage);
+    assert.equal(cropper.ready, true);
+    assert.equal(ready.mock.callCount(), 3);
+});
+
 test("exposes geometry as the image becomes ready and a crop is selected or cleared", t => {
     const { window, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
     const cropper = currentCropper();
@@ -300,7 +323,7 @@ test("cleans up failed and canceled sizing attempts and readies the latest repla
     );
 });
 
-test("readies each image when the initial crop for an unchanged ratio requests a replacement", async t => {
+test("readies the initial image and only replaces it with the latest URL emitted during its crop", async t => {
     const readyImages = [];
     const { window, element, image$, sinks, currentCropper } = setup(t, undefined, {
         autoCrop: true,
@@ -324,22 +347,32 @@ test("readies each image when the initial crop for an unchanged ratio requests a
         scale() {},
         restore() {}
     }));
-    sinks.crop$.take(1).addListener({ next: () => image$.shamefullySendNext("second.png") });
+    sinks.crop$.take(1).addListener({
+        next() {
+            image$.shamefullySendNext("second.jpg");
+            image$.shamefullySendNext("third.jpg");
+            image$.shamefullySendNext("final.jpg");
+        }
+    });
 
     image$.shamefullySendNext("first.png");
     const replace = t.mock.method(cropper, "replace");
     finishLoading(window, cropper, 320);
     assert.deepEqual(readyImages, [["first.png", 320]]);
+    assert.equal(replace.mock.callCount(), 0);
 
     await setTimeout(0);
-    assert.equal(element.getAttribute("src"), "second.png");
-    assert.equal(replace.mock.callCount(), 1);
+    assert.deepEqual(
+        replace.mock.calls.map(call => call.arguments),
+        [["final.jpg"]]
+    );
+    assert.equal(element.getAttribute("src"), "final.jpg");
     assert.deepEqual(readyImages, [["first.png", 320]]);
     finishLoading(window, cropper, 640);
     await setTimeout(0);
     assert.deepEqual(readyImages, [
         ["first.png", 320],
-        ["second.png", 640]
+        ["final.jpg", 640]
     ]);
 });
 
@@ -957,7 +990,6 @@ test("disposing during image load drops pending and subsequent aspect ratios", t
         props$: Stream.of({ aspectRatio: 1, data: { x: 20, y: 30, width: 100, height: 100 } }),
         aspectRatio$
     });
-    mountImage(sinks, element);
     let cropper;
     sinks.cropper$.addListener({ next: value => (cropper = value) });
     mountImage(sinks, element);
@@ -1072,6 +1104,13 @@ test("skips inline JPEGs above the EXIF limit on mount and replacement", t => {
     image$.shamefullySendNext(atLimit);
     assert.equal(decode.mock.callCount(), 1);
 
+    image$.shamefullySendNext(oversized);
+    assert.equal(decode.mock.callCount(), 1);
+    assert.ok(cropper.image.src === oversized);
+
+    const otherImage = "data:image/png;base64,AA==";
+    cropper.replace(otherImage);
+    assert.equal(cropper.image.src, otherImage);
     image$.shamefullySendNext(oversized);
     assert.equal(decode.mock.callCount(), 1);
     assert.ok(cropper.image.src === oversized);
