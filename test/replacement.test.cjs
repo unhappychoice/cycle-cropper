@@ -514,6 +514,55 @@ test("forwards crop details without disabled transforms and zoomTo details witho
     assert.deepEqual(zoomEvent.detail, { oldRatio: 1, ratio: 1.5, originalEvent: undefined });
 });
 
+test("finishes zooming the active crop before loading a replacement requested by zoom$", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t);
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    loadSizedImage(window, element, image$, cropper);
+    cropper.crop();
+
+    const crops = [];
+    sinks.crop$.addListener({ next: ({ detail }) => crops.push(detail) });
+    sinks.zoom$.take(1).addListener({ next: () => image$.shamefullySendNext("second.png") });
+    cropper.zoomTo(1.5);
+
+    assert.equal(crops.length, 1);
+    assert.ok(crops[0].width > 0 && crops[0].height > 0);
+    assert.equal(element.getAttribute("src"), "image.png");
+    assert.equal(cropper.ready, true);
+
+    await setTimeout(0);
+    assert.equal(cropper.image.getAttribute("src"), "second.png");
+    assert.equal(cropper.ready, false);
+    assert.equal(crops.length, 1);
+    finishLoading(window, cropper, 640);
+    assert.equal(cropper.ready, true);
+    assert.equal(cropper.getImageData().naturalWidth, 640);
+});
+
+test("allows zoom$ listeners to cancel zoom synchronously while requesting a replacement", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t);
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    loadSizedImage(window, element, image$, cropper);
+    cropper.crop();
+
+    const onCrop = t.mock.fn();
+    sinks.crop$.addListener({ next: onCrop });
+    sinks.zoom$.take(1).addListener({
+        next(event) {
+            image$.shamefullySendNext("second.png");
+            event.preventDefault();
+        }
+    });
+    cropper.zoomTo(1.5);
+
+    assert.equal(onCrop.mock.callCount(), 0);
+    assert.equal(cropper.getCanvasData().width, 320);
+    await setTimeout(0);
+    assert.equal(cropper.image.getAttribute("src"), "second.png");
+});
+
 test("exports only a positive crop and rejects saves before selection and after clear", async t => {
     const export$ = Stream.never();
     const { window, element, image$, sinks, currentCropper } = setup(t, export$);
