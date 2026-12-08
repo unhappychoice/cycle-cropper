@@ -323,7 +323,7 @@ test("cleans up failed and canceled sizing attempts and readies the latest repla
     );
 });
 
-test("readies each image when the initial crop for an unchanged ratio requests a replacement", async t => {
+test("readies the initial image and only replaces it with the latest URL emitted during its crop", async t => {
     const readyImages = [];
     const { window, element, image$, sinks, currentCropper } = setup(t, undefined, {
         autoCrop: true,
@@ -347,22 +347,32 @@ test("readies each image when the initial crop for an unchanged ratio requests a
         scale() {},
         restore() {}
     }));
-    sinks.crop$.take(1).addListener({ next: () => image$.shamefullySendNext("second.png") });
+    sinks.crop$.take(1).addListener({
+        next() {
+            image$.shamefullySendNext("second.jpg");
+            image$.shamefullySendNext("third.jpg");
+            image$.shamefullySendNext("final.jpg");
+        }
+    });
 
     image$.shamefullySendNext("first.png");
     const replace = t.mock.method(cropper, "replace");
     finishLoading(window, cropper, 320);
     assert.deepEqual(readyImages, [["first.png", 320]]);
+    assert.equal(replace.mock.callCount(), 0);
 
     await setTimeout(0);
-    assert.equal(element.getAttribute("src"), "second.png");
-    assert.equal(replace.mock.callCount(), 1);
+    assert.deepEqual(
+        replace.mock.calls.map(call => call.arguments),
+        [["final.jpg"]]
+    );
+    assert.equal(element.getAttribute("src"), "final.jpg");
     assert.deepEqual(readyImages, [["first.png", 320]]);
     finishLoading(window, cropper, 640);
     await setTimeout(0);
     assert.deepEqual(readyImages, [
         ["first.png", 320],
-        ["second.png", 640]
+        ["final.jpg", 640]
     ]);
 });
 
