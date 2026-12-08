@@ -119,8 +119,9 @@ Cropper.js EXIF orientation handling. This can send a separate XMLHttpRequest fo
 governed by the Content Security Policy `connect-src` directive. The image element request is
 governed by `img-src`.
 
-On mount and replacement, inline JPEGs with a `data:image/jpeg;base64,` prefix
-and more than 4,194,304 base64 payload characters (4 MiB of encoded ASCII)
+On mount and replacement (via `image$` or `cropper.replace()`), inline JPEGs
+with a `data:image/jpeg;base64,` prefix and more than 4,194,304 base64 payload
+characters (4 MiB of encoded ASCII)
 bypass Cropper.js EXIF processing and load through the browser. Subsequent
 images within the limit still receive EXIF processing when enabled.
 
