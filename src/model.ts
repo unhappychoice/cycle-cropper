@@ -75,6 +75,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     const cropStart$ = Stream.never<Cropper.CropStartEvent>();
     const zoom$ = Stream.never<ZoomEvent>();
 
+    let cropper: (Cropper & { ready: boolean; disabled: boolean; options: { aspectRatio: number } }) | undefined;
     let pendingRatio: number | undefined;
     const applyPendingRatio = () => {
         if (pendingRatio === undefined || !cropper?.ready || cropper.disabled) return;
@@ -103,6 +104,8 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
         ...cropperOptions,
         ready(event) {
             applyPendingRatio();
+            // A crop listener can tear down the instance before ready is dispatched or during ratio application.
+            if (cropper?.ready === false) return;
             cropperOptions.ready?.call(this, event);
         },
         crop,
@@ -115,8 +118,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     if (element && image !== undefined) element.src = image;
     const mounted = element && createCropper(element, options, image);
 
-    const cropper = mounted?.cropper as
-        (Cropper & { ready: boolean; disabled: boolean; options: { aspectRatio: number } }) | undefined;
+    cropper = mounted?.cropper as typeof cropper;
     if (cropper) {
         // Re-enabling an existing cropper does not trigger another ready event.
         const enable = cropper.enable;
