@@ -10,7 +10,8 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 test("the README example mounts a cropper and applies its initial image URL", async t => {
     const readme = readFileSync("README.md", "utf8");
     const sourceSetup = readme.split("### Stylesheet setup for source builds\n")[1];
-    const example = compileExample(t, sourceSetup.match(/```typescript\n([\s\S]*?)```/)[1]);
+    const declaration = sourceSetup.match(/```ts\n([\s\S]*?)```/)[1];
+    const example = compileExample(t, sourceSetup.match(/```typescript\n([\s\S]*?)```/)[1], declaration);
     const errors = [];
     const virtualConsole = new VirtualConsole().on("jsdomError", error => errors.push(error));
     const markup = sourceSetup.match(/```html\n([\s\S]*?)```/)[1];
@@ -51,12 +52,13 @@ test("the README example mounts a cropper and applies its initial image URL", as
     assert.deepEqual(errors, []);
 });
 
-function compileExample(t, source) {
+function compileExample(t, source, declaration) {
     const directory = mkdtempSync(resolve("dist/readme-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     mkdirSync(join(directory, "node_modules"));
     symlinkSync(resolve("."), join(directory, "node_modules/cycle-cropper"), "junction");
     writeFileSync(join(directory, "example.ts"), source);
+    writeFileSync(join(directory, "cropper-css.d.ts"), declaration);
     execFileSync(
         process.execPath,
         [
@@ -70,8 +72,8 @@ function compileExample(t, source) {
             "bundler",
             "--strict",
             "--noUncheckedSideEffectImports",
-            "false",
-            "example.ts"
+            "example.ts",
+            "cropper-css.d.ts"
         ],
         { cwd: directory, stdio: "inherit" }
     );
