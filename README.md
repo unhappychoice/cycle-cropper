@@ -57,6 +57,9 @@ The 1.1.18 type also declares the misspelling `wheelZoomRation`. This release fo
 
 ### Stylesheet setup for source builds
 
+See the [getting started walkthrough](docs/getting-started.md) to build the
+package and try your first crop.
+
 The current source's JavaScript entry point loads independently of the stylesheet.
 In browser apps, add Cropper.js 1.x as a direct dependency
 (`npm install cropperjs@^1.7.0`) and import its stylesheet once in your browser
