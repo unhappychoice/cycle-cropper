@@ -7,7 +7,8 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
     const { checkOrientation, error } = options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
     let appliedImage = initialImage;
-    let pendingImages: string[] | undefined;
+    let replacementScheduled = false;
+    let pendingImage: string | undefined;
 
     const applyImage = (image: string): void => {
         appliedImage = replaceImage(cropper, image, appliedImage);
@@ -18,13 +19,14 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
         checkOrientation: skipOrientation ? false : checkOrientation,
         error(this: HTMLImageElement, event) {
             appliedImage = undefined;
-            if (!pendingImages) {
-                const images: string[] = [];
-                pendingImages = images;
+            if (!replacementScheduled) {
+                replacementScheduled = true;
                 // Cropper stops the failed load after dispatching the error event.
                 queueMicrotask(() => {
-                    pendingImages = undefined;
-                    images.forEach(applyImage);
+                    const image = pendingImage;
+                    pendingImage = undefined;
+                    replacementScheduled = false;
+                    if (image !== undefined) applyImage(image);
                 });
             }
             if (typeof error === "function") error.call(this, event);
@@ -52,11 +54,9 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
     return {
         cropper,
         replaceImage: (image: string | undefined) => {
-            if (image === undefined) {
-                if (pendingImages) pendingImages.length = 0;
-            } else if (pendingImages) {
-                pendingImages.push(image);
-            } else {
+            if (replacementScheduled) {
+                pendingImage = image;
+            } else if (image !== undefined) {
                 applyImage(image);
             }
         }
