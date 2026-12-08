@@ -171,3 +171,43 @@ test("peer checks fail before packing when a rejection fixture satisfies the dec
     assert.throws(() => require(script), /@cycle\/run@5\.1\.0 satisfies peer range/);
     assert.equal(exec.mock.callCount(), 0);
 });
+
+test("peer checks select supported Cycle DOM fixtures and each branch minimum", t => {
+    const originalRange = peerDependencies["@cycle/dom"];
+    t.after(() => {
+        peerDependencies["@cycle/dom"] = originalRange;
+    });
+
+    const positive = [];
+    const negative = [];
+    const runRange = peerDependencies["@cycle/run"];
+    t.mock.method(childProcess, "execFileSync", (command, args) => {
+        if (command !== "npm") return;
+        if (args[0] === "pack") return JSON.stringify([{ filename: "cycle-cropper.tgz" }]);
+        const domVersion = args.find(arg => arg.startsWith("@cycle/dom@")).slice("@cycle/dom@".length);
+        const runVersion = args.find(arg => arg.startsWith("@cycle/run@")).slice("@cycle/run@".length);
+        assert.ok(satisfies(domVersion, peerDependencies["@cycle/dom"]), `Unsupported Cycle DOM version ${domVersion}`);
+        if (satisfies(runVersion, runRange)) {
+            positive.push(domVersion);
+            return;
+        }
+        negative.push(domVersion);
+        throw Object.assign(new Error("Peer dependency conflict"), {
+            stderr: `npm error ERESOLVE peer @cycle/run@"${runRange}" from cycle-cropper@1.1.18`
+        });
+    });
+
+    [
+        ["^22.2.0 || ^23.0.0", ["22.2.0", "22.3.0", "22.4.0", "22.6.0", "22.7.0", "22.8.0", "23.0.0", "23.1.0"]],
+        ["^23.0.0", ["23.0.0", "23.1.0"]],
+        [">=22.5.0 <23.0.0 || ~23.0.1", ["22.5.0", "22.6.0", "22.7.0", "22.8.0", "23.0.1"]]
+    ].forEach(([range, expected]) => {
+        peerDependencies["@cycle/dom"] = range;
+        positive.length = 0;
+        negative.length = 0;
+        delete require.cache[script];
+        require(script);
+        assert.deepEqual(positive, expected);
+        assert.equal(negative.length, 2);
+    });
+});
