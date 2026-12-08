@@ -568,6 +568,33 @@ for (const replace of [false, true]) {
     });
 }
 
+for (const queuedRatio of [false, true]) {
+    test(`suppresses ready when the first crop disposes the component${queuedRatio ? " during queued ratio application" : ""}`, t => {
+        const ready = t.mock.fn();
+        const aspectRatio$ = Stream.never();
+        const { window, element, sinks, currentCropper } = setup(t, undefined, {
+            initialImage: "first.png",
+            autoCrop: true,
+            aspectRatio: 1,
+            aspectRatio$,
+            ready
+        });
+        const onCrop = t.mock.fn(() => sinks.dispose());
+        sinks.crop$.addListener({ next: onCrop });
+        const cropper = currentCropper();
+        if (queuedRatio) aspectRatio$.shamefullySendNext(16 / 9);
+
+        cropper.image.dispatchEvent(new window.Event("load"));
+        cropper.sizingImage.width = 320;
+        cropper.sizingImage.height = 240;
+        cropper.sizingImage.dispatchEvent(new window.Event("load"));
+
+        assert.equal(onCrop.mock.callCount(), 1);
+        assert.equal(element.cropper, undefined);
+        assert.equal(ready.mock.callCount(), 0);
+    });
+}
+
 function setupRatioSelection(t) {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
