@@ -72,6 +72,18 @@ test("renders the image and applies URL changes to the mounted cropper", t => {
     );
 });
 
+test("leaves the mounted image unchanged when an empty URL is emitted", t => {
+    const { cropper, element, image$ } = mount();
+    const load = t.mock.method(cropper, "load", () => {});
+    image$.shamefullySendNext("https://example.test/image.png");
+    const currentImage = element.src;
+
+    image$.shamefullySendNext("");
+
+    assert.equal(element.src, currentImage);
+    assert.equal(load.mock.callCount(), 1);
+});
+
 test("keeps accepting images after a malformed JPEG data URL with orientation checking enabled", t => {
     const { cropper, element, image$ } = mount({ checkOrientation: true });
     globalThis.window = { ArrayBuffer };
@@ -125,7 +137,7 @@ test("shares the mounted cropper and its events with late subscribers", t => {
     assert.equal(init.mock.callCount(), 1);
 });
 
-test("applies queued image updates in emission order after the error callback", async t => {
+test("applies the latest queued image update after the error callback", async t => {
     const fallback = "https://example.test/fallback.png";
     const next = "https://example.test/next.png";
     const { cropper, element, image$ } = mount({
@@ -142,7 +154,7 @@ test("applies queued image updates in emission order after the error callback", 
     await Promise.resolve();
     assert.deepEqual(
         load.mock.calls.map(call => call.arguments),
-        [[fallback], [next]]
+        [[next]]
     );
     assert.equal(element.src, next);
 });
@@ -178,6 +190,8 @@ test("retries a URL emitted while the cropper was disabled", t => {
     assert.equal(element.src, "A");
 
     cropper.enable();
+    assert.equal(element.src, "A");
+    assert.equal(load.mock.callCount(), 1);
     t.mock.method(cropper, "uncreate", () => {});
     image$.shamefullySendNext("B");
     image$.shamefullySendNext("B");
@@ -270,6 +284,50 @@ test("captures only on request and delivers pending PNG exports after requests c
     callbacks[0](first);
     await setImmediate();
     assert.deepEqual(events, [{ ok: true, blob: second }, { ok: true, blob: first }, "complete"]);
+});
+
+test("releases export requests on disposal while delivering an accepted PNG", async t => {
+    const start = t.mock.fn(listener => listener.next(null));
+    const stop = t.mock.fn();
+    const export$ = Stream.create({ start, stop });
+    const { cropper, sinks } = mountForExport(t, export$);
+    const toBlob = t.mock.fn();
+    t.mock.method(cropper, "getCroppedCanvas", () => ({ toBlob }));
+    const destroy = cropper.destroy.bind(cropper);
+    t.mock.method(cropper, "destroy", () => {
+        export$.shamefullySendNext(null);
+        destroy();
+    });
+    const results = capture(sinks.exportResult$);
+    assert.equal(start.mock.callCount(), 1);
+
+    sinks.dispose();
+    export$.shamefullySendNext(null);
+    await setTimeout(0);
+    assert.equal(stop.mock.callCount(), 1);
+    assert.deepEqual(results, []);
+    assert.equal(toBlob.mock.callCount(), 1);
+
+    const blob = new Blob(["accepted"], { type: "image/png" });
+    toBlob.mock.calls[0].arguments[0](blob);
+    await setImmediate();
+    assert.deepEqual(results, [{ ok: true, blob }]);
+    assert.deepEqual(capture(sinks.exportResult$), []);
+    assert.equal(start.mock.callCount(), 1);
+});
+
+test("does not subscribe to export requests when first observed after disposal", async t => {
+    const start = t.mock.fn(listener => listener.next(null));
+    const export$ = Stream.create({ start, stop() {} });
+    const { sinks } = mountForExport(t, export$);
+
+    sinks.dispose();
+    const results = capture(sinks.exportResult$);
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.equal(start.mock.callCount(), 0);
+    assert.deepEqual(results, []);
 });
 
 test("bounds a burst of exports and frees capacity after success and failure", async t => {
@@ -516,6 +574,7 @@ test("accepts null props and preserves the legacy wheel zoom option", () => {
     const legacyOptions = mount({ wheelZoomRation: 0.25 }).cropper.options;
     assert.equal(legacyOptions.wheelZoomRatio, 0.25);
     assert.equal(Object.hasOwn(legacyOptions, "wheelZoomRation"), false);
+    assert.equal(mount({ wheelZoomRation: 0.35, wheelZoomRatio: undefined }).cropper.options.wheelZoomRatio, 0.35);
     assert.equal(mount({ wheelZoomRation: 0.25, wheelZoomRatio: 0.5 }).cropper.options.wheelZoomRatio, 0.5);
 });
 

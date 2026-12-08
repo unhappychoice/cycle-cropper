@@ -2,10 +2,7 @@ import Cropper from "cropperjs";
 import { Props } from "./interfaces";
 
 export const toCropperOptions = (props: Props | null | undefined): Cropper.Options => {
-    const { wheelZoomRation, checkOrientation = false, ...options } = props || {};
+    const { wheelZoomRation, wheelZoomRatio = wheelZoomRation, checkOrientation = false, ...options } = props || {};
 
-    return { ...legacyWheelZoomRatio(wheelZoomRation), ...options, checkOrientation };
+    return { ...options, ...(wheelZoomRatio === undefined ? {} : { wheelZoomRatio }), checkOrientation };
 };
-
-const legacyWheelZoomRatio = (wheelZoomRation?: number): Cropper.Options =>
-    wheelZoomRation === undefined ? {} : { wheelZoomRatio: wheelZoomRation };

@@ -23,6 +23,7 @@ test-typings/
 example/
 .gitignore
 .editorconfig
+.oxlintrc.json
 .prettierrc.json
 circle.yml
 setup.sh

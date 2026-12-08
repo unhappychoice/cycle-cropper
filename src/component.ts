@@ -4,7 +4,7 @@ import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
 import { drawCrop } from "./draw-crop";
 import { intent } from "./intent";
-import { ExportResult, Sinks, Sources } from "./interfaces";
+import { CropperInstance, ExportResult, Sinks, Sources } from "./interfaces";
 import { model, State } from "./model";
 import { view } from "./view";
 
@@ -16,11 +16,17 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const imageSelector = `#cropper-image-${++nextImageId}`;
     const imageElement$ = Stream.never<HTMLImageElement | undefined>();
     const actions = intent(sources, imageElement$.startWith(undefined));
+    const disposed$ = Stream.never<void>();
+    let disposed = false;
     const { state$, dispose: disposeModel } = model(actions);
     const vdom$ = view(imageSelector, element => imageElement$.shamefullySendNext(element));
 
     const cropper$ = createMountedStream(
-        state$.map(({ cropper }) => (cropper === undefined ? undefined : { value: cropper })).remember()
+        state$
+            .map<MountedValue<CropperInstance>>(({ cropper }) =>
+                cropper === undefined ? undefined : { value: cropper }
+            )
+            .remember()
     );
     const crop$ = state$.map(state => state.crop$).flatten();
     const cropEnd$ = state$.map(state => state.cropEnd$).flatten();
@@ -29,17 +35,23 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const zoom$ = state$.map(state => state.zoom$).flatten();
     const exportCrop = createExporter();
     const exports$ = (sources.export$ || Stream.empty())
+        .endWhen(disposed$)
         .compose(sampleCombine(state$))
+        .filter(() => !disposed)
         .map(([, state]) => exportCrop(state.cropper));
     // Deliver results only to the subscription cycle that accepted each request.
-    const exportResult$ = Stream.of(exports$).map(flattenConcurrently).flatten();
+    const exportResult$ = Stream.of(exports$)
+        .map(requests$ => (disposed ? Stream.empty<ExportResult>() : flattenConcurrently(requests$)))
+        .flatten();
 
     const disconnectAspectRatio = sources.aspectRatio$ && connectAspectRatio(state$, sources.aspectRatio$);
     state$.addListener({});
 
     const dispose = () => {
+        disposed = true;
         disconnectAspectRatio?.();
         disposeModel();
+        disposed$.shamefullySendNext();
     };
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
