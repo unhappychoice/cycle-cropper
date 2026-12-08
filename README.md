@@ -6,7 +6,7 @@
 ![npm](https://img.shields.io/npm/dt/cycle-cropper.svg)
 ![GitHub](https://img.shields.io/github/license/unhappychoice/cycle-cropper.svg)
 
-cycle-cropper is component for [cropper.js](https://github.com/fengyuanchen/cropperjs)
+cycle-cropper is a [Cropper.js](https://github.com/fengyuanchen/cropperjs) wrapper for developers adding interactive image cropping to Cycle.js apps.
 
 ![Image Cropper example with a square crop selection around a yellow circle](docs/cropper-example.png)
 
