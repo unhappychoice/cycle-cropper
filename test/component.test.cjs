@@ -516,6 +516,7 @@ test("accepts null props and preserves the legacy wheel zoom option", () => {
     const legacyOptions = mount({ wheelZoomRation: 0.25 }).cropper.options;
     assert.equal(legacyOptions.wheelZoomRatio, 0.25);
     assert.equal(Object.hasOwn(legacyOptions, "wheelZoomRation"), false);
+    assert.equal(mount({ wheelZoomRation: 0.35, wheelZoomRatio: undefined }).cropper.options.wheelZoomRatio, 0.35);
     assert.equal(mount({ wheelZoomRation: 0.25, wheelZoomRatio: 0.5 }).cropper.options.wheelZoomRatio, 0.5);
 });
 

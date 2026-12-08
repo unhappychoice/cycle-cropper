@@ -56,4 +56,4 @@ except for `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom`. Subscribe to
 the corresponding sinks to handle those events.
 
 - `checkOrientation` defaults to `false`. Set it to `true` to enable EXIF orientation handling.
-- `wheelZoomRation` is a deprecated alias for `wheelZoomRatio`. If both are present, `wheelZoomRatio` takes precedence.
+- `wheelZoomRation` is a deprecated alias for `wheelZoomRatio`. The alias applies when `wheelZoomRatio` is omitted or `undefined`.
