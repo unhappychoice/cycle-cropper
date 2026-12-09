@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "declaration": true,
+    "exactOptionalPropertyTypes": true,
     "experimentalDecorators": true,
     "forceConsistentCasingInFileNames": true,
     "inlineSources": true,

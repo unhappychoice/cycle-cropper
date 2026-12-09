@@ -1,9 +1,10 @@
 import Cropper from "cropperjs";
+import type { CropperOptions } from "./options";
 import { boundOrientationRequest, exceedsInlineJpegLimit } from "./orientation";
 
 type CropperWithOptions = Cropper & { options: Cropper.Options };
 
-export const createCropper = (element: HTMLImageElement, options: Cropper.Options, initialImage?: string) => {
+export const createCropper = (element: HTMLImageElement, options: CropperOptions, initialImage?: string) => {
     const { checkOrientation, error } = options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
     let appliedImage = initialImage;
