@@ -1241,13 +1241,33 @@ test("aborts oversized JPEG orientation responses without Content-Length and par
     assert.equal(ready.mock.callCount(), 2);
 });
 
+test("fully replaces an image when a same-size replacement arrives before the initial EXIF request settles", t => {
+    const { cropper, element, finishImageLoad, ready, requests } = setupOrientationRequests(t);
+    assert.equal(requests.length, 1);
+    const abort = t.mock.method(requests[0], "abort");
+
+    assert.equal(cropper.replace("replacement.jpg", true), cropper);
+    assert.equal(abort.mock.callCount(), 1);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].url, "replacement.jpg");
+    assert.equal(element.getAttribute("src"), "replacement.jpg");
+    assert.equal(ready.mock.callCount(), 0);
+
+    requests[1].complete(new ArrayBuffer(8));
+    assert.equal(new URL(cropper.image.src).pathname, "/replacement.jpg");
+    finishImageLoad();
+    assert.equal(ready.mock.callCount(), 1);
+});
+
 test("bounds EXIF requests from direct replacements and preserves the same-size fast path", t => {
     const { cropper, element, finishImageLoad, image$, requests } = setupOrientationRequests(t);
     t.mock.timers.tick(3000);
     finishImageLoad();
 
     const image = cropper.image;
+    cropper.setCropBoxData({ left: 20, top: 30, width: 100, height: 80 });
     const box = cropper.getCropBoxData();
+    assert.equal(box.width, 100);
     assert.equal(cropper.replace("", true), cropper);
     cropper.disable();
     assert.equal(cropper.replace("ignored.jpg"), cropper);

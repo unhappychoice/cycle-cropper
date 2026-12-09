@@ -84,27 +84,23 @@ const observeReplacements = (cropper: Cropper, setAppliedImage: (image: string |
         if (!url || instance.disabled) return replace.call(this, url, hasSameSize);
 
         setAppliedImage(undefined);
-        const result = hasSameSize
-            ? replace.call(this, url, hasSameSize)
-            : reloadImage(instance, replace, url, hasSameSize);
+        const result =
+            hasSameSize && instance.image && !instance.reloading
+                ? replace.call(this, url, hasSameSize)
+                : reloadImage(instance, replace, url);
         setAppliedImage(url);
         return result;
     };
 };
 
-const reloadImage = (
-    cropper: CropperInstance,
-    replace: Cropper["replace"],
-    url: string,
-    hasSameSize?: boolean
-): Cropper => {
+const reloadImage = (cropper: CropperInstance, replace: Cropper["replace"], url: string): Cropper => {
     const { xhr: previousRequest } = cropper;
     const { checkOrientation } = cropper.options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(url);
     if (skipOrientation) cropper.options.checkOrientation = false;
 
     try {
-        return cancelSizing(cropper, () => replace.call(cropper, url, hasSameSize));
+        return cancelSizing(cropper, () => replace.call(cropper, url));
     } finally {
         if (skipOrientation) cropper.options.checkOrientation = checkOrientation;
         if (cropper.xhr !== previousRequest) boundOrientationRequest(cropper);
@@ -138,6 +134,7 @@ const observeSizingErrors = (cropper: Cropper, clearAppliedImage: () => void): v
 
 type CropperInstance = CropperWithOptions & {
     disabled?: boolean;
+    reloading?: boolean;
     xhr?: XMLHttpRequest | null;
     element: HTMLImageElement;
     sizing: boolean;
