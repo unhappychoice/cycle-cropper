@@ -65,6 +65,28 @@ test("restores a streamed image after an imperative replacement and skips duplic
     assert.equal(ready.mock.callCount(), 3);
 });
 
+test("returns empty crop data in the first cropper callback and actual data after loading", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const image$ = Stream.never();
+    const sinks = CropperComponent({ DOM: {}, image$, props$: Stream.of(null) });
+    t.after(() => sinks.dispose());
+    const instances = [];
+    sinks.cropper$.addListener({
+        next: cropper => {
+            assert.deepEqual(cropper.getData(), { x: 0, y: 0, width: 0, height: 0, rotate: 0, scaleX: 1, scaleY: 1 });
+            instances.push(cropper);
+        }
+    });
+    mountImage(sinks, document.querySelector("#cropper-image"));
+    assert.equal(instances.length, 1);
+
+    const [cropper] = instances;
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, cropper, 320);
+    cropper.setData({ x: 20, y: 30, width: 100, height: 80 });
+    assert.deepEqual(cropper.getData(true), { x: 20, y: 30, width: 100, height: 80, rotate: 0, scaleX: 1, scaleY: 1 });
+});
+
 test("exposes geometry as the image becomes ready and a crop is selected or cleared", t => {
     const { window, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
     const cropper = currentCropper();
