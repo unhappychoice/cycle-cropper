@@ -66,12 +66,21 @@ test("restores a streamed image after an imperative replacement and skips duplic
 });
 
 test("exposes geometry as the image becomes ready and a crop is selected or cleared", t => {
-    const { window, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
+    const { window, element, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
     const cropper = currentCropper();
+    assert.deepEqual(cropper.getImageData(), {});
+    assert.deepEqual(cropper.getContainerData(), {});
     assert.deepEqual(cropper.getCanvasData(), {});
     assert.deepEqual(cropper.getCropBoxData(), {});
 
+    Object.defineProperties(element.parentNode, {
+        offsetWidth: { value: 640 },
+        offsetHeight: { value: 480 }
+    });
     finishLoading(window, cropper, 320);
+    const { naturalWidth, naturalHeight } = cropper.getImageData();
+    assert.deepEqual({ naturalWidth, naturalHeight }, { naturalWidth: 320, naturalHeight: 240 });
+    assert.deepEqual(cropper.getContainerData(), { width: 640, height: 480 });
     assert.equal(cropper.getCanvasData().naturalWidth, 320);
     assert.equal(cropper.getCanvasData().naturalHeight, 240);
     assert.deepEqual(cropper.getCropBoxData(), {});

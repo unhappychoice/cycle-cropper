@@ -26,6 +26,16 @@ sinks.cropper$.map(cropper => {
     return [naturalWidth?.toFixed(), width === undefined ? undefined : width.toFixed()];
 });
 
+sinks.cropper$.map(cropper => {
+    const { naturalWidth } = cropper.getImageData();
+    const { width } = cropper.getContainerData();
+    // @ts-expect-error Image dimensions can be missing before sizing.
+    naturalWidth.toFixed();
+    // @ts-expect-error Container dimensions can be missing before readiness.
+    width.toFixed();
+    return [naturalWidth?.toFixed(), width === undefined ? undefined : width.toFixed()];
+});
+
 type CropDetail = Parameters<typeof sinks.crop$.shamefullySendNext>[0]["detail"];
 export const cropDetail: CropDetail = { x: 0, y: 0, width: 100, height: 80 };
 
