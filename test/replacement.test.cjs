@@ -403,6 +403,60 @@ test("readies the fallback when a crop-triggered replacement fails", async t => 
     assert.deepEqual(readyImages, ["first.png", "fallback.png"]);
 });
 
+test("readies the imperative fallback when a crop-triggered replacement fails", async t => {
+    let replacement;
+    const readyImages = [];
+    const { window, element, image$, sinks, currentCropper } = setup(t, undefined, {
+        autoCrop: true,
+        ready() {
+            readyImages.push(element.getAttribute("src"));
+        },
+        error() {
+            replacement = currentCropper().replace("fallback.png", false);
+        }
+    });
+    const cropper = currentCropper();
+    sinks.crop$.take(1).addListener({ next: () => image$.shamefullySendNext("failed.png") });
+
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, cropper, 320);
+    assert.deepEqual(readyImages, ["first.png"]);
+
+    await setTimeout(0);
+    assert.equal(cropper.image.getAttribute("src"), "failed.png");
+    const failedClone = cropper.image;
+    failedClone.dispatchEvent(new window.Event("error"));
+    assert.equal(replacement, cropper);
+    assert.equal(element.getAttribute("src"), "failed.png");
+    assert.equal(failedClone.isConnected, false);
+    await Promise.resolve();
+    assert.equal(cropper.image.getAttribute("src"), "fallback.png");
+    finishLoading(window, cropper, 640);
+    assert.deepEqual(readyImages, ["first.png", "fallback.png"]);
+});
+
+test("reloads the latest fallback across entry points when no clone remains", async t => {
+    const { window, element, image$, currentCropper, error } = setup(t, undefined, {
+        initialImage: "failed.png"
+    });
+    const cropper = currentCropper();
+    const failedClone = cropper.image;
+    error.mock.mockImplementation(() => {
+        image$.shamefullySendNext("streamed.png");
+        cropper.replace("same-size.png", true);
+    });
+
+    failedClone.dispatchEvent(new window.Event("error"));
+    assert.equal(failedClone.getAttribute("src"), "failed.png");
+    await Promise.resolve();
+
+    assert.equal(element.getAttribute("src"), "same-size.png");
+    assert.notEqual(cropper.image, failedClone);
+    assert.equal(failedClone.isConnected, false);
+    finishLoading(window, cropper, 320);
+    assert.equal(cropper.ready, true);
+});
+
 test("discards a crop-triggered replacement after the exposed cropper is destroyed", async t => {
     const { window, element, image$, sinks, currentCropper } = setup(t, undefined, { autoCrop: true });
     const cropper = currentCropper();
