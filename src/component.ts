@@ -219,7 +219,7 @@ const encodeCrop = (cropper: Cropper | undefined, finish: (result: ExportResult)
         finish({ ok: false, reason: "pixel-budget-exceeded" });
         return;
     }
-    const canvas = drawCrop(cropper, source, image, crop) ?? cropper.getCroppedCanvas();
+    const canvas = drawCrop(cropper, source, image, crop, width) ?? cropper.getCroppedCanvas();
     if (!canvas) {
         finish({ ok: false, reason: "not-ready" });
         return;
