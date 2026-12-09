@@ -1,0 +1,122 @@
+import Cropper from "cropperjs";
+import { attachPreviews, restorePreviews, PreviewElement } from "./cropper-preview";
+
+// Cropper.js 1.7.0 calls these hooks during construction and on each rebuild.
+export class DOMCropper extends Cropper {
+    declare element: HTMLImageElement;
+    declare options: Required<Pick<Cropper.Options, "viewMode" | "dragMode" | "aspectRatio" | "initialAspectRatio">> &
+        Cropper.Options;
+    declare image: HTMLImageElement;
+    declare sized: boolean;
+    declare ready: boolean;
+    declare container: HTMLElement;
+    declare cropper: HTMLElement;
+    declare canvas: HTMLElement;
+    declare dragBox: HTMLElement;
+    declare cropBox: HTMLElement;
+    declare viewBox: HTMLElement;
+    declare face: HTMLElement;
+    declare viewBoxImage: HTMLImageElement;
+    declare previews: PreviewElement[];
+    declare crossOrigin?: string;
+    declare crossOriginUrl: string;
+    declare url: string;
+    declare bind: () => void;
+    declare render: () => void;
+
+    build(): void {
+        if (!this.sized || this.ready) return;
+
+        Object.assign(this, buildUI(this.element.ownerDocument, this.options));
+        this.container = this.element.parentNode as HTMLElement;
+        this.canvas.appendChild(this.image);
+        this.element.classList.add("cropper-hidden");
+        this.container.insertBefore(this.cropper, this.element.nextSibling);
+        this.image.classList.remove("cropper-hide");
+
+        this.initPreview();
+        this.bind();
+        this.finishBuild();
+    }
+
+    initPreview(): void {
+        const createImage = () => {
+            const image = this.element.ownerDocument.createElement("img");
+            if (this.crossOrigin) image.crossOrigin = this.crossOrigin;
+            image.src = this.crossOrigin ? this.crossOriginUrl : this.url;
+            image.alt = this.element.alt || "The image to preview";
+            return image;
+        };
+        this.viewBoxImage = createImage();
+        this.viewBox.appendChild(this.viewBoxImage);
+        this.previews = attachPreviews(this.element.ownerDocument, this.options.preview, createImage);
+    }
+
+    resetPreview(): void {
+        restorePreviews(this.previews);
+        this.previews = [];
+    }
+
+    private finishBuild(): void {
+        const { element, options } = this;
+        options.initialAspectRatio = Math.max(0, options.initialAspectRatio) || NaN;
+        options.aspectRatio = Math.max(0, options.aspectRatio) || NaN;
+        options.viewMode = (Math.max(0, Math.min(3, Math.round(options.viewMode))) || 0) as Cropper.ViewMode;
+
+        this.render();
+        this.ready = true;
+        this.setDragMode(options.dragMode);
+        if (options.autoCrop) this.crop();
+        this.setData(options.data!);
+
+        if (typeof options.ready === "function")
+            element.addEventListener("ready", options.ready as EventListener, { once: true });
+        element.dispatchEvent(new CustomEvent("ready", { bubbles: true, cancelable: true }));
+    }
+}
+
+const buildUI = (document: Document, options: Cropper.Options) => {
+    const create = (tag: "div" | "span", name: string) => {
+        const element = document.createElement(tag);
+        element.className = `cropper-${name}`;
+        return element;
+    };
+    const cropper = create("div", "container");
+    cropper.setAttribute("touch-action", "none");
+    cropper.classList.toggle("cropper-bg", !!options.background);
+    const wrapBox = create("div", "wrap-box");
+    const canvas = create("div", "canvas");
+    wrapBox.appendChild(canvas);
+    const dragBox = create("div", "drag-box");
+    const cropBox = create("div", "crop-box cropper-hidden");
+    const viewBox = create("span", "view-box");
+    const face = create("span", "face");
+    face.classList.toggle("cropper-invisible", !options.highlight);
+    if (options.cropBoxMovable) {
+        face.classList.add("cropper-move");
+        face.dataset.cropperAction = "all";
+    }
+
+    const dashed = ["h", "v"].map(axis => create("span", `dashed dashed-${axis}`));
+    dashed.forEach(line => line.classList.toggle("cropper-hidden", !options.guides));
+    const center = create("span", "center");
+    center.classList.toggle("cropper-hidden", !options.center);
+    const handles = (name: string, directions: string[]) =>
+        directions.map(direction => {
+            const handle = create("span", `${name} ${name}-${direction}`);
+            handle.dataset.cropperAction = direction;
+            handle.classList.toggle("cropper-hidden", !options.cropBoxResizable);
+            return handle;
+        });
+    const sides = ["e", "n", "w", "s"];
+    cropBox.append(
+        viewBox,
+        ...dashed,
+        center,
+        face,
+        ...handles("line", sides),
+        ...handles("point", [...sides, "ne", "nw", "sw", "se"])
+    );
+    cropper.append(wrapBox, dragBox, cropBox);
+    return { cropper, canvas, dragBox, cropBox, viewBox, face };
+};

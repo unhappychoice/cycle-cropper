@@ -1,4 +1,5 @@
 import Cropper from "cropperjs";
+import { DOMCropper } from "./dom-cropper";
 import { boundOrientationRequest, exceedsInlineJpegLimit } from "./orientation";
 
 type CropperWithOptions = Cropper & { options: Cropper.Options };
@@ -42,7 +43,7 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
 
     let cropper: Cropper;
     try {
-        cropper = new Cropper(element, cropperOptions);
+        cropper = new DOMCropper(element, cropperOptions);
     } catch (error) {
         // Cropper attaches itself before loading the initial image.
         const partial = (element as HTMLImageElement & { cropper?: Cropper }).cropper;
@@ -50,7 +51,7 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
         destroyCropper(partial);
         element.removeAttribute("src");
         appliedImage = undefined;
-        cropper = new Cropper(element, cropperOptions);
+        cropper = new DOMCropper(element, cropperOptions);
     }
 
     if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
