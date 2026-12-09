@@ -1,7 +1,7 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
-import { createCropper, destroyCropper } from "./cropper";
+import { createCropper } from "./cropper";
 import { Actions } from "./intent";
 import { CropEvent, Props, Sinks, ZoomEvent } from "./interfaces";
 import { toCropperOptions } from "./options";
@@ -47,8 +47,7 @@ export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> 
                     return { state, element, hasMounted };
                 }
 
-                state.replaceImage?.(undefined);
-                if (state.cropper) destroyCropper(state.cropper);
+                state.cropper?.destroy();
                 const options = hasMounted ? props?.latest : props?.first;
                 if (element && options?.data && image === undefined) {
                     return { state: state.cropper ? createState() : state, element: undefined, hasMounted };
@@ -154,6 +153,7 @@ const deferImageReplacements = (
     };
     const destroy = cropper.destroy;
     cropper.destroy = function () {
+        if (destroyed) return this;
         destroyed = true;
         clearPending();
         return destroy.call(this);
@@ -166,10 +166,10 @@ const deferImageReplacements = (
     };
 
     return image => {
+        if (destroyed) return;
         if (image === undefined) {
             clearPending();
         } else if (isEmittingEvent() || task !== undefined) {
-            if (destroyed) return;
             pendingImage = image;
             // Let Cropper.js finish its current build or zoom before replacing the image.
             task ??= setTimeout(flush, 0);
