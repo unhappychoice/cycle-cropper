@@ -1347,3 +1347,25 @@ test("supports preview elements and collections across replacements", t => {
     sinks.dispose();
     assert.equal(preview.hasChildNodes(), false);
 });
+
+test("restores original preview nodes on disposal when the preview array repeats an element", t => {
+    const { window, document, image$, sinks, currentCropper } = setup(t, undefined);
+    const preview = document.createElement("div");
+    const originalText = document.createTextNode("Original ");
+    const originalButton = document.createElement("button");
+    preview.append(originalText, originalButton);
+    document.body.append(preview);
+
+    const cropper = currentCropper();
+    cropper.options.preview = [preview, preview];
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, cropper, 320);
+    assert.equal(preview.firstChild.getAttribute("src"), "first.png");
+
+    sinks.dispose();
+    assert.equal(preview.childNodes.length, 2);
+    assert.equal(preview.firstChild, originalText);
+    assert.equal(preview.lastChild, originalButton);
+    assert.equal(preview.hasAttribute("style"), false);
+    assert.equal(document.querySelector(".cropper-container"), null);
+});

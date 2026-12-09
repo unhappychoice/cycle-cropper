@@ -15,7 +15,7 @@ export const attachPreviews = (
     preview: Cropper.Options["preview"],
     createImage: () => HTMLImageElement
 ): PreviewElement[] => {
-    const elements = resolvePreviews(document, preview);
+    const elements = Array.from(new Set(resolvePreviews(document, preview)));
     elements.forEach(element => {
         element.cropperPreview = {
             width: element.offsetWidth,
