@@ -141,10 +141,11 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
 };
 
 const deferImageReplacements = (
-    { cropper, replaceImage }: ReturnType<typeof createCropper>,
+    { cropper, replaceImage, replacementCount }: ReturnType<typeof createCropper>,
     isEmittingEvent: () => boolean
 ): ((image: string | undefined) => void) => {
     let pendingImage: string | undefined;
+    let queuedAt = replacementCount();
     let task: ReturnType<typeof setTimeout> | undefined;
     let destroyed = false;
     const clearPending = () => {
@@ -162,7 +163,7 @@ const deferImageReplacements = (
         const image = pendingImage;
         pendingImage = undefined;
         task = undefined;
-        replaceImage(image);
+        if (queuedAt === replacementCount()) replaceImage(image);
     };
 
     return image => {
@@ -171,6 +172,7 @@ const deferImageReplacements = (
         } else if (isEmittingEvent() || task !== undefined) {
             if (destroyed) return;
             pendingImage = image;
+            queuedAt = replacementCount();
             // Let Cropper.js finish its current build or zoom before replacing the image.
             task ??= setTimeout(flush, 0);
             return;

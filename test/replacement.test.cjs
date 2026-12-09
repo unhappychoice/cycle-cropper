@@ -573,6 +573,44 @@ test("finishes zooming the active crop before loading a replacement requested by
     assert.equal(cropper.getImageData().naturalWidth, 640);
 });
 
+test("keeps an imperative replacement ahead of an image queued during zoom", t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { window, element, image$, sinks, currentCropper } = setup(t);
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    loadSizedImage(window, element, image$, cropper);
+    cropper.crop();
+
+    sinks.zoom$.take(1).addListener({ next: () => image$.shamefullySendNext("queued.png") });
+    cropper.zoomTo(1.5);
+    assert.equal(cropper.image.getAttribute("src"), "image.png");
+
+    assert.equal(cropper.replace("imperative.png"), cropper);
+    t.mock.timers.tick(0);
+    assert.equal(cropper.image.getAttribute("src"), "imperative.png");
+    finishLoading(window, cropper, 640);
+    assert.equal(cropper.ready, true);
+
+    image$.shamefullySendNext("subsequent.png");
+    assert.equal(cropper.image.getAttribute("src"), "subsequent.png");
+});
+
+test("keeps an imperative replacement ahead of an image queued during a load error", async t => {
+    const { window, image$, sinks, currentCropper } = setup(t, undefined, {
+        initialImage: "failed.png",
+        error() {
+            image$.shamefullySendNext("fallback.png");
+        }
+    });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    cropper.image.dispatchEvent(new window.Event("error"));
+
+    cropper.replace("imperative.png");
+    await Promise.resolve();
+    assert.equal(cropper.image.getAttribute("src"), "imperative.png");
+});
+
 test("allows zoom$ listeners to cancel zoom synchronously while requesting a replacement", async t => {
     const { window, element, image$, sinks, currentCropper } = setup(t);
     t.after(sinks.dispose);

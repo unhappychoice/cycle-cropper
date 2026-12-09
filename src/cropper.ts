@@ -7,6 +7,7 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
     const { checkOrientation, error } = options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
     let appliedImage = initialImage;
+    let replacementCount = 0;
     let replacementScheduled = false;
     let pendingImage: string | undefined;
 
@@ -60,9 +61,14 @@ export const createCropper = (element: HTMLImageElement, options: Cropper.Option
     boundOrientationRequest(cropper);
     observeReplacements(cropper, image => {
         appliedImage = image;
+        if (image !== undefined) {
+            replacementCount++;
+            pendingImage = undefined;
+        }
     });
     return {
         cropper,
+        replacementCount: () => replacementCount,
         replaceImage: (image: string | undefined) => {
             if (replacementScheduled) {
                 pendingImage = image;
