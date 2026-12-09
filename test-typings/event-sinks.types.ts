@@ -1,9 +1,13 @@
-import { CropperComponent, Sources } from "..";
+import { CropperComponent, Props, Sources } from "..";
 import Cropper from "cropperjs";
 import { Stream } from "xstream";
 
 declare const sources: Sources;
 const sinks = CropperComponent(sources);
+
+export const defaultOrientationProps: Props = {};
+// @ts-expect-error Omit the optional orientation setting to use its default.
+export const undefinedOrientationProps: Props = { checkOrientation: undefined };
 
 export const cropWidth$: Stream<number> = sinks.crop$.map(event => event.detail.width);
 export const cropHeight$: Stream<number> = sinks.crop$.map(event => event.detail.height);

@@ -4,14 +4,14 @@ import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, destroyCropper } from "./cropper";
 import { Actions } from "./intent";
 import { CropEvent, Props, Sinks, ZoomEvent } from "./interfaces";
-import { toCropperOptions } from "./options";
+import { CropperOptions, toCropperOptions } from "./options";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
 export interface State extends EventSinks {
-    cropper?: Cropper;
+    cropper: Cropper | undefined;
     setAspectRatio: (ratio: number) => void;
-    replaceImage?: (image: string | undefined) => void;
+    replaceImage: ((image: string | undefined) => void) | undefined;
 }
 
 export const model = (actions: Actions, disposed$: Stream<void>): Stream<State> => {
@@ -103,7 +103,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     const zoom = (e: ZoomEvent) => emit(zoom$, e);
 
     const cropperOptions = toCropperOptions(props);
-    const options: Cropper.Options = {
+    const options: CropperOptions = {
         ...cropperOptions,
         ready(event) {
             applyPendingRatio();
