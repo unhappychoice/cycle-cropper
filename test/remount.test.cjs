@@ -21,6 +21,8 @@ require.cache[cropperModule].exports = class {
 
     start() {}
 
+    stop() {}
+
     destroy() {
         assert.equal(this.destroyed, undefined);
         this.destroyed = true;

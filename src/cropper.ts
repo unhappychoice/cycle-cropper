@@ -39,6 +39,10 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
                     if ((element as CropperElement).cropper === cropper) replace?.();
                 });
             }
+            const instance = cropper as CropperInstance;
+            const failedImage = (event as CustomEvent<Event>).detail?.target;
+            // Finish clone cleanup before the callback can dispose or remount the element.
+            if (failedImage && failedImage === instance.image) instance.stop();
             if (typeof error === "function") error.call(this, event);
         }
     };
@@ -57,6 +61,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     }
 
     if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
+    makeStopIdempotent(cropper as CropperInstance);
     observeSizingErrors(cropper, () => {
         appliedImage = undefined;
     });
@@ -116,6 +121,14 @@ const reloadImage = (
     }
 };
 
+const makeStopIdempotent = (instance: CropperInstance): void => {
+    const stop = instance.stop.bind(instance);
+    // The clone error handler also calls stop after dispatching the error event.
+    instance.stop = () => {
+        if (instance.image) stop();
+    };
+};
+
 const observeSizingErrors = (cropper: Cropper, clearAppliedImage: () => void): void => {
     const instance = cropper as CropperInstance;
     const start = instance.start.bind(instance);
@@ -149,6 +162,7 @@ type CropperInstance = CropperWithOptions & {
     sizingImage?: HTMLImageElement;
     image?: HTMLImageElement | null;
     start(): void;
+    stop(): void;
     uncreate(): void;
 };
 

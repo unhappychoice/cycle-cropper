@@ -132,6 +132,62 @@ test("readies a valid replacement on the same element after mounting with a malf
     assert.equal(cropper.ready, true);
 });
 
+test("disposes safely from the clone load error callback", async t => {
+    const { window, element, image$, sinks, currentCropper, error } = setup(t);
+    const failures = [];
+    window.addEventListener("error", event => {
+        if (!(event instanceof window.ErrorEvent)) return;
+        failures.push(event.error);
+        event.preventDefault();
+    });
+    error.mock.mockImplementation(() => {
+        image$.shamefullySendNext("fallback.png");
+        sinks.dispose();
+    });
+
+    image$.shamefullySendNext("failed.png");
+    const cropper = currentCropper();
+    const replace = t.mock.method(cropper, "replace");
+    const failedClone = cropper.image;
+    assert.equal(failedClone.isConnected, true);
+    failedClone.dispatchEvent(new window.Event("error"));
+    assert.equal(error.mock.callCount(), 1);
+
+    await Promise.resolve();
+    assert.deepEqual(failures, []);
+    assert.equal(replace.mock.callCount(), 0);
+    assert.equal(failedClone.isConnected, false);
+    assert.equal(element.cropper, undefined);
+    assert.equal(element.nextElementSibling, null);
+});
+
+test("readies a new cropper when the clone error callback remounts the original element", async t => {
+    const { window, document, element, image$, sinks, currentCropper, error } = setup(t);
+    const otherElement = document.createElement("img");
+    element.parentNode.append(otherElement);
+    image$.shamefullySendNext("failed.png");
+    const failedCropper = currentCropper();
+    const failedClone = failedCropper.image;
+    error.mock.mockImplementation(() => {
+        mountImage(sinks, otherElement);
+        image$.shamefullySendNext("recovered.png");
+        mountImage(sinks, element);
+    });
+
+    failedClone.dispatchEvent(new window.Event("error"));
+    await Promise.resolve();
+
+    const remountedCropper = currentCropper();
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(failedClone.isConnected, false);
+    assert.equal(otherElement.cropper, undefined);
+    assert.notEqual(remountedCropper, failedCropper);
+    assert.equal(element.cropper, remountedCropper);
+    assert.equal(remountedCropper.image.getAttribute("src"), "recovered.png");
+    finishLoading(window, remountedCropper, 320);
+    assert.equal(remountedCropper.ready, true);
+});
+
 test("retries the same URL after a clone load failure without an error callback", async t => {
     const { window, element, image$, currentCropper } = setup(t, undefined, { error: undefined });
     const cropper = currentCropper();
