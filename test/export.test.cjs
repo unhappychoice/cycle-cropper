@@ -140,6 +140,37 @@ async function decodePixels(buffer, width, height) {
     return decoded.getImageData(0, 0, width, height).data;
 }
 
+test("exports the selected pixels from a rotated PNG crop", async t => {
+    const source = createCanvas(8, 6);
+    const context = source.getContext("2d");
+    context.fillStyle = "#ff0000";
+    context.fillRect(0, 0, 4, 6);
+    context.fillStyle = "#00ff00";
+    context.fillRect(4, 0, 4, 6);
+    context.fillStyle = "#0000ff";
+    context.fillRect(4, 3, 1, 1);
+
+    const { window, element, export$, results } = mountExport(t, {
+        imageData: { width: 8, naturalWidth: 8, naturalHeight: 6, aspectRatio: 4 / 3, rotate: 90 },
+        canvasData: { naturalWidth: 6, naturalHeight: 8, aspectRatio: 3 / 4 },
+        cropBoxData: { left: 1, top: 2, width: 3, height: 4 }
+    });
+    trackExportCanvases(t, window, element, source);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.equal(results.length, 1);
+    assert.equal(results[0].ok, true);
+    const { blob } = results[0];
+    assert.equal(blob.type, "image/png");
+    const pixels = await decodePixels(Buffer.from(await blob.arrayBuffer()), 3, 4);
+    const red = Buffer.alloc(24, Buffer.from([255, 0, 0, 255]));
+    const green = Buffer.alloc(24, Buffer.from([0, 255, 0, 255]));
+    green.set([0, 0, 255, 255], 4);
+    assert.deepEqual(Buffer.from(pixels), Buffer.concat([red, green]));
+});
+
 test("releases slots immediately when a direct crop cannot get a canvas context", async t => {
     const { window, export$, results, cropper } = mountExport(t, {
         imageData: { width: 160, naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3 },
