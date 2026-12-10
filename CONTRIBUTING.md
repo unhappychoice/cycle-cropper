@@ -26,6 +26,9 @@ live in [test/component.test.cjs](test/component.test.cjs).
 Run `yarn test:peer-compatibility` for the packed-package compatibility check,
 which downloads peer dependencies from the npm registry.
 
+Run `yarn playwright install --only-shell chromium` once, then use
+`yarn test:browser` to exercise cropping under Trusted Types enforcement.
+
 ## Open a pull request
 
 Create a branch in your fork, make the change, and run the checks above.

@@ -35,6 +35,10 @@ the aspect ratio while the image stays mounted.
 | `zoom$` | `Stream<ZoomEvent>` | Zoom events. Programmatic zoom can emit a detail with `originalEvent` set to `undefined`. |
 | `exportResult$` | `Stream<ExportResult>` | Consume this stream to process export requests and receive results as they finish. |
 
+`getCroppedCanvas()` can return `null` while the image is loading. Check its
+return value before reading canvas properties, or wait for the current image's
+`ready` callback in `props$` before requesting the canvas.
+
 `getImageData()` can return an empty object before Cropper.js determines the
 image dimensions. `getContainerData()` and `getCanvasData()` return empty
 objects until the image is ready.
