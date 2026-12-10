@@ -1089,6 +1089,46 @@ test("preserves the crop for repeated presets and carries changes over to replac
     dispose();
 });
 
+for (const input of ["image$", "props$"]) {
+    test(`disposing after an error from ${input} destroys the ready cropper once`, async t => {
+        const { window, document, CropperComponent } = setupDOM(t);
+        const element = document.querySelector("#cropper-image");
+        const image$ = Stream.never();
+        const props$ = Stream.never();
+        const inputs = { image$, props$ };
+        const sinks = CropperComponent({ DOM: {}, ...inputs });
+        const onError = t.mock.fn();
+        sinks.cropper$.addListener({ error: onError });
+
+        props$.shamefullySendNext({});
+        image$.shamefullySendNext("first.png");
+        mountImage(sinks, element);
+        const cropper = element.cropper;
+        cropper.image.dispatchEvent(new window.Event("load"));
+        cropper.sizingImage.width = 320;
+        cropper.sizingImage.height = 240;
+        cropper.sizingImage.dispatchEvent(new window.Event("load"));
+        assert.equal(cropper.ready, true);
+        const ui = cropper.cropper;
+        assert.equal(ui.isConnected, true);
+        const destroy = t.mock.method(cropper, "destroy");
+
+        const error = new Error("Input failed");
+        inputs[input].shamefullySendError(error);
+        assert.equal(onError.mock.callCount(), 1);
+        assert.equal(onError.mock.calls[0].arguments[0], error);
+        await setImmediate();
+
+        sinks.dispose();
+        assert.equal(destroy.mock.callCount(), 1);
+        assert.equal(ui.isConnected, false);
+        assert.equal(element.cropper, undefined);
+        assert.equal(element.isConnected, true);
+        sinks.dispose();
+        assert.equal(destroy.mock.callCount(), 1);
+    });
+}
+
 test("disposing during image load drops pending and subsequent aspect ratios", t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
