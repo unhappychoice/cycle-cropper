@@ -21,6 +21,8 @@ require.cache[cropperModule].exports = class {
 
     start() {}
 
+    stop() {}
+
     destroy() {
         assert.equal(this.destroyed, undefined);
         this.destroyed = true;
@@ -152,6 +154,31 @@ test("replays mapped values only while the cropper is mounted", () => {
     assert.deepEqual(original, [firstImage, secondImage]);
     assert.deepEqual(mounted, [firstImage, secondImage]);
     assert.deepEqual(unmounted, [secondImage]);
+});
+
+test("stops delivering the mount when the first subscriber disposes the component", t => {
+    const props$ = Stream.create();
+    const sinks = CropperComponent({ DOM: {}, image$: Stream.never(), props$ });
+    const disposeOnMount = t.mock.fn(() => sinks.dispose());
+    const project = t.mock.fn(cropper => cropper);
+    const mapped$ = sinks.cropper$.map(project);
+    const remaining = t.mock.fn();
+    const mapped = t.mock.fn();
+    const late = t.mock.fn();
+    sinks.cropper$.addListener({ next: disposeOnMount });
+    mapped$.addListener({ next: mapped });
+    sinks.cropper$.addListener({ next: remaining });
+
+    props$.shamefullySendNext({});
+    mountImage(sinks, {});
+    mapped$.addListener({ next: late });
+
+    assert.equal(disposeOnMount.mock.callCount(), 1);
+    assert.equal(disposeOnMount.mock.calls[0].arguments[0].destroyed, true);
+    assert.equal(mapped.mock.callCount(), 0);
+    assert.equal(late.mock.callCount(), 0);
+    assert.equal(project.mock.callCount(), 0);
+    assert.equal(remaining.mock.callCount(), 0);
 });
 
 test("replays croppers through replaceError only while mounted", () => {
