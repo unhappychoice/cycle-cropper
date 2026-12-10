@@ -22,17 +22,22 @@ export interface Sinks {
 }
 
 export type CropperInstance = {
-    [Method in keyof Cropper]: Method extends "getCanvasData" | "getCropBoxData" | "getImageData" | "getContainerData"
+    [Method in Exclude<keyof Cropper, "getData">]: Method extends
+        "getCanvasData" | "getCropBoxData" | "getImageData" | "getContainerData"
         ? () => Partial<ReturnType<Cropper[Method]>>
         : Cropper[Method] extends (...args: infer Args) => Cropper
           ? (...args: Args) => CropperInstance
           : Cropper[Method];
+} & {
+    /** Omits `rotate` when `rotatable` is false and `scaleX` and `scaleY` when `scalable` is false. */
+    getData(rounded?: boolean): CropData;
 };
 
 type CropTransform = "rotate" | "scaleX" | "scaleY";
+type CropData = Omit<Cropper.Data, CropTransform> & Partial<Pick<Cropper.Data, CropTransform>>;
 
 export interface CropEvent extends Omit<Cropper.CropEvent, "detail"> {
-    detail: Omit<Cropper.Data, CropTransform> & Partial<Pick<Cropper.Data, CropTransform>>;
+    detail: CropData;
 }
 
 export interface ZoomEvent extends Omit<Cropper.ZoomEvent, "detail"> {

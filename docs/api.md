@@ -44,6 +44,10 @@ is selected. This includes the time before the first selection with
 have optional fields. Check the fields before using them as numbers, for
 example with `cropper.getImageData().naturalWidth?.toFixed()`.
 
+`getData(rounded?)` always returns numeric `x`, `y`, `width`, and `height`.
+It omits `rotate` when `rotatable: false` and omits `scaleX` and `scaleY` when
+`scalable: false`. Passing `true` rounds the coordinates and dimensions.
+
 An export result is `{ ok: true, blob }` for a PNG or `{ ok: false, reason }`
 for a failure. See [Export a PNG on demand](../README.md#export-a-png-on-demand)
 for the failure reasons, limits, and a usage example.

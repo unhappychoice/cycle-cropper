@@ -347,6 +347,22 @@ test("applies saved crop data when the first image becomes ready", t => {
     assert.deepEqual({ x, y, width, height }, savedCrop);
 });
 
+test("omits crop data transforms when rotation and scaling are disabled", t => {
+    const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
+    const { window, currentCropper } = setup(t, undefined, {
+        initialImage: "initial.png",
+        data: savedCrop,
+        autoCrop: true,
+        rotatable: false,
+        scalable: false
+    });
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+
+    assert.equal(cropper.ready, true);
+    assert.deepEqual(cropper.getData(true), savedCrop);
+});
+
 test("cleans up a failed sizing attempt for the initial image", async t => {
     const { window, document, element, image$, currentCropper, error } = setup(t, undefined, {
         initialImage: "initial.png"
