@@ -21,6 +21,8 @@ jobs:
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn lint
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn format:check
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn test
+      - run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - run: node --test test/trusted-types.cjs
       - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/cycle-cropper-npm/_cacache

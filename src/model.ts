@@ -92,21 +92,39 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
 
     let cropper: (Cropper & { ready: boolean; disabled: boolean; options: { aspectRatio: number } }) | undefined;
     let pendingRatio: number | undefined;
+    let eventDepth = 0;
     const applyPendingRatio = () => {
-        if (pendingRatio === undefined || !cropper?.ready || cropper.disabled) return;
-        const ratio = pendingRatio;
-        pendingRatio = undefined;
-        if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
+        if (eventDepth > 0) return;
+        eventDepth++;
+        try {
+            // Applying a ratio can synchronously emit another crop and queue another selection.
+            while (pendingRatio !== undefined && cropper?.ready && !cropper.disabled) {
+                const ratio = pendingRatio;
+                pendingRatio = undefined;
+                if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
+            }
+        } finally {
+            eventDepth--;
+        }
+    };
+    const emit = <T>(stream: Stream<T>, event: T) => {
+        eventDepth++;
+        try {
+            stream.shamefullySendNext(event);
+        } finally {
+            eventDepth--;
+            applyPendingRatio();
+        }
     };
     const crop = (e: CropEvent) => {
         // Cropper emits the initial crop before ready. Applying the queued ratio emits the updated crop.
         if (pendingRatio !== undefined && !Object.is(pendingRatio, cropper?.options.aspectRatio)) return;
-        crop$.shamefullySendNext(e);
+        emit(crop$, e);
     };
     const cropend = (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e);
-    const cropmove = (e: Cropper.CropMoveEvent) => cropMove$.shamefullySendNext(e);
+    const cropmove = (e: Cropper.CropMoveEvent) => emit(cropMove$, e);
     const cropstart = (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e);
-    const zoom = (e: ZoomEvent) => zoom$.shamefullySendNext(e);
+    const zoom = (e: ZoomEvent) => emit(zoom$, e);
 
     const cropperOptions = toCropperOptions(props);
     const options: CropperOptions = {

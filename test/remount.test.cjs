@@ -70,6 +70,44 @@ test("replays the cropper only while its image is mounted", () => {
     assert.deepEqual(unmounted, [secondCropper]);
 });
 
+test("replays filtered croppers only during matching mounts", t => {
+    const { props$, sinks, croppers } = setup();
+    const predicate = t.mock.fn(cropper => cropper.element.matches);
+    const filtered$ = sinks.cropper$.filter(predicate).remember();
+    const listen = () => {
+        const values = [];
+        filtered$.addListener({ next: cropper => values.push(cropper) });
+        return values;
+    };
+    const active = listen();
+
+    props$.shamefullySendNext({});
+    mountImage(sinks, { matches: true });
+    const firstCropper = croppers[0];
+    assert.deepEqual(active, [firstCropper]);
+    assert.deepEqual(listen(), [firstCropper]);
+
+    unmountImage(sinks);
+    assert.equal(firstCropper.destroyed, true);
+    const betweenMounts = listen();
+    assert.deepEqual(betweenMounts, []);
+
+    mountImage(sinks, { matches: false });
+    assert.deepEqual(active, [firstCropper]);
+    assert.deepEqual(betweenMounts, []);
+    assert.deepEqual(listen(), []);
+
+    mountImage(sinks, { matches: true });
+    const currentCropper = croppers[2];
+    assert.deepEqual(active, [firstCropper, currentCropper]);
+    assert.deepEqual(betweenMounts, [currentCropper]);
+    assert.deepEqual(listen(), [currentCropper]);
+    assert.deepEqual(
+        predicate.mock.calls.map(call => call.arguments),
+        croppers.map(cropper => [cropper])
+    );
+});
+
 test("replays debugged croppers only while mounted", t => {
     const { props$, sinks, croppers } = setup();
     const spy = t.mock.fn();
