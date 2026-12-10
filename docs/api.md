@@ -35,12 +35,14 @@ the aspect ratio while the image stays mounted.
 | `zoom$` | `Stream<ZoomEvent>` | Zoom events. Programmatic zoom can emit a detail with `originalEvent` set to `undefined`. |
 | `exportResult$` | `Stream<ExportResult>` | Consume this stream to process export requests and receive results as they finish. |
 
-`getCanvasData()` returns an empty object until the image is ready.
+`getImageData()` can return an empty object before Cropper.js determines the
+image dimensions. `getContainerData()` and `getCanvasData()` return empty
+objects until the image is ready.
 `getCropBoxData()` returns an empty object until the image is ready and a crop
 is selected. This includes the time before the first selection with
-`autoCrop: false` and the time after calling `clear()`. Check the fields
-before using them as numbers, for example with
-`cropper.getCanvasData().naturalWidth?.toFixed()`.
+`autoCrop: false` and the time after calling `clear()`. All four getters
+have optional fields. Check the fields before using them as numbers, for
+example with `cropper.getImageData().naturalWidth?.toFixed()`.
 
 An export result is `{ ok: true, blob }` for a PNG or `{ ok: false, reason }`
 for a failure. See [Export a PNG on demand](../README.md#export-a-png-on-demand)
