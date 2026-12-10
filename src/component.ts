@@ -2,6 +2,7 @@ import Cropper from "cropperjs";
 import Stream, { InternalListener } from "xstream";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
+import { isReplacementReady } from "./cropper";
 import { drawCrop } from "./draw-crop";
 import { intent } from "./intent";
 import { CropperInstance, ExportResult, Sinks, Sources } from "./interfaces";
@@ -214,7 +215,7 @@ const createExporter = () => {
 
 const encodeCrop = (cropper: Cropper | undefined, finish: (result: ExportResult) => void): void => {
     const source = cropper?.getCanvasData();
-    if (!cropper || source?.naturalWidth === undefined) {
+    if (!cropper || source?.naturalWidth === undefined || !isReplacementReady(cropper)) {
         finish({ ok: false, reason: "not-ready" });
         return;
     }

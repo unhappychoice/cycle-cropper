@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { mountImage, unmountImage } = require("./image-lifecycle.cjs");
 const { setImmediate, setTimeout } = require("node:timers/promises");
+const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { JSDOM } = require("jsdom");
 const { default: Stream } = require("xstream");
 
@@ -89,6 +90,81 @@ test("restores a streamed image after an imperative replacement and skips duplic
     assert.equal(cropper.image, restoredImage);
     assert.equal(cropper.ready, true);
     assert.equal(ready.mock.callCount(), 3);
+});
+
+test("waits for a same-size replacement before exporting the original crop", async t => {
+    const firstURL = "https://example.test/first.png";
+    const secondURL = "https://example.test/second.png";
+    const export$ = Stream.never();
+    const { window, element, sinks, currentCropper } = setup(t, export$, { initialImage: firstURL });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+    cropper.crop().setData({ x: 20, y: 30, width: 40, height: 50 });
+    const cropBox = cropper.getCropBoxData();
+    const clone = cropper.image;
+
+    const first = createCanvas(320, 240);
+    const second = createCanvas(320, 240);
+    first.getContext("2d").fillRect(0, 0, 320, 240);
+    const context = second.getContext("2d");
+    context.fillStyle = "#00ff00";
+    context.fillRect(20, 30, 40, 50);
+
+    // Model a pending browser request that can still draw the previous decoded image.
+    let currentSrc = firstURL;
+    let complete = true;
+    Object.defineProperties(clone, {
+        currentSrc: { get: () => currentSrc },
+        complete: { get: () => complete },
+        naturalWidth: { value: 320 }
+    });
+    const canvases = new WeakMap();
+    const prototype = window.HTMLCanvasElement.prototype;
+    t.mock.method(prototype, "getContext", function () {
+        const canvas = createCanvas(this.width, this.height);
+        canvases.set(this, canvas);
+        return {
+            drawImage(image, ...rectangle) {
+                assert.equal(image, clone);
+                canvas.getContext("2d").drawImage(currentSrc === firstURL ? first : second, ...rectangle);
+            }
+        };
+    });
+    t.mock.method(prototype, "toBlob", function (callback, type) {
+        callback(new Blob([canvases.get(this).toBuffer(type)], { type }));
+    });
+    const results = [];
+    sinks.exportResult$.addListener({ next: result => results.push(result) });
+    const requestExport = async () => {
+        export$.shamefullySendNext(null);
+        await setImmediate();
+        assert.equal(results.length, 1);
+        return results.pop();
+    };
+
+    cropper.replace(secondURL, true);
+    assert.equal(element.src, secondURL);
+    assert.equal(cropper.image, clone);
+    assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
+
+    complete = false;
+    assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
+    currentSrc = secondURL;
+    complete = true;
+    clone.dispatchEvent(new window.Event("load"));
+
+    assert.deepEqual(cropper.getCropBoxData(), cropBox);
+    const result = await requestExport();
+    assert.equal(result.ok, true);
+    const png = await loadImage(Buffer.from(await result.blob.arrayBuffer()));
+    assert.deepEqual([png.width, png.height], [40, 50]);
+    const output = createCanvas(png.width, png.height).getContext("2d");
+    output.drawImage(png, 0, 0);
+    assert.deepEqual(
+        Buffer.from(output.getImageData(0, 0, 40, 50).data),
+        Buffer.alloc(40 * 50 * 4, Buffer.from([0, 255, 0, 255]))
+    );
 });
 
 test("exposes geometry as the image becomes ready and a crop is selected or cleared", t => {

@@ -7,6 +7,16 @@ type CropperElement = HTMLImageElement & { cropper?: Cropper };
 
 type CropperWithOptions = Cropper & { options: Cropper.Options };
 
+const sameSizeReplacements = new WeakSet<Cropper>();
+
+export const isReplacementReady = (cropper: Cropper): boolean => {
+    if (!sameSizeReplacements.has(cropper)) return true;
+
+    const { image } = cropper as CropperInstance;
+    // While a replacement is pending, the clone can still expose the previous image.
+    return !!image?.complete && image.currentSrc === image.src && image.naturalWidth > 0;
+};
+
 export const createCropper = (element: HTMLImageElement, options: CropperOptions, initialImage?: string) => {
     const { checkOrientation, error } = options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
@@ -80,6 +90,8 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         }
 
         appliedImage = undefined;
+        if (hasSameSize) sameSizeReplacements.add(this);
+        else sameSizeReplacements.delete(this);
         const result = hasSameSize
             ? replace.call(this, url, hasSameSize)
             : reloadImage(instance, replace, url, hasSameSize);
