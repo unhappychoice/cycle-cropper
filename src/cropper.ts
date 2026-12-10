@@ -1,4 +1,5 @@
 import Cropper from "cropperjs";
+import { DOMCropper } from "./dom-cropper";
 import type { CropperOptions } from "./options";
 import { boundOrientationRequest, exceedsInlineJpegLimit } from "./orientation";
 
@@ -6,9 +7,20 @@ type CropperElement = HTMLImageElement & { cropper?: Cropper };
 
 type CropperWithOptions = Cropper & { options: Cropper.Options };
 
+const sameSizeReplacements = new WeakSet<Cropper>();
+
+export const isReplacementReady = (cropper: Cropper): boolean => {
+    if (!sameSizeReplacements.has(cropper)) return true;
+
+    const { image } = cropper as CropperInstance;
+    // While a replacement is pending, the clone can still expose the previous image.
+    return !!image?.complete && image.currentSrc === image.src && image.naturalWidth > 0;
+};
+
 export const createCropper = (element: HTMLImageElement, options: CropperOptions, initialImage?: string) => {
-    const { checkOrientation, error } = options;
+    const { checkOrientation, error, ready } = options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
+    let initialData = options.data;
     let appliedImage = initialImage;
     let replacementScheduled = false;
     let pendingReplacement: (() => void) | undefined;
@@ -27,6 +39,10 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     const cropperOptions: Cropper.Options = {
         ...options,
         checkOrientation: skipOrientation ? false : checkOrientation,
+        ready(this: HTMLImageElement, event) {
+            if (appliedImage === initialImage) initialData = undefined;
+            ready?.call(this, event);
+        },
         error(this: HTMLImageElement, event) {
             appliedImage = undefined;
             if (!replacementScheduled) {
@@ -78,8 +94,12 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         }
 
         appliedImage = undefined;
-        const result =
-            hasSameSize && instance.image ? replace.call(this, url, hasSameSize) : reloadImage(instance, replace, url);
+        const replaceInPlace = hasSameSize && !!instance.image;
+        if (replaceInPlace) sameSizeReplacements.add(this);
+        else sameSizeReplacements.delete(this);
+        const result = replaceInPlace ? replace.call(this, url, hasSameSize) : reloadImage(instance, replace, url);
+        // Cropper clears data in replace() before the asynchronous load builds the crop box.
+        if (!replaceInPlace && url === initialImage && initialData) instance.options.data = initialData;
         appliedImage = url;
         return result;
     };
@@ -184,14 +204,14 @@ const cancelSizing = <T>(cropper: Cropper, cancel: () => T): T => {
     }
 };
 
-const NativeCropper = Cropper as unknown as new (
+const NativeDOMCropper = DOMCropper as unknown as new (
     element: HTMLImageElement,
     options: Cropper.Options
 ) => CropperInstance & {
     load(url: string): void;
 };
 
-class ImageCropper extends NativeCropper {
+class ImageCropper extends NativeDOMCropper {
     // Cropper calls load() from its constructor.
     declare private originalLoad: HTMLImageElement | undefined;
 
@@ -204,14 +224,18 @@ class ImageCropper extends NativeCropper {
 
         if (this.image) this.stop();
         // Use a separate image so a pending event from an earlier URL cannot authorize this load.
-        const original = element.ownerDocument.createElement("img");
+        const { ownerDocument } = element;
+        const link = ownerDocument.createElement("a");
+        link.href = url;
+        const resolvedUrl = link.href;
+        const original = ownerDocument.createElement("img");
         original.crossOrigin = element.crossOrigin;
         original.referrerPolicy = element.referrerPolicy;
         this.originalLoad = original;
         original.onload = () => {
             this.cancelOriginalLoad();
             try {
-                super.load(url);
+                super.load(resolvedUrl);
                 boundOrientationRequest(this);
             } catch (error) {
                 this.uncreate();
@@ -222,7 +246,7 @@ class ImageCropper extends NativeCropper {
             this.cancelOriginalLoad();
             this.reportOriginalError(event);
         };
-        original.src = url;
+        original.src = resolvedUrl;
     }
 
     uncreate(): void {

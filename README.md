@@ -20,28 +20,44 @@ cycle-cropper is a [Cropper.js](https://github.com/fengyuanchen/cropperjs) wrapp
 ### Installation
 
 ```sh
-npm install cycle-cropper@1.1.18
+npm install cycle-cropper@1.1.18 @cycle/dom@19 @cycle/run@3 xstream@11
 ```
 
 The published version (1.1.18) expects `@cycle/dom` 19.x, `@cycle/run` 3.x, and `xstream` 11.x.
 
-### Usage
+### Quick start
 
 Version 1.1.18 imports the Cropper.js stylesheet automatically. Use a bundler
-that handles CSS imports.
+that handles CSS imports. Serve a photo at `/photo.jpg` and add
+`<div id="app"></div>` to your HTML. Use this as your browser entry point:
 
-```typescript
-import { DOMSource } from "@cycle/dom";
-import { CropperComponent, Props } from "cycle-cropper";
+```javascript
+import { button, div, makeDOMDriver } from "@cycle/dom";
+import { run } from "@cycle/run";
+import { CropperComponent } from "cycle-cropper";
 import Stream from "xstream";
 
-const props: Props = { viewMode: 1, autoCropArea: 0.8 };
+const main = ({ DOM }) => {
+    const cropper = CropperComponent({
+        DOM,
+        image$: DOM.select(".load-photo").events("click").map(() => "/photo.jpg"),
+        props$: Stream.of({ viewMode: 1, autoCropArea: 0.8 })
+    });
 
-export const createCropper = (DOM: DOMSource, image$: Stream<string>) =>
-    CropperComponent({ DOM, image$, props$: Stream.of<Props | null | undefined>(props) });
+    return {
+        DOM: cropper.DOM.map(view => div([
+            button(".load-photo", { attrs: { type: "button" } }, "Load photo"),
+            view
+        ]))
+    };
+};
+
+run(main, { DOM: makeDOMDriver("#app") });
 ```
 
-Pass a stream of image URLs as `image$` and use the component's `DOM` sink to render the cropper.
+Open the app, click **Load photo**, and drag a corner of the crop box to frame
+your selection. The click sends the URL through `image$` after the cropper has
+mounted.
 
 ### Props in 1.1.18
 
