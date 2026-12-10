@@ -54,7 +54,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         // Cropper attaches itself before loading the initial image.
         const partial = (element as CropperElement).cropper;
         if (!partial) throw error;
-        destroyCropper(partial);
+        cancelSizing(partial, () => partial.destroy());
         element.removeAttribute("src");
         appliedImage = undefined;
         cropper = new Cropper(element, cropperOptions);
@@ -86,6 +86,12 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         return result;
     };
 
+    const destroy = cropper.destroy;
+    cropper.destroy = function () {
+        pendingReplacement = undefined;
+        return cancelSizing(this, () => destroy.call(this));
+    };
+
     return {
         cropper,
         replaceImage: (image: string | undefined) => {
@@ -96,10 +102,6 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
             }
         }
     };
-};
-
-export const destroyCropper = (cropper: Cropper): void => {
-    cancelSizing(cropper, () => cropper.destroy());
 };
 
 const reloadImage = (

@@ -250,11 +250,34 @@ test("only loads the latest fallback emitted during a clone load error", async t
     assert.equal(ready.mock.callCount(), 1);
 });
 
-test("discards queued error fallbacks on unmount or disposal", async t => {
-    for (const [name, remove] of [
-        ["unmount", unmountImage],
-        ["disposal", sinks => sinks.dispose()]
-    ]) {
+test("discards clone error fallbacks when the exposed cropper is destroyed", async t => {
+    const { window, image$, currentCropper } = setup(t, undefined, {
+        initialImage: "failed.png",
+        error() {
+            cropper.replace("fallback.png", true);
+            cropper.destroy();
+            image$.shamefullySendNext("after-destroy.png");
+        }
+    });
+    const cropper = currentCropper();
+    const replace = t.mock.method(cropper, "replace");
+
+    cropper.image.dispatchEvent(new window.Event("error"));
+    await Promise.resolve();
+
+    assert.equal(replace.mock.callCount(), 1);
+    assert.deepEqual(replace.mock.calls[0].arguments, ["fallback.png", true]);
+    assert.equal(cropper.image, null);
+});
+
+const teardownPaths = [
+    ["unmount", unmountImage],
+    ["disposal", sinks => sinks.dispose()],
+    ["public destroy", (_sinks, cropper) => cropper.destroy()]
+];
+
+test("discards queued error fallbacks on teardown", async t => {
+    for (const [name, remove] of teardownPaths) {
         await t.test(name, async t => {
             const { window, image$, sinks, currentCropper, error } = setup(t, undefined, {
                 initialImage: "failed.png"
@@ -265,10 +288,44 @@ test("discards queued error fallbacks on unmount or disposal", async t => {
 
             cropper.image.dispatchEvent(new window.Event("error"));
             assert.equal(error.mock.callCount(), 1);
-            remove(sinks);
+            remove(sinks, cropper);
             await Promise.resolve();
 
             assert.equal(replace.mock.callCount(), 0);
+        });
+    }
+});
+
+test("removes both sizing images and their callbacks on teardown", async t => {
+    for (const [name, remove] of teardownPaths) {
+        await t.test(name, t => {
+            const { window, document, element, sinks, currentCropper, error } = setup(t, undefined, {
+                initialImage: "initial.png"
+            });
+            const cropper = currentCropper();
+            const clone = cropper.image;
+            clone.dispatchEvent(new window.Event("load"));
+            const { sizingImage } = cropper;
+            const ready = t.mock.fn();
+            element.addEventListener("ready", ready);
+            assert.ok(clone.isConnected && sizingImage.isConnected);
+
+            remove(sinks, cropper);
+            assert.deepEqual([...document.images], [element]);
+            assert.equal(cropper.sizing, false);
+            assert.equal(cropper.image, null);
+            for (const image of [clone, sizingImage]) {
+                assert.equal(image.onload, null);
+                assert.equal(image.onerror, null);
+                image.dispatchEvent(new window.Event("load"));
+                image.dispatchEvent(new window.Event("error"));
+            }
+            assert.equal(cropper.destroy(), cropper);
+            sinks.dispose();
+
+            assert.deepEqual([...document.images], [element]);
+            assert.equal(ready.mock.callCount(), 0);
+            assert.equal(error.mock.callCount(), 0);
         });
     }
 });
@@ -574,6 +631,8 @@ test("discards a crop-triggered replacement after the exposed cropper is destroy
     const srcAfterDestroy = element.getAttribute("src");
 
     await setTimeout(0);
+    assert.equal(replace.mock.callCount(), 0);
+    image$.shamefullySendNext("third.png");
     assert.equal(replace.mock.callCount(), 0);
     assert.equal(element.getAttribute("src"), srcAfterDestroy);
     assert.equal(cropper.ready, false);
