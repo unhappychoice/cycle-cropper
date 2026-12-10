@@ -1,5 +1,6 @@
 import Cropper from "cropperjs";
-import Stream, { InternalListener } from "xstream";
+import Stream from "xstream";
+import { InternalListener, MemoryStream } from "xstream";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
 import { drawCrop } from "./draw-crop";
@@ -62,9 +63,19 @@ type MountedValue<T> = { value: T } | undefined;
 const mountedValues = Symbol("mountedValues");
 type MountedStream<T> = Stream<T> & { [mountedValues]?: Stream<MountedValue<T>> };
 
-const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>, isDisposed: () => boolean): Stream<T> => {
+function createMountedStream<T>(mounted$: Stream<MountedValue<T>>, isDisposed: () => boolean): Stream<T>;
+function createMountedStream<T>(
+    mounted$: Stream<MountedValue<T>>,
+    isDisposed: () => boolean,
+    StreamType: typeof MemoryStream
+): MemoryStream<T>;
+function createMountedStream<T>(
+    mounted$: Stream<MountedValue<T>>,
+    isDisposed: () => boolean,
+    StreamType: typeof Stream = Stream
+): Stream<T> {
     let current: MountedValue<T>;
-    const stream: MountedStream<T> = new Stream<T>({
+    const stream: MountedStream<T> = new StreamType<T>({
         _start: () => mounted$._add(listener),
         _stop: () => {
             mounted$._remove(listener);
@@ -96,6 +107,15 @@ const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>, isDisposed: (
             .remember();
         return createMountedStream(mapped$, isDisposed);
     };
+    stream.filter = (predicate: (value: T) => boolean) => {
+        const filtered$ = mounted$
+            .map(mounted => (mounted !== undefined && !isDisposed() && predicate(mounted.value) ? mounted : undefined))
+            .remember();
+        return createMountedStream(filtered$, isDisposed);
+    };
+    // Replay the mount state so an unmount clears the remembered value.
+    stream.remember = () =>
+        stream instanceof MemoryStream ? stream : createMountedStream(mounted$.remember(), isDisposed, MemoryStream);
     stream[mountedValues] = mounted$;
     stream.replaceError = replace =>
         createMountedStream(
@@ -120,7 +140,7 @@ const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>, isDisposed: (
         );
 
     return stream;
-};
+}
 
 const notifyMount = <T>(stream: Stream<T>, value: T, isDisposed: () => boolean): void => {
     // Like xstream, snapshot listeners before notifying them. A callback can dispose the component.
