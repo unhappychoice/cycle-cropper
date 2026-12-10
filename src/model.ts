@@ -98,24 +98,15 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
         pendingRatio = undefined;
         if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
     };
-    let eventDepth = 0;
-    const emit = <T>(stream: Stream<T>, event: T) => {
-        eventDepth++;
-        try {
-            stream.shamefullySendNext(event);
-        } finally {
-            eventDepth--;
-        }
-    };
     const crop = (e: CropEvent) => {
         // Cropper emits the initial crop before ready. Applying the queued ratio emits the updated crop.
         if (pendingRatio !== undefined && !Object.is(pendingRatio, cropper?.options.aspectRatio)) return;
-        emit(crop$, e);
+        crop$.shamefullySendNext(e);
     };
     const cropend = (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e);
-    const cropmove = (e: Cropper.CropMoveEvent) => emit(cropMove$, e);
+    const cropmove = (e: Cropper.CropMoveEvent) => cropMove$.shamefullySendNext(e);
     const cropstart = (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e);
-    const zoom = (e: ZoomEvent) => emit(zoom$, e);
+    const zoom = (e: ZoomEvent) => zoom$.shamefullySendNext(e);
 
     const cropperOptions = toCropperOptions(props);
     const options: CropperOptions = {
@@ -151,46 +142,6 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
         applyPendingRatio();
     };
 
-    const replaceImage = mounted && deferImageReplacements(mounted, () => eventDepth > 0);
+    const replaceImage = mounted?.replaceImage;
     return { cropper, replaceImage, setAspectRatio, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
-};
-
-const deferImageReplacements = (
-    { cropper, replaceImage }: ReturnType<typeof createCropper>,
-    isEmittingEvent: () => boolean
-): ((image: string | undefined) => void) => {
-    let pendingImage: string | undefined;
-    let task: ReturnType<typeof setTimeout> | undefined;
-    let destroyed = false;
-    const clearPending = () => {
-        clearTimeout(task);
-        pendingImage = undefined;
-        task = undefined;
-    };
-    const destroy = cropper.destroy;
-    cropper.destroy = function () {
-        if (destroyed) return this;
-        destroyed = true;
-        clearPending();
-        return destroy.call(this);
-    };
-    const flush = () => {
-        const image = pendingImage;
-        pendingImage = undefined;
-        task = undefined;
-        replaceImage(image);
-    };
-
-    return image => {
-        if (destroyed) return;
-        if (image === undefined) {
-            clearPending();
-        } else if (isEmittingEvent() || task !== undefined) {
-            pendingImage = image;
-            // Let Cropper.js finish handling the event before replacing the image.
-            task ??= setTimeout(flush, 0);
-            return;
-        }
-        replaceImage(image);
-    };
 };

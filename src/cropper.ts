@@ -11,7 +11,22 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
     let appliedImage = initialImage;
     let replacementScheduled = false;
+    let handlingLoadError = false;
+    let destroyed = false;
     let pendingReplacement: (() => void) | undefined;
+
+    // Batch synchronous stream emissions and let Cropper finish its current callback.
+    const scheduleReplacement = () => {
+        if (replacementScheduled) return;
+        replacementScheduled = true;
+        queueMicrotask(() => {
+            const replace = pendingReplacement;
+            pendingReplacement = undefined;
+            replacementScheduled = false;
+            handlingLoadError = false;
+            if (!destroyed) replace?.();
+        });
+    };
 
     const applyImage = (image: string): void => {
         const { disabled } = cropper as CropperInstance;
@@ -29,16 +44,9 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         checkOrientation: skipOrientation ? false : checkOrientation,
         error(this: HTMLImageElement, event) {
             appliedImage = undefined;
-            if (!replacementScheduled) {
-                replacementScheduled = true;
-                // Cropper stops the failed load after dispatching the error event.
-                queueMicrotask(() => {
-                    const replace = pendingReplacement;
-                    pendingReplacement = undefined;
-                    replacementScheduled = false;
-                    if ((element as CropperElement).cropper === cropper) replace?.();
-                });
-            }
+            // Cropper stops the failed load after dispatching the error event.
+            handlingLoadError = true;
+            scheduleReplacement();
             const instance = cropper as CropperInstance;
             const failedImage = (event as CustomEvent<Event>).detail?.target;
             // Finish clone cleanup before the callback can dispose or remount the element.
@@ -70,7 +78,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     cropper.replace = function replaceImage(url, hasSameSize) {
         const instance = this as CropperInstance;
         if (!url || instance.disabled) return replace.call(this, url, hasSameSize);
-        if (replacementScheduled) {
+        if (handlingLoadError) {
             pendingReplacement = () => {
                 // The same-size path needs an existing clone, which stop() removes after a load error.
                 replaceImage.call(this, url, hasSameSize && !!instance.image);
@@ -78,6 +86,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
             return this;
         }
 
+        pendingReplacement = undefined;
         appliedImage = undefined;
         const result = hasSameSize
             ? replace.call(this, url, hasSameSize)
@@ -88,6 +97,8 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
 
     const destroy = cropper.destroy;
     cropper.destroy = function () {
+        if (destroyed) return this;
+        destroyed = true;
         pendingReplacement = undefined;
         return cancelSizing(this, () => destroy.call(this));
     };
@@ -95,11 +106,9 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     return {
         cropper,
         replaceImage: (image: string | undefined) => {
-            if (replacementScheduled) {
-                pendingReplacement = image === undefined ? undefined : () => applyImage(image);
-            } else if (image !== undefined) {
-                applyImage(image);
-            }
+            if (destroyed || (cropper as CropperInstance).disabled) return;
+            pendingReplacement = image === undefined ? undefined : () => applyImage(image);
+            if (pendingReplacement) scheduleReplacement();
         }
     };
 };

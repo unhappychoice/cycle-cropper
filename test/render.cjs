@@ -75,6 +75,7 @@ async function checkFallback(window, image, image$, invalid, fallback) {
         { once: true }
     );
     image$.shamefullySendNext(invalid);
+    await Promise.resolve();
     const failed = image.nextElementSibling;
     assert.equal(failed.src, invalid);
     failed.dispatchEvent(new window.Event("error"));

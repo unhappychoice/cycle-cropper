@@ -145,6 +145,7 @@ test("sibling croppers bind independently without image lookups during DOM updat
         assert.equal(croppers[1], secondCropper);
 
         imageStreams[0].shamefullySendNext("/updated.png");
+        await Promise.resolve();
         assert.deepEqual(
             croppers.map(cropper => cropper.element.getAttribute("src")),
             ["/updated.png", urls[1]]
