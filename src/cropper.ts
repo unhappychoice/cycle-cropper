@@ -1,4 +1,5 @@
 import Cropper from "cropperjs";
+import { DOMCropper } from "./dom-cropper";
 import type { CropperOptions } from "./options";
 import { boundOrientationRequest, exceedsInlineJpegLimit } from "./orientation";
 
@@ -6,9 +7,20 @@ type CropperElement = HTMLImageElement & { cropper?: Cropper };
 
 type CropperWithOptions = Cropper & { options: Cropper.Options };
 
+const sameSizeReplacements = new WeakSet<Cropper>();
+
+export const isReplacementReady = (cropper: Cropper): boolean => {
+    if (!sameSizeReplacements.has(cropper)) return true;
+
+    const { image } = cropper as CropperInstance;
+    // While a replacement is pending, the clone can still expose the previous image.
+    return !!image?.complete && image.currentSrc === image.src && image.naturalWidth > 0;
+};
+
 export const createCropper = (element: HTMLImageElement, options: CropperOptions, initialImage?: string) => {
-    const { checkOrientation, error } = options;
+    const { checkOrientation, error, ready } = options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
+    let initialData = options.data;
     let appliedImage = initialImage;
     let replacementScheduled = false;
     let pendingReplacement: (() => void) | undefined;
@@ -27,6 +39,10 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     const cropperOptions: Cropper.Options = {
         ...options,
         checkOrientation: skipOrientation ? false : checkOrientation,
+        ready(this: HTMLImageElement, event) {
+            if (appliedImage === initialImage) initialData = undefined;
+            ready?.call(this, event);
+        },
         error(this: HTMLImageElement, event) {
             appliedImage = undefined;
             if (!replacementScheduled) {
@@ -49,7 +65,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
 
     let cropper: Cropper;
     try {
-        cropper = new Cropper(element, cropperOptions);
+        cropper = new DOMCropper(element, cropperOptions);
     } catch (error) {
         // Cropper attaches itself before loading the initial image.
         const partial = (element as CropperElement).cropper;
@@ -57,7 +73,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         cancelSizing(partial, () => partial.destroy());
         element.removeAttribute("src");
         appliedImage = undefined;
-        cropper = new Cropper(element, cropperOptions);
+        cropper = new DOMCropper(element, cropperOptions);
     }
 
     if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
@@ -79,9 +95,13 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         }
 
         appliedImage = undefined;
+        if (hasSameSize) sameSizeReplacements.add(this);
+        else sameSizeReplacements.delete(this);
         const result = hasSameSize
             ? replace.call(this, url, hasSameSize)
             : reloadImage(instance, replace, url, hasSameSize);
+        // Cropper clears data in replace() before the asynchronous load builds the crop box.
+        if (!hasSameSize && url === initialImage && initialData) instance.options.data = initialData;
         appliedImage = url;
         return result;
     };
