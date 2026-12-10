@@ -42,6 +42,32 @@ const setup = (t, export$, { initialImage, aspectRatio$, ...props } = {}) => {
     return { window, document, element, image$, sinks, currentCropper: () => cropper, error };
 };
 
+test("emits the cropper before the initial image has a canvas", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const element = document.querySelector("#cropper-image");
+    const ready = t.mock.fn();
+    const sinks = CropperComponent({
+        DOM: {},
+        image$: Stream.of("/initial.png"),
+        props$: Stream.of({ ready })
+    });
+    t.after(() => sinks.dispose());
+    const canvases = [];
+    sinks.cropper$.take(1).addListener({ next: cropper => canvases.push(cropper.getCroppedCanvas()) });
+
+    mountImage(sinks, element);
+
+    assert.deepEqual(canvases, [null]);
+    assert.equal(ready.mock.callCount(), 0);
+
+    const cropper = element.cropper;
+    cropper.image.dispatchEvent(new window.Event("load"));
+    cropper.sizingImage.width = 320;
+    cropper.sizingImage.height = 240;
+    cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    assert.equal(ready.mock.callCount(), 1);
+});
+
 test("restores a streamed image after an imperative replacement and skips duplicates", t => {
     const { window, element, image$, currentCropper } = setup(t);
     const cropper = currentCropper();
