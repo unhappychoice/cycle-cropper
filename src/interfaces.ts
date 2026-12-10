@@ -22,11 +22,13 @@ export interface Sinks {
 }
 
 export type CropperInstance = {
-    [Method in keyof Cropper]: Method extends "getCanvasData" | "getCropBoxData" | "getImageData" | "getContainerData"
-        ? () => Partial<ReturnType<Cropper[Method]>>
-        : Cropper[Method] extends (...args: infer Args) => Cropper
-          ? (...args: Args) => CropperInstance
-          : Cropper[Method];
+    [Method in keyof Cropper]: Method extends "getCroppedCanvas"
+        ? (options?: Cropper.GetCroppedCanvasOptions) => HTMLCanvasElement | null
+        : Method extends "getCanvasData" | "getCropBoxData" | "getImageData" | "getContainerData"
+          ? () => Partial<ReturnType<Cropper[Method]>>
+          : Cropper[Method] extends (...args: infer Args) => Cropper
+            ? (...args: Args) => CropperInstance
+            : Cropper[Method];
 };
 
 type CropTransform = "rotate" | "scaleX" | "scaleY";

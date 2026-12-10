@@ -1,4 +1,5 @@
 import Cropper from "cropperjs";
+import { DOMCropper } from "./dom-cropper";
 import type { CropperOptions } from "./options";
 import { boundOrientationRequest, exceedsInlineJpegLimit } from "./orientation";
 
@@ -6,9 +7,20 @@ type CropperElement = HTMLImageElement & { cropper?: Cropper };
 
 type CropperWithOptions = Cropper & { options: Cropper.Options };
 
+const sameSizeReplacements = new WeakSet<Cropper>();
+
+export const isReplacementReady = (cropper: Cropper): boolean => {
+    if (!sameSizeReplacements.has(cropper)) return true;
+
+    const { image } = cropper as CropperInstance;
+    // While a replacement is pending, the clone can still expose the previous image.
+    return !!image?.complete && image.currentSrc === image.src && image.naturalWidth > 0;
+};
+
 export const createCropper = (element: HTMLImageElement, options: CropperOptions, initialImage?: string) => {
-    const { checkOrientation, error } = options;
+    const { checkOrientation, error, ready } = options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
+    let initialData = options.data;
     let appliedImage = initialImage;
     let replacementCount = 0;
     let replacementScheduled = false;
@@ -28,6 +40,10 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     const cropperOptions: Cropper.Options = {
         ...options,
         checkOrientation: skipOrientation ? false : checkOrientation,
+        ready(this: HTMLImageElement, event) {
+            if (appliedImage === initialImage) initialData = undefined;
+            ready?.call(this, event);
+        },
         error(this: HTMLImageElement, event) {
             appliedImage = undefined;
             if (!replacementScheduled) {
@@ -50,15 +66,15 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
 
     let cropper: Cropper;
     try {
-        cropper = new Cropper(element, cropperOptions);
+        cropper = new DOMCropper(element, cropperOptions);
     } catch (error) {
         // Cropper attaches itself before loading the initial image.
         const partial = (element as CropperElement).cropper;
         if (!partial) throw error;
-        destroyCropper(partial);
+        cancelSizing(partial, () => partial.destroy());
         element.removeAttribute("src");
         appliedImage = undefined;
-        cropper = new Cropper(element, cropperOptions);
+        cropper = new DOMCropper(element, cropperOptions);
     }
 
     if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
@@ -70,9 +86,13 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     const replace = cropper.replace;
     const applyReplacement = (instance: CropperInstance, url: string, hasSameSize?: boolean): Cropper => {
         appliedImage = undefined;
+        if (hasSameSize) sameSizeReplacements.add(instance);
+        else sameSizeReplacements.delete(instance);
         const result = hasSameSize
             ? replace.call(instance, url, hasSameSize)
             : reloadImage(instance, replace, url, hasSameSize);
+        // Cropper clears data in replace() before the asynchronous load builds the crop box.
+        if (!hasSameSize && url === initialImage && initialData) instance.options.data = initialData;
         appliedImage = url;
         return result;
     };
@@ -94,6 +114,12 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         return result;
     };
 
+    const destroy = cropper.destroy;
+    cropper.destroy = function () {
+        pendingReplacement = undefined;
+        return cancelSizing(this, () => destroy.call(this));
+    };
+
     return {
         cropper,
         replacementCount: () => replacementCount,
@@ -105,10 +131,6 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
             }
         }
     };
-};
-
-export const destroyCropper = (cropper: Cropper): void => {
-    cancelSizing(cropper, () => cropper.destroy());
 };
 
 const reloadImage = (
