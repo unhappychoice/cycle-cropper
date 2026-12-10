@@ -26,7 +26,8 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
             .map<MountedValue<CropperInstance>>(({ cropper }) =>
                 cropper === undefined ? undefined : { value: cropper }
             )
-            .remember()
+            .remember(),
+        () => disposed
     );
     const crop$ = state$.map(state => state.crop$).flatten();
     const cropEnd$ = state$.map(state => state.cropEnd$).flatten();
@@ -60,7 +61,7 @@ type MountedValue<T> = { value: T } | undefined;
 const mountedValues = Symbol("mountedValues");
 type MountedStream<T> = Stream<T> & { [mountedValues]?: Stream<MountedValue<T>> };
 
-const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>): Stream<T> => {
+const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>, isDisposed: () => boolean): Stream<T> => {
     let current: MountedValue<T>;
     const stream: MountedStream<T> = new Stream<T>({
         _start: () => mounted$._add(listener),
@@ -71,8 +72,8 @@ const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>): Stream<T> =>
     });
     const listener: InternalListener<MountedValue<T>> = {
         _n: mounted => {
-            current = mounted;
-            if (mounted !== undefined) stream._n(mounted.value);
+            current = isDisposed() ? undefined : mounted;
+            if (current !== undefined) notifyMount(stream, current.value, isDisposed);
         },
         _e: stream._e.bind(stream),
         _c: stream._c.bind(stream)
@@ -84,15 +85,15 @@ const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>): Stream<T> =>
         // The first listener receives the current state when the producer starts.
         const replay = stream["_target"] === initialTarget ? current : undefined;
         add(subscriber);
-        if (replay !== undefined) subscriber._n(replay.value);
+        if (replay !== undefined && !isDisposed()) subscriber._n(replay.value);
     };
 
     stream.map = project => {
         // Carry unmounts through maps without passing them to the projection.
         const mapped$ = mounted$
-            .map(mounted => (mounted === undefined ? undefined : { value: project(mounted.value) }))
+            .map(mounted => (mounted === undefined || isDisposed() ? undefined : { value: project(mounted.value) }))
             .remember();
-        return createMountedStream(mapped$);
+        return createMountedStream(mapped$, isDisposed);
     };
     stream[mountedValues] = mounted$;
     stream.replaceError = replace =>
@@ -101,21 +102,33 @@ const createMountedStream = <T>(mounted$: Stream<MountedValue<T>>): Stream<T> =>
                 const fallback: MountedStream<T> = replace(error);
                 const values$ = fallback[mountedValues] ?? fallback.map<MountedValue<T>>(value => ({ value }));
                 return values$.startWith(undefined);
-            })
+            }),
+            isDisposed
         );
-    stream.take = amount => createMountedStream(takeMounted(mounted$, amount));
-    stream.endWhen = other => createMountedStream(mounted$.endWhen(other));
+    stream.take = amount => createMountedStream(takeMounted(mounted$, amount), isDisposed);
+    stream.endWhen = other => createMountedStream(mounted$.endWhen(other), isDisposed);
     stream.debug = (labelOrSpy?: string | ((value: T) => void)) =>
         createMountedStream(
             mounted$.debug(mounted => {
-                if (mounted === undefined) return;
+                if (mounted === undefined || isDisposed()) return;
                 if (typeof labelOrSpy === "function") labelOrSpy(mounted.value);
                 else if (labelOrSpy) console.log(`${labelOrSpy}:`, mounted.value);
                 else console.log(mounted.value);
-            })
+            }),
+            isDisposed
         );
 
     return stream;
+};
+
+const notifyMount = <T>(stream: Stream<T>, value: T, isDisposed: () => boolean): void => {
+    // Like xstream, snapshot listeners before notifying them. A callback can dispose the component.
+    const subscribers = stream["_ils"].slice();
+    if (stream["_d"]) stream["_dl"]._n(value);
+    for (const subscriber of subscribers) {
+        if (isDisposed()) break;
+        subscriber._n(value);
+    }
 };
 
 const takeMounted = <T>(mounted$: Stream<MountedValue<T>>, amount: number): Stream<MountedValue<T>> => {
