@@ -229,9 +229,12 @@ height, such as before the first selection with `autoCrop: false` or after
 clearing a selection. Select a region and click Save again.
 `pixel-budget-exceeded` means the original image, the transformed
 source canvas, or the selected crop exceeds 8,388,608 pixels. The check rounds
-fractional dimensions up and runs before either export canvas is allocated.
-Each export can use up to two canvases, for a combined maximum of 16,777,216
-pixels (64 MiB of RGBA pixel buffers).
+fractional dimensions up and runs before allocating a canvas. Crops fully
+inside an unrotated, unscaled image with an even width and height can be drawn
+directly into the output canvas, including crops with rounded corners. When
+the direct path is unavailable, Cropper.js can use a source canvas as well as
+the output canvas. Together they can hold up to 16,777,216 pixels (64 MiB of
+RGBA pixel buffers) per export.
 
 Each component allows two exports in flight. Further requests immediately return
 `busy` and can be retried after an active export finishes. The user can retry
