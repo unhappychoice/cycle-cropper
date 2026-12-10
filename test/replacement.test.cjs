@@ -1548,3 +1548,82 @@ test("bounds EXIF requests from direct replacements and preserves the same-size 
     assert.equal(requests.length, 4);
     cropper.destroy();
 });
+
+test("restores original preview nodes and styles after rebuilding the cropper", t => {
+    const { window, document, image$, sinks, currentCropper } = setup(t, undefined, {
+        preview: ".preview",
+        background: false,
+        center: false,
+        guides: false,
+        highlight: false,
+        cropBoxMovable: false,
+        cropBoxResizable: false
+    });
+    const first = document.createElement("div");
+    const second = document.createElement("div");
+    const button = document.createElement("button");
+    first.className = second.className = "preview";
+    first.style.width = "50%";
+    first.append("Original ", button);
+    document.body.append(first, second);
+
+    image$.shamefullySendNext("first.png");
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+    assert.equal(first.firstChild.getAttribute("src"), "first.png");
+    assert.equal(second.firstChild.getAttribute("src"), "first.png");
+    assert.equal(cropper.cropper.classList.contains("cropper-bg"), false);
+    assert.equal(cropper.face.classList.contains("cropper-invisible"), true);
+    assert.equal(cropper.cropBox.querySelectorAll(".cropper-hidden").length, 15);
+
+    image$.shamefullySendNext("second.png");
+    assert.equal(first.lastChild, button);
+    assert.equal(first.firstChild.textContent, "Original ");
+    finishLoading(window, cropper, 320);
+    assert.equal(first.firstChild.getAttribute("src"), "second.png");
+    sinks.dispose();
+
+    assert.equal(first.lastChild, button);
+    assert.equal(first.style.width, "50%");
+    assert.equal(second.hasAttribute("style"), false);
+    assert.equal(second.hasChildNodes(), false);
+});
+
+test("supports preview elements and collections across replacements", t => {
+    const { window, document, image$, sinks, currentCropper } = setup(t, undefined);
+    const preview = document.createElement("div");
+    const cropper = currentCropper();
+    cropper.options.preview = preview;
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, cropper, 320);
+    assert.equal(preview.firstChild.getAttribute("src"), "first.png");
+
+    cropper.options.preview = [preview];
+    image$.shamefullySendNext("second.png");
+    finishLoading(window, cropper, 320);
+    assert.equal(preview.firstChild.getAttribute("src"), "second.png");
+    sinks.dispose();
+    assert.equal(preview.hasChildNodes(), false);
+});
+
+test("restores original preview nodes on disposal when the preview array repeats an element", t => {
+    const { window, document, image$, sinks, currentCropper } = setup(t, undefined);
+    const preview = document.createElement("div");
+    const originalText = document.createTextNode("Original ");
+    const originalButton = document.createElement("button");
+    preview.append(originalText, originalButton);
+    document.body.append(preview);
+
+    const cropper = currentCropper();
+    cropper.options.preview = [preview, preview];
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, cropper, 320);
+    assert.equal(preview.firstChild.getAttribute("src"), "first.png");
+
+    sinks.dispose();
+    assert.equal(preview.childNodes.length, 2);
+    assert.equal(preview.firstChild, originalText);
+    assert.equal(preview.lastChild, originalButton);
+    assert.equal(preview.hasAttribute("style"), false);
+    assert.equal(document.querySelector(".cropper-container"), null);
+});
