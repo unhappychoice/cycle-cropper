@@ -98,7 +98,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
         emit(crop$, e);
     };
     const cropend = (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e);
-    const cropmove = (e: Cropper.CropMoveEvent) => cropMove$.shamefullySendNext(e);
+    const cropmove = (e: Cropper.CropMoveEvent) => emit(cropMove$, e);
     const cropstart = (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e);
     const zoom = (e: ZoomEvent) => emit(zoom$, e);
 
@@ -171,7 +171,7 @@ const deferImageReplacements = (
         } else if (isEmittingEvent() || task !== undefined) {
             if (destroyed) return;
             pendingImage = image;
-            // Let Cropper.js finish its current build or zoom before replacing the image.
+            // Let Cropper.js finish handling the event before replacing the image.
             task ??= setTimeout(flush, 0);
             return;
         }
