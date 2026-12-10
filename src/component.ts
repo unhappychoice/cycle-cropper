@@ -20,8 +20,12 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const actions = intent(sources, imageElement$.startWith(undefined));
     const disposed$ = Stream.never<void>();
     let disposed = false;
-    const { state$, dispose: disposeModel } = model(actions);
-    const vdom$ = view(imageSelector, element => imageElement$.shamefullySendNext(element));
+    const { state$, handleCropKey, dispose: disposeModel } = model(actions);
+    const vdom$ = view(
+        imageSelector,
+        element => imageElement$.shamefullySendNext(element),
+        sources.keyboard ? handleCropKey : undefined
+    );
 
     const cropper$ = createMountedStream(
         state$

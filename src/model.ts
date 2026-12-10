@@ -1,9 +1,10 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
-import { createCropper } from "./cropper";
+import { createCropper, isReplacementReady } from "./cropper";
 import { Actions } from "./intent";
 import { CropEvent, Props, Sinks, ZoomEvent } from "./interfaces";
+import { handleCropKey } from "./keyboard";
 import { CropperOptions, toCropperOptions } from "./options";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
@@ -12,9 +13,12 @@ export interface State extends EventSinks {
     cropper: Cropper | undefined;
     setAspectRatio: (ratio: number) => void;
     replaceImage: ((image: string | undefined) => void) | undefined;
+    handleCropKey: (event: KeyboardEvent) => void;
 }
 
-export const model = (actions: Actions): { state$: Stream<State>; dispose(): void } => {
+export const model = (
+    actions: Actions
+): { state$: Stream<State>; handleCropKey(event: KeyboardEvent): void; dispose(): void } => {
     const disposal$ = Stream.never<void>();
     const disposed$ = disposal$.take(1);
     // Keep the mounted instance available even if an input error resets the fold.
@@ -76,6 +80,7 @@ export const model = (actions: Actions): { state$: Stream<State>; dispose(): voi
 
     return {
         state$,
+        handleCropKey: event => mounted?.handleCropKey(event),
         dispose() {
             disposal$.shamefullySendNext();
             destroyMounted();
@@ -90,7 +95,8 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     const cropStart$ = Stream.never<Cropper.CropStartEvent>();
     const zoom$ = Stream.never<ZoomEvent>();
 
-    let cropper: (Cropper & { ready: boolean; disabled: boolean; options: { aspectRatio: number } }) | undefined;
+    let cropper:
+        (Cropper & { ready: boolean; disabled: boolean; options: Cropper.Options; cropped: boolean }) | undefined;
     let pendingRatio: number | undefined;
     let eventDepth = 0;
     const applyPendingRatio = () => {
@@ -161,7 +167,20 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
     };
 
     const replaceImage = mounted && deferImageReplacements(mounted, () => eventDepth > 0);
-    return { cropper, replaceImage, setAspectRatio, crop$, cropEnd$, cropMove$, cropStart$, zoom$ };
+    const onCropKey = (event: KeyboardEvent) => {
+        if (cropper?.ready && !cropper.disabled && isReplacementReady(cropper)) handleCropKey(cropper, event);
+    };
+    return {
+        cropper,
+        replaceImage,
+        setAspectRatio,
+        handleCropKey: onCropKey,
+        crop$,
+        cropEnd$,
+        cropMove$,
+        cropStart$,
+        zoom$
+    };
 };
 
 const deferImageReplacements = (

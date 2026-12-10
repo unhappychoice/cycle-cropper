@@ -40,20 +40,29 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const url = `http://127.0.0.1:${server.address().port}`;
-    for (const preview of [undefined, "#preview"]) {
+    for (const [preview, keyboard] of [
+        [undefined, false],
+        ["#preview", false],
+        [undefined, true]
+    ]) {
         const page = await browser.newPage();
+        if (keyboard) await page.setViewportSize({ width: 176, height: 480 });
         const errors = [];
         page.on("pageerror", error => errors.push(error.message));
         await page.goto(url);
-        await page.evaluate(preview => {
-            window.violations = [];
-            document.addEventListener("securitypolicyviolation", event =>
-                window.violations.push(event.effectiveDirective)
-            );
-            window.mountCropper(preview);
-        }, preview);
+        await page.evaluate(
+            ({ preview, keyboard }) => {
+                window.violations = [];
+                document.addEventListener("securitypolicyviolation", event =>
+                    window.violations.push(event.effectiveDirective)
+                );
+                window.mountCropper(preview, keyboard);
+            },
+            { preview, keyboard }
+        );
         await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
-        await page.evaluate(() => window.cropperTest.exportPNG());
+        if (keyboard) await saveWithKeyboard(page);
+        else await page.evaluate(() => window.cropperTest.exportPNG());
         await page.waitForFunction(() => window.cropperTest.result());
         const png = await page.evaluate(async () => {
             const { ok, blob } = window.cropperTest.result();
@@ -72,3 +81,30 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
         await page.close();
     }
 });
+
+async function saveWithKeyboard(page) {
+    const crop = () => page.evaluate(() => window.cropperTest.crop());
+    assert.equal((await crop()).width, 0);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.locator(":focus").getAttribute("aria-label"), "Crop selection");
+    await page.keyboard.press("Enter");
+    const initial = await crop();
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("ArrowRight");
+    const adjusted = await crop();
+    assert.ok(adjusted.width < initial.width);
+    assert.equal(adjusted.width, adjusted.height);
+    assert.ok(adjusted.x > initial.x);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.locator(":focus").textContent(), "Save");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.cropperTest.result());
+    const size = await page.evaluate(async () => {
+        const { blob } = window.cropperTest.result();
+        const image = await createImageBitmap(blob);
+        const size = [image.width, image.height];
+        image.close();
+        return size;
+    });
+    assert.deepEqual(size, [adjusted.width, adjusted.height]);
+}

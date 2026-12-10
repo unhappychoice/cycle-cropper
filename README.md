@@ -236,6 +236,11 @@ const exportError$ = cropperSinks.exportResult$
     .map(result => result.reason);
 ```
 
+With a build from the current source, add `keyboard: true` to the component
+inputs and render Save after the cropper. Tab to **Crop selection**, press Enter
+if a selection is needed, and use the arrow keys to move it. Hold Shift with an
+arrow key to resize. Tab to **Save** and press Enter to export the selection.
+
 `not-ready` means the cropper has no canvas available yet. `encoding-failed`
 means the canvas could not be captured or encoded.
 
