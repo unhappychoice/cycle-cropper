@@ -1,4 +1,5 @@
 import Cropper from "cropperjs";
+import { applyRoundedMask } from "./rounded-mask";
 
 type CropperImage = Cropper & { image?: HTMLImageElement; options: Cropper.Options };
 
@@ -6,10 +7,11 @@ export const drawCrop = (
     cropper: Cropper,
     source: Cropper.CanvasData,
     image: Cropper.ImageData,
-    crop: Cropper.Data
+    crop: Cropper.Data,
+    cropBoxWidth: number
 ): HTMLCanvasElement | undefined => {
     const { image: element, options } = cropper as CropperImage;
-    if (!element || options.borderRadius || !isDirectCrop(source, image, crop)) return;
+    if (!element || !isDirectCrop(source, image, crop)) return;
 
     const { x, y, width, height } = crop;
     const aspectRatio = width / height;
@@ -33,6 +35,9 @@ export const drawCrop = (
             canvasInteger(width * scale),
             canvasInteger(height * scale)
         );
+        if (options.borderRadius) {
+            applyRoundedMask(context, outputWidth, outputHeight, options.borderRadius, outputWidth / cropBoxWidth);
+        }
     }
     return canvas;
 };
