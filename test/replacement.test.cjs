@@ -565,6 +565,56 @@ test("readies the fallback when a crop-triggered replacement fails", async t => 
     assert.deepEqual(readyImages, ["first.png", "fallback.png"]);
 });
 
+test("ignores streamed replacements after destruction and loads the latest image on remount", t => {
+    const { window, document, element, image$, sinks, currentCropper } = setup(t, undefined, {
+        initialImage: "first.png"
+    });
+    const firstCropper = currentCropper();
+    finishLoading(window, firstCropper, 320);
+    assert.equal(firstCropper.ready, true);
+    firstCropper.destroy();
+    const imageAfterDestroy = firstCropper.image;
+
+    image$.shamefullySendNext("second.png");
+    assert.equal(element.getAttribute("src"), "first.png");
+    assert.equal(firstCropper.image, imageAfterDestroy);
+    assert.deepEqual([...document.images], [element]);
+    assert.equal(document.querySelector(".cropper-container"), null);
+    assert.equal(currentCropper(), firstCropper);
+
+    const container = element.parentNode;
+    unmountImage(sinks);
+    const remounted = document.createElement("img");
+    element.replaceWith(remounted);
+    mountImage(sinks, remounted);
+    const cropper = currentCropper();
+    assert.notEqual(cropper, firstCropper);
+    assert.equal(remounted.getAttribute("src"), "second.png");
+    assert.equal(cropper.image.getAttribute("src"), "second.png");
+    finishLoading(window, cropper, 640);
+    assert.equal(cropper.ready, true);
+    assert.ok(container.querySelector(".cropper-container"));
+    sinks.dispose();
+});
+
+test("discards an error-triggered replacement queued before destruction", async t => {
+    const { window, document, element, image$, currentCropper } = setup(t, undefined, {
+        initialImage: "first.png",
+        error() {
+            image$.shamefullySendNext("fallback.png");
+        }
+    });
+    const cropper = currentCropper();
+    cropper.image.dispatchEvent(new window.Event("error"));
+    cropper.destroy();
+    const srcAfterDestroy = element.getAttribute("src");
+
+    await Promise.resolve();
+    assert.equal(element.getAttribute("src"), srcAfterDestroy);
+    assert.equal(cropper.image, null);
+    assert.deepEqual([...document.images], [element]);
+});
+
 test("readies the imperative fallback when a crop-triggered replacement fails", async t => {
     let replacement;
     const readyImages = [];

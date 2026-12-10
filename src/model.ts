@@ -172,6 +172,7 @@ const deferImageReplacements = (
         if (destroyed) return this;
         destroyed = true;
         clearPending();
+        replaceImage(undefined);
         return destroy.call(this);
     };
     const flush = () => {
