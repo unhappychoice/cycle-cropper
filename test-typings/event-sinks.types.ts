@@ -1,9 +1,13 @@
-import { CropperComponent, Sources } from "..";
+import { CropperComponent, Props, Sources } from "..";
 import Cropper from "cropperjs";
 import { Stream } from "xstream";
 
 declare const sources: Sources;
 const sinks = CropperComponent(sources);
+
+export const defaultOrientationProps: Props = {};
+// @ts-expect-error Omit the optional orientation setting to use its default.
+export const undefinedOrientationProps: Props = { checkOrientation: undefined };
 
 export const cropWidth$: Stream<number> = sinks.crop$.map(event => event.detail.width);
 export const cropHeight$: Stream<number> = sinks.crop$.map(event => event.detail.height);
@@ -23,6 +27,16 @@ sinks.cropper$.map(cropper => {
     width.toFixed();
     // @ts-expect-error Fluent methods preserve the sink type after clearing the selection.
     cropper.clear().getCropBoxData().width.toFixed();
+    return [naturalWidth?.toFixed(), width === undefined ? undefined : width.toFixed()];
+});
+
+sinks.cropper$.map(cropper => {
+    const { naturalWidth } = cropper.getImageData();
+    const { width } = cropper.getContainerData();
+    // @ts-expect-error Image dimensions can be missing before sizing.
+    naturalWidth.toFixed();
+    // @ts-expect-error Container dimensions can be missing before readiness.
+    width.toFixed();
     return [naturalWidth?.toFixed(), width === undefined ? undefined : width.toFixed()];
 });
 
