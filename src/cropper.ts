@@ -49,7 +49,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
 
     let cropper: Cropper;
     try {
-        cropper = new Cropper(element, cropperOptions);
+        cropper = new ImageCropper(element, cropperOptions);
     } catch (error) {
         // Cropper attaches itself before loading the initial image.
         const partial = (element as CropperElement).cropper;
@@ -57,7 +57,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         cancelSizing(partial, () => partial.destroy());
         element.removeAttribute("src");
         appliedImage = undefined;
-        cropper = new Cropper(element, cropperOptions);
+        cropper = new ImageCropper(element, cropperOptions);
     }
 
     if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
@@ -65,7 +65,6 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     observeSizingErrors(cropper, () => {
         appliedImage = undefined;
     });
-    boundOrientationRequest(cropper);
     const replace = cropper.replace;
     cropper.replace = function replaceImage(url, hasSameSize) {
         const instance = this as CropperInstance;
@@ -79,9 +78,8 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         }
 
         appliedImage = undefined;
-        const result = hasSameSize
-            ? replace.call(this, url, hasSameSize)
-            : reloadImage(instance, replace, url, hasSameSize);
+        const result =
+            hasSameSize && instance.image ? replace.call(this, url, hasSameSize) : reloadImage(instance, replace, url);
         appliedImage = url;
         return result;
     };
@@ -104,22 +102,15 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     };
 };
 
-const reloadImage = (
-    cropper: CropperInstance,
-    replace: Cropper["replace"],
-    url: string,
-    hasSameSize?: boolean
-): Cropper => {
-    const { xhr: previousRequest } = cropper;
+const reloadImage = (cropper: CropperInstance, replace: Cropper["replace"], url: string): Cropper => {
     const { checkOrientation } = cropper.options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(url);
     if (skipOrientation) cropper.options.checkOrientation = false;
 
     try {
-        return cancelSizing(cropper, () => replace.call(cropper, url, hasSameSize));
+        return cancelSizing(cropper, () => replace.call(cropper, url));
     } finally {
         if (skipOrientation) cropper.options.checkOrientation = checkOrientation;
-        if (cropper.xhr !== previousRequest) boundOrientationRequest(cropper);
     }
 };
 
@@ -158,7 +149,6 @@ const observeSizingErrors = (cropper: Cropper, clearAppliedImage: () => void): v
 
 type CropperInstance = CropperWithOptions & {
     disabled?: boolean;
-    xhr?: XMLHttpRequest | null;
     element: HTMLImageElement;
     sizing: boolean;
     sizingImage?: HTMLImageElement;
@@ -193,3 +183,65 @@ const cancelSizing = <T>(cropper: Cropper, cancel: () => T): T => {
         if (sizing) removeSizingImages(instance, sizingImage, image);
     }
 };
+
+const NativeCropper = Cropper as unknown as new (
+    element: HTMLImageElement,
+    options: Cropper.Options
+) => CropperInstance & {
+    load(url: string): void;
+};
+
+class ImageCropper extends NativeCropper {
+    // Cropper calls load() from its constructor.
+    declare private originalLoad: HTMLImageElement | undefined;
+
+    load(url: string): void {
+        const { element, options } = this;
+        if (!options.checkOrientation || url.startsWith("data:") || (!options.rotatable && !options.scalable)) {
+            super.load(url);
+            return;
+        }
+
+        if (this.image) this.stop();
+        // Use a separate image so a pending event from an earlier URL cannot authorize this load.
+        const original = element.ownerDocument.createElement("img");
+        original.crossOrigin = element.crossOrigin;
+        original.referrerPolicy = element.referrerPolicy;
+        this.originalLoad = original;
+        original.onload = () => {
+            this.cancelOriginalLoad();
+            try {
+                super.load(url);
+                boundOrientationRequest(this);
+            } catch (error) {
+                this.uncreate();
+                this.reportOriginalError(error);
+            }
+        };
+        original.onerror = event => {
+            this.cancelOriginalLoad();
+            this.reportOriginalError(event);
+        };
+        original.src = url;
+    }
+
+    uncreate(): void {
+        this.cancelOriginalLoad();
+        super.uncreate();
+    }
+
+    private cancelOriginalLoad(): void {
+        const original = this.originalLoad;
+        if (!original) return;
+        this.originalLoad = undefined;
+        original.onload = null;
+        original.onerror = null;
+        original.removeAttribute("src");
+    }
+
+    private reportOriginalError(detail: unknown): void {
+        const { element, options } = this;
+        if (options.error) element.addEventListener("error", options.error as EventListener, { once: true });
+        element.dispatchEvent(new CustomEvent("error", { detail, bubbles: true, cancelable: true }));
+    }
+}
