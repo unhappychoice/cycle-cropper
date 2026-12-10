@@ -92,19 +92,28 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
 
     let cropper: (Cropper & { ready: boolean; disabled: boolean; options: { aspectRatio: number } }) | undefined;
     let pendingRatio: number | undefined;
-    const applyPendingRatio = () => {
-        if (pendingRatio === undefined || !cropper?.ready || cropper.disabled) return;
-        const ratio = pendingRatio;
-        pendingRatio = undefined;
-        if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
-    };
     let eventDepth = 0;
+    const applyPendingRatio = () => {
+        if (eventDepth > 0) return;
+        eventDepth++;
+        try {
+            // Applying a ratio can synchronously emit another crop and queue another selection.
+            while (pendingRatio !== undefined && cropper?.ready && !cropper.disabled) {
+                const ratio = pendingRatio;
+                pendingRatio = undefined;
+                if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
+            }
+        } finally {
+            eventDepth--;
+        }
+    };
     const emit = <T>(stream: Stream<T>, event: T) => {
         eventDepth++;
         try {
             stream.shamefullySendNext(event);
         } finally {
             eventDepth--;
+            applyPendingRatio();
         }
     };
     const crop = (e: CropEvent) => {

@@ -1010,6 +1010,31 @@ function setupRatioSelection(t) {
     };
 }
 
+test("delivers each crop with matching live geometry before applying a ratio selected by a listener", t => {
+    const { image$, crop$, currentCropper, selectRatio, loadImage, dispose } = setupRatioSelection(t);
+    t.after(dispose);
+    image$.shamefullySendNext("first.png");
+    loadImage();
+
+    const crops = [];
+    crop$.addListener({
+        next: ({ detail: { width, height } }) => {
+            if (width / height === 2) selectRatio(3);
+        }
+    });
+    crop$.addListener({
+        next: ({ detail }) => crops.push({ detail, live: currentCropper().getData() })
+    });
+
+    selectRatio(2);
+
+    assert.deepEqual(
+        crops.map(({ detail }) => detail.width / detail.height),
+        [2, 3]
+    );
+    crops.forEach(({ detail, live }) => assert.deepEqual(live, detail));
+});
+
 test("applies the latest disabled ratio on enable and resumes crop notifications on the same image", t => {
     const { element, image$, crop$, currentCropper, selectRatio, loadImage, ratio, dispose } = setupRatioSelection(t);
     t.after(dispose);
