@@ -18,8 +18,9 @@ export const isReplacementReady = (cropper: Cropper): boolean => {
 };
 
 export const createCropper = (element: HTMLImageElement, options: CropperOptions, initialImage?: string) => {
-    const { checkOrientation, error } = options;
+    const { checkOrientation, error, ready } = options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
+    let initialData = options.data;
     let appliedImage = initialImage;
     let replacementScheduled = false;
     let pendingReplacement: (() => void) | undefined;
@@ -38,6 +39,10 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     const cropperOptions: Cropper.Options = {
         ...options,
         checkOrientation: skipOrientation ? false : checkOrientation,
+        ready(this: HTMLImageElement, event) {
+            if (appliedImage === initialImage) initialData = undefined;
+            ready?.call(this, event);
+        },
         error(this: HTMLImageElement, event) {
             appliedImage = undefined;
             if (!replacementScheduled) {
@@ -95,6 +100,8 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         const result = hasSameSize
             ? replace.call(this, url, hasSameSize)
             : reloadImage(instance, replace, url, hasSameSize);
+        // Cropper clears data in replace() before the asynchronous load builds the crop box.
+        if (!hasSameSize && url === initialImage && initialData) instance.options.data = initialData;
         appliedImage = url;
         return result;
     };

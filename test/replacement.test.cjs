@@ -449,6 +449,34 @@ test("applies saved crop data when the first image becomes ready", t => {
     assert.deepEqual({ x, y, width, height }, savedCrop);
 });
 
+test("restores saved crop data on initial image retry and resets it on replacement", async t => {
+    const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
+    const initialImage = "first.png";
+    const { window, image$, currentCropper } = setup(t, undefined, { data: savedCrop, initialImage, autoCrop: true });
+    const cropper = currentCropper();
+
+    cropper.image.dispatchEvent(new window.Event("error"));
+    assert.equal(cropper.ready, false);
+    image$.shamefullySendNext(initialImage);
+    await Promise.resolve();
+    finishLoading(window, cropper, 320);
+
+    assert.equal(cropper.ready, true);
+    const { x, y, width, height } = cropper.getData(true);
+    assert.deepEqual({ x, y, width, height }, savedCrop);
+
+    image$.shamefullySendNext("second.png");
+    finishLoading(window, cropper, 320);
+
+    assert.equal(cropper.ready, true);
+    const automaticCrop = { x: 32, y: 24, width: 256, height: 192, rotate: 0, scaleX: 1, scaleY: 1 };
+    assert.deepEqual(cropper.getData(true), automaticCrop);
+
+    image$.shamefullySendNext(initialImage);
+    finishLoading(window, cropper, 320);
+    assert.deepEqual(cropper.getData(true), automaticCrop);
+});
+
 test("cleans up a failed sizing attempt for the initial image", async t => {
     const { window, document, element, image$, currentCropper, error } = setup(t, undefined, {
         initialImage: "initial.png"
