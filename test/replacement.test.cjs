@@ -65,6 +65,34 @@ test("restores a streamed image after an imperative replacement and skips duplic
     assert.equal(ready.mock.callCount(), 3);
 });
 
+test("ignores canvas updates before readiness and applies them after loading", t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const element = document.querySelector("#cropper-image");
+    const image$ = Stream.never();
+    const sinks = CropperComponent({ DOM: {}, image$, props$: Stream.of(null) });
+    t.after(() => sinks.dispose());
+    let cropper;
+    sinks.cropper$.addListener({
+        next: instance => {
+            cropper = instance;
+            assert.equal(instance.setCanvasData({ left: 50 }), instance);
+        }
+    });
+    mountImage(sinks, element);
+    assert.deepEqual(cropper.getCanvasData(), {});
+
+    Object.defineProperties(element.parentNode, {
+        offsetWidth: { value: 640 },
+        offsetHeight: { value: 480 }
+    });
+    image$.shamefullySendNext("selected.png");
+    finishLoading(window, cropper, 320);
+    assert.equal(cropper.getCanvasData().left, 0);
+    assert.equal(cropper.setCanvasData({ left: 10, width: 240 }), cropper);
+    const { left, width, height } = cropper.getCanvasData();
+    assert.deepEqual({ left, width, height }, { left: 10, width: 240, height: 180 });
+});
+
 test("exposes geometry as the image becomes ready and a crop is selected or cleared", t => {
     const { window, element, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
     const cropper = currentCropper();
