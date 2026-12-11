@@ -31,15 +31,32 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
             .remember(),
         () => disposed
     );
-    const crop$ = state$.map(state => state.crop$).flatten();
-    const cropEnd$ = state$.map(state => state.cropEnd$).flatten();
-    const cropMove$ = state$.map(state => state.cropMove$).flatten();
-    const cropStart$ = state$.map(state => state.cropStart$).flatten();
-    const zoom$ = state$.map(state => state.zoom$).flatten();
+    // Check at each subscription because invalidation can arrive during delivery of the original mount.
+    const currentState = ({ cropper }: State) => cropper === undefined || isMounted(cropper);
+    const crop$ = state$
+        .filter(currentState)
+        .map(state => state.crop$)
+        .flatten();
+    const cropEnd$ = state$
+        .filter(currentState)
+        .map(state => state.cropEnd$)
+        .flatten();
+    const cropMove$ = state$
+        .filter(currentState)
+        .map(state => state.cropMove$)
+        .flatten();
+    const cropStart$ = state$
+        .filter(currentState)
+        .map(state => state.cropStart$)
+        .flatten();
+    const zoom$ = state$
+        .filter(currentState)
+        .map(state => state.zoom$)
+        .flatten();
     const exportCrop = createExporter();
     const exports$ = (sources.export$ || Stream.empty())
         .endWhen(disposed$)
-        .compose(sampleCombine(state$))
+        .compose(sampleCombine(state$.filter(currentState)))
         .filter(() => !disposed)
         .map(([, state]) => exportCrop(state.cropper));
     // Deliver results only to the subscription cycle that accepted each request.
@@ -47,7 +64,8 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
         .map(requests$ => (disposed ? Stream.empty<ExportResult>() : flattenConcurrently(requests$)))
         .flatten();
 
-    const disconnectAspectRatio = sources.aspectRatio$ && connectAspectRatio(state$, sources.aspectRatio$);
+    const disconnectAspectRatio =
+        sources.aspectRatio$ && connectAspectRatio(state$.filter(currentState), sources.aspectRatio$);
     state$.addListener({});
 
     const dispose = () => {

@@ -133,6 +133,40 @@ test("stops delivering a cropper destroyed in a mount listener", t => {
     assert.equal(mapped.mock.callCount(), 0);
 });
 
+test("keeps later crop and export subscribers on the empty state after destruction during mount", async t => {
+    const export$ = Stream.never();
+    const { props$, sinks } = setup(export$);
+    const events = [];
+    const results = [];
+    const readCanvas = t.mock.fn(() => ({}));
+    let destroyedCropper;
+    sinks.cropper$.take(1).addListener({
+        next: cropper => {
+            destroyedCropper = cropper;
+            cropper.getCanvasData = readCanvas;
+            cropper.destroy();
+        }
+    });
+    sinks.crop$.addListener({ next: event => events.push(event) });
+    sinks.exportResult$.addListener({ next: result => results.push(result) });
+
+    props$.shamefullySendNext({});
+    mountImage(sinks, {});
+    const staleEvent = { type: "crop" };
+    destroyedCropper.options.crop(staleEvent);
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.deepEqual(
+        { events, canvasReads: readCanvas.mock.callCount(), results },
+        {
+            events: [],
+            canvasReads: 0,
+            results: [{ ok: false, reason: "not-ready" }]
+        }
+    );
+});
+
 test("replays filtered croppers only during matching mounts", t => {
     const { props$, sinks, croppers } = setup();
     const predicate = t.mock.fn(cropper => cropper.element.matches);
