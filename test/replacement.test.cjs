@@ -628,44 +628,68 @@ test("readies the initial image and only replaces it with the latest URL emitted
     ]);
 });
 
-test("defers an image replacement requested while drawing the first crop with a preview", async t => {
-    const ready = t.mock.fn();
-    const { window, document, element, image$, sinks, currentCropper } = setup(t, undefined, {
-        preview: "#preview",
-        ready
+const firstDragReplacements = {
+    streamed: ({ image$ }) => image$.shamefullySendNext("second.png"),
+    imperative: ({ cropper }) => cropper.replace("second.png"),
+    "same-size imperative": ({ cropper, image$ }) => {
+        image$.shamefullySendNext("superseded.png");
+        return cropper.replace("second.png", true);
+    }
+};
+
+Object.entries(firstDragReplacements).forEach(([entryPoint, requestReplacement]) => {
+    test(`defers replacement via the ${entryPoint} path while drawing the first crop with a preview`, async t => {
+        const ready = t.mock.fn();
+        const { window, document, element, image$, sinks, currentCropper } = setup(t, undefined, {
+            preview: "#preview",
+            ready
+        });
+        const preview = document.createElement("div");
+        preview.id = "preview";
+        document.body.append(preview);
+        const uncaught = [];
+        window.addEventListener("error", event => uncaught.push(event.error));
+        const cropper = currentCropper();
+        image$.shamefullySendNext("first.png");
+        finishLoading(window, cropper, 320);
+        assert.deepEqual(cropper.getCropBoxData(), {});
+        assert.ok(preview.querySelector("img"));
+
+        sinks.cropMove$.take(1).addListener({ next: event => event.preventDefault() });
+        const pointer = (target, type, x, y, buttons = 1) =>
+            target.dispatchEvent(
+                new window.PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, buttons })
+            );
+        pointer(cropper.dragBox, "pointerdown", 20, 30);
+        pointer(document, "pointermove", 40, 50);
+        assert.deepEqual(cropper.getCropBoxData(), {});
+
+        const originalClone = cropper.image;
+        let replacementResult;
+        sinks.cropMove$.take(1).addListener({
+            next() {
+                replacementResult = requestReplacement({ cropper, image$ });
+            }
+        });
+        pointer(document, "pointermove", 120, 110);
+        pointer(document, "pointerup", 120, 110, 0);
+        assert.deepEqual(uncaught, []);
+        if (entryPoint !== "streamed") assert.equal(replacementResult, cropper);
+        assert.ok(cropper.getCropBoxData().width > 0);
+        assert.equal(element.getAttribute("src"), "first.png");
+
+        await setTimeout(0);
+        assert.equal(cropper.image.getAttribute("src"), "second.png");
+        if (entryPoint === "same-size imperative") {
+            assert.equal(cropper.image, originalClone);
+            assert.equal(cropper.ready, true);
+            assert.equal(ready.mock.callCount(), 1);
+        } else {
+            finishLoading(window, cropper, 640);
+            assert.equal(ready.mock.callCount(), 2);
+            assert.equal(cropper.getImageData().naturalWidth, 640);
+        }
     });
-    const preview = document.createElement("div");
-    preview.id = "preview";
-    document.body.append(preview);
-    const uncaught = [];
-    window.addEventListener("error", event => uncaught.push(event.error));
-    const cropper = currentCropper();
-    image$.shamefullySendNext("first.png");
-    finishLoading(window, cropper, 320);
-    assert.deepEqual(cropper.getCropBoxData(), {});
-    assert.ok(preview.querySelector("img"));
-
-    sinks.cropMove$.take(1).addListener({ next: event => event.preventDefault() });
-    const pointer = (target, type, x, y, buttons = 1) =>
-        target.dispatchEvent(
-            new window.PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, buttons })
-        );
-    pointer(cropper.dragBox, "pointerdown", 20, 30);
-    pointer(document, "pointermove", 40, 50);
-    assert.deepEqual(cropper.getCropBoxData(), {});
-
-    sinks.cropMove$.take(1).addListener({ next: () => image$.shamefullySendNext("second.png") });
-    pointer(document, "pointermove", 120, 110);
-    pointer(document, "pointerup", 120, 110, 0);
-    assert.deepEqual(uncaught, []);
-    assert.ok(cropper.getCropBoxData().width > 0);
-    assert.equal(element.getAttribute("src"), "first.png");
-
-    await setTimeout(0);
-    assert.equal(cropper.image.getAttribute("src"), "second.png");
-    finishLoading(window, cropper, 640);
-    assert.equal(ready.mock.callCount(), 2);
-    assert.equal(cropper.getImageData().naturalWidth, 640);
 });
 
 test("readies the fallback when a crop-triggered replacement fails", async t => {
