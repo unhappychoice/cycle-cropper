@@ -86,6 +86,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     observeSizingErrors(cropper, () => {
         appliedImage = undefined;
     });
+    guardGetData(cropper);
     const replace = cropper.replace;
     cropper.replace = function replaceImage(url, hasSameSize) {
         const instance = this as CropperInstance;
@@ -121,6 +122,15 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
                 applyImage(image);
             }
         }
+    };
+};
+
+const guardGetData = (cropper: Cropper): void => {
+    const getData = cropper.getData;
+    cropper.getData = function (rounded) {
+        return (this as CropperInstance).imageData
+            ? getData.call(this, rounded)
+            : { x: 0, y: 0, width: 0, height: 0, rotate: 0, scaleX: 1, scaleY: 1 };
     };
 };
 
@@ -174,6 +184,7 @@ type CropperInstance = CropperWithOptions & {
     disabled?: boolean;
     element: HTMLImageElement;
     sizing: boolean;
+    imageData?: Cropper.ImageData;
     sizingImage?: HTMLImageElement;
     image?: HTMLImageElement | null;
     start(): void;
