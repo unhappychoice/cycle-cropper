@@ -8,6 +8,7 @@ export interface Sources {
     image$: Stream<string>;
     aspectRatio$?: Stream<number>;
     export$?: Stream<unknown>;
+    keyboard?: boolean;
 }
 
 export interface Sinks {
