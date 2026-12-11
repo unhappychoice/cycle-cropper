@@ -1,4 +1,4 @@
-const { div, makeDOMDriver } = require("@cycle/dom");
+const { button, div, makeDOMDriver } = require("@cycle/dom");
 const { run } = require("@cycle/run");
 const { CropperComponent } = require("../../dist");
 const { default: Stream } = require("xstream");
@@ -8,7 +8,7 @@ const image = color =>
         `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${color}"/></svg>`
     )}`;
 
-window.mountCropper = preview => {
+window.mountCropper = (preview, keyboard = false) => {
     const image$ = Stream.never();
     const export$ = Stream.never();
     const original = document.querySelector("#preview button");
@@ -18,15 +18,27 @@ window.mountCropper = preview => {
     let readyCount = 0;
     let result;
     let sinks;
+    let instance;
     const dispose = run(
         ({ DOM }) => {
             sinks = CropperComponent({
                 DOM,
                 image$: image$.startWith(image("red")),
-                props$: Stream.of({ preview, ready: () => readyCount++ }),
-                export$
+                props$: Stream.of({
+                    preview,
+                    aspectRatio: keyboard ? 1 : undefined,
+                    autoCrop: !keyboard,
+                    ready: () => readyCount++
+                }),
+                keyboard,
+                export$: keyboard ? DOM.select(".save").events("click") : export$
             });
-            return { DOM: sinks.DOM.map(cropper => div([cropper])) };
+            sinks.cropper$.addListener({ next: cropper => (instance = cropper) });
+            return {
+                DOM: sinks.DOM.map(cropper =>
+                    div([cropper, ...(keyboard ? [button(".save", { attrs: { type: "button" } }, "Save")] : [])])
+                )
+            };
         },
         { DOM: makeDOMDriver("#app") }
     );
@@ -34,6 +46,7 @@ window.mountCropper = preview => {
 
     window.cropperTest = {
         readyCount: () => readyCount,
+        crop: () => instance.getData(true),
         exportPNG: () => export$.shamefullySendNext(null),
         result: () => result,
         replace: () => image$.shamefullySendNext(image("blue")),

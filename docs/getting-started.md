@@ -40,6 +40,16 @@ published npm package, so install it by path to use the build you just made.
    same cropper, use a stream that emits the new URL each time they choose one.
 
 To turn the selection into a file, follow [Export a PNG on demand](../README.md#export-a-png-on-demand)
-for the Save button and result streams. See the [API reference](api.md) for the
-available streams and [troubleshooting](troubleshooting.md) if the controls do
-not appear.
+for the Save button and result streams. In a current source build, add
+`keyboard: true` to the `CropperComponent` inputs in that example. Render the
+Save button after the cropper so users can Tab from **Crop selection** to
+**Save**.
+
+With the crop control focused, press Enter to create a selection if the app
+uses `autoCrop: false` or the selection has been cleared. Use the arrow keys
+to move the selection. Hold Shift and press Right or Down to enlarge it, or
+Left or Up to shrink it. Tab to **Save** and press Enter to export the adjusted
+selection as a PNG.
+
+See the [API reference](api.md) for the available streams and
+[troubleshooting](troubleshooting.md) if the controls do not appear.

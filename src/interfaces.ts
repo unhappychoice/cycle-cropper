@@ -8,6 +8,7 @@ export interface Sources {
     image$: Stream<string>;
     aspectRatio$?: Stream<number>;
     export$?: Stream<unknown>;
+    keyboard?: boolean;
 }
 
 export interface Sinks {
@@ -22,21 +23,25 @@ export interface Sinks {
 }
 
 export type CropperInstance = {
-    [Method in keyof Cropper]: Method extends "getCroppedCanvas"
+    [Method in Exclude<keyof Cropper, "getData">]: Method extends "getCroppedCanvas"
         ? (options?: Cropper.GetCroppedCanvasOptions) => HTMLCanvasElement | null
         : Method extends "getCanvasData" | "getCropBoxData" | "getImageData" | "getContainerData"
           ? () => Partial<ReturnType<Cropper[Method]>>
           : Cropper[Method] extends (...args: infer Args) => Cropper
             ? (...args: Args) => CropperInstance
             : Cropper[Method];
+} & {
+    /** Omits `rotate` when `rotatable` is false and `scaleX` and `scaleY` when `scalable` is false. */
+    getData(rounded?: boolean): CropData;
 };
 
 type CropTransform = "rotate" | "scaleX" | "scaleY";
+type CropData = Omit<Cropper.Data, CropTransform> & Partial<Pick<Cropper.Data, CropTransform>>;
 type CropperEventTarget = (EventTarget & { cropper: CropperInstance }) | null;
 
 export interface CropEvent extends Omit<Cropper.CropEvent, "currentTarget" | "detail"> {
     currentTarget: CropperEventTarget;
-    detail: Omit<Cropper.Data, CropTransform> & Partial<Pick<Cropper.Data, CropTransform>>;
+    detail: CropData;
 }
 
 export interface CropEndEvent extends Omit<Cropper.CropEndEvent, "detail"> {
