@@ -1,5 +1,5 @@
 import Cropper from "cropperjs";
-import { attachPreviews, restorePreviews, PreviewElement } from "./cropper-preview";
+import { attachPreviews, ownsPreview, restorePreviews, PreviewElement } from "./cropper-preview";
 
 // Cropper.js 1.7.0 calls these hooks during construction and on each rebuild.
 export class DOMCropper extends Cropper {
@@ -17,12 +17,17 @@ export class DOMCropper extends Cropper {
     declare viewBox: HTMLElement;
     declare face: HTMLElement;
     declare viewBoxImage: HTMLImageElement;
-    declare previews: PreviewElement[];
+    declare private attachedPreviews?: PreviewElement[];
     declare crossOrigin?: string;
     declare crossOriginUrl: string;
     declare url: string;
     declare bind: () => void;
     declare render: () => void;
+    declare preview: () => void;
+
+    get previews(): PreviewElement[] {
+        return this.attachedPreviews?.filter(element => ownsPreview(element, this)) ?? [];
+    }
 
     build(): void {
         if (!this.sized || this.ready) return;
@@ -49,12 +54,13 @@ export class DOMCropper extends Cropper {
         };
         this.viewBoxImage = createImage();
         this.viewBox.appendChild(this.viewBoxImage);
-        this.previews = attachPreviews(this.element.ownerDocument, this.options.preview, createImage);
+        this.attachedPreviews = attachPreviews(this, createImage);
     }
 
     resetPreview(): void {
-        restorePreviews(this.previews);
-        this.previews = [];
+        const elements = this.attachedPreviews ?? [];
+        this.attachedPreviews = [];
+        restorePreviews(elements, this);
     }
 
     private finishBuild(): void {

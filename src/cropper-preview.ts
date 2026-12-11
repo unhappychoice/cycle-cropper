@@ -1,4 +1,5 @@
 import type Cropper from "cropperjs";
+import type { DOMCropper } from "./dom-cropper";
 
 type PreviewData = {
     width: number;
@@ -10,37 +11,79 @@ type PreviewData = {
 // Cropper.js uses this property to scale the preview during rendering.
 export type PreviewElement = HTMLElement & { cropperPreview?: PreviewData };
 
-export const attachPreviews = (
-    document: Document,
-    preview: Cropper.Options["preview"],
-    createImage: () => HTMLImageElement
-): PreviewElement[] => {
-    const elements = Array.from(new Set(resolvePreviews(document, preview)));
+type Attachment = {
+    owner: DOMCropper;
+    image: HTMLImageElement;
+    style: string | null;
+};
+
+const attachments = new WeakMap<PreviewElement, Attachment[]>();
+
+export const ownsPreview = (element: PreviewElement, owner: DOMCropper): boolean =>
+    activeAttachment(attachments.get(element))?.owner === owner;
+
+export const attachPreviews = (owner: DOMCropper, createImage: () => HTMLImageElement): PreviewElement[] => {
+    const elements = Array.from(new Set(resolvePreviews(owner.element.ownerDocument, owner.options.preview)));
     elements.forEach(element => {
-        element.cropperPreview = {
-            width: element.offsetWidth,
-            height: element.offsetHeight,
-            style: element.getAttribute("style"),
-            children: Array.from(element.childNodes)
-        };
+        const stack = attachments.get(element) ?? [];
+        const active = activeAttachment(stack);
+        if (active) {
+            active.style = element.getAttribute("style");
+            restoreStyle(element, element.cropperPreview!.style);
+        } else {
+            element.cropperPreview = {
+                width: element.offsetWidth,
+                height: element.offsetHeight,
+                style: element.getAttribute("style"),
+                children: Array.from(element.childNodes)
+            };
+            attachments.set(element, stack);
+        }
         const image = createImage();
         image.style.cssText =
             "display:block;width:100%;height:auto;min-width:0!important;min-height:0!important;" +
             "max-width:none!important;max-height:none!important;image-orientation:0deg!important;";
+        stack.push({ owner, image, style: element.getAttribute("style") });
         element.replaceChildren(image);
     });
     return elements;
 };
 
-export const restorePreviews = (elements: PreviewElement[]): void => {
+export const restorePreviews = (elements: PreviewElement[], owner: DOMCropper): void => {
+    const resumed = new Set<DOMCropper>();
     elements.forEach(element => {
+        const stack = attachments.get(element)!;
+        const wasActive = ownsPreview(element, owner);
+        stack.splice(
+            stack.findIndex(attachment => attachment.owner === owner),
+            1
+        );
+        if (!wasActive) return;
+
+        const active = activeAttachment(stack);
+        if (active) {
+            restoreStyle(element, active.style);
+            active.image.src = active.owner.viewBoxImage.src;
+            element.replaceChildren(active.image);
+            resumed.add(active.owner);
+            return;
+        }
+
         const data = element.cropperPreview!;
-        if (data.style === null) element.removeAttribute("style");
-        else element.setAttribute("style", data.style);
+        restoreStyle(element, data.style);
         element.replaceChildren(...data.children);
         delete element.cropperPreview;
+        attachments.delete(element);
     });
+    resumed.forEach(cropper => cropper.preview());
 };
+
+const restoreStyle = (element: PreviewElement, style: string | null): void => {
+    if (style === null) element.removeAttribute("style");
+    else element.setAttribute("style", style);
+};
+
+const activeAttachment = (stack: Attachment[] = []): Attachment | undefined => stack[stack.length - 1];
 
 const resolvePreviews = (document: Document, preview: Cropper.Options["preview"]): PreviewElement[] => {
     if (typeof preview === "string") return preview ? Array.from(document.querySelectorAll(preview)) : [];
