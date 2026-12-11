@@ -77,6 +77,11 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     }
 
     if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
+    const setCanvasData = cropper.setCanvasData;
+    cropper.setCanvasData = function (data) {
+        // Cropper.js reads canvas data before checking readiness.
+        return (this as CropperInstance).ready ? setCanvasData.call(this, data) : this;
+    };
     makeStopIdempotent(cropper as CropperInstance);
     observeSizingErrors(cropper, () => {
         appliedImage = undefined;
@@ -168,6 +173,7 @@ const observeSizingErrors = (cropper: Cropper, clearAppliedImage: () => void): v
 };
 
 type CropperInstance = CropperWithOptions & {
+    ready?: boolean;
     disabled?: boolean;
     element: HTMLImageElement;
     sizing: boolean;
