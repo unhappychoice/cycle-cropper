@@ -1905,9 +1905,34 @@ test("restores original preview nodes and styles after rebuilding the cropper", 
     first.append("Original ", button);
     document.body.append(first, second);
 
+    const operations = [];
+    [first, second].forEach((preview, index) => {
+        Object.defineProperties(preview, {
+            offsetWidth: {
+                get: () => {
+                    operations.push(`width ${index}`);
+                    return 0;
+                }
+            },
+            offsetHeight: {
+                get: () => {
+                    operations.push(`height ${index}`);
+                    return 0;
+                }
+            }
+        });
+        const replaceChildren = preview.replaceChildren.bind(preview);
+        t.mock.method(preview, "replaceChildren", (...children) => {
+            operations.push(`replace ${index}`);
+            replaceChildren(...children);
+        });
+    });
+    const expectedOperations = ["width 0", "height 0", "width 1", "height 1", "replace 0", "replace 1"];
+
     image$.shamefullySendNext("first.png");
     const cropper = currentCropper();
     finishLoading(window, cropper, 320);
+    assert.deepEqual(operations, expectedOperations);
     assert.equal(first.firstChild.getAttribute("src"), "first.png");
     assert.equal(second.firstChild.getAttribute("src"), "first.png");
     assert.equal(cropper.cropper.classList.contains("cropper-bg"), false);
@@ -1917,7 +1942,9 @@ test("restores original preview nodes and styles after rebuilding the cropper", 
     image$.shamefullySendNext("second.png");
     assert.equal(first.lastChild, button);
     assert.equal(first.firstChild.textContent, "Original ");
+    operations.length = 0;
     finishLoading(window, cropper, 320);
+    assert.deepEqual(operations, expectedOperations);
     assert.equal(first.firstChild.getAttribute("src"), "second.png");
     sinks.dispose();
 
