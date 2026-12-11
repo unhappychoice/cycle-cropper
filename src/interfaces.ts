@@ -36,12 +36,15 @@ export type CropperInstance = {
 
 type CropTransform = "rotate" | "scaleX" | "scaleY";
 type CropData = Omit<Cropper.Data, CropTransform> & Partial<Pick<Cropper.Data, CropTransform>>;
+type CropperEventTarget = (EventTarget & { cropper: CropperInstance }) | null;
 
-export interface CropEvent extends Omit<Cropper.CropEvent, "detail"> {
+export interface CropEvent extends Omit<Cropper.CropEvent, "currentTarget" | "detail"> {
+    currentTarget: CropperEventTarget;
     detail: CropData;
 }
 
-export interface ZoomEvent extends Omit<Cropper.ZoomEvent, "detail"> {
+export interface ZoomEvent extends Omit<Cropper.ZoomEvent, "currentTarget" | "detail"> {
+    currentTarget: CropperEventTarget;
     detail: Omit<Cropper.ZoomEventData, "originalEvent"> & {
         originalEvent: Cropper.ZoomEventData["originalEvent"] | undefined;
     };

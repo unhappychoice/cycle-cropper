@@ -28,6 +28,22 @@ export const zoomRatio$: Stream<number> = sinks.zoom$.map(event => event.detail.
 export const zoomOldRatio$: Stream<number> = sinks.zoom$.map(event => event.detail.oldRatio);
 export const zoomEventType$: Stream<string | undefined> = sinks.zoom$.map(event => event.detail.originalEvent?.type);
 
+sinks.crop$.map(event => {
+    // @ts-expect-error The current target is only available during event dispatch.
+    event.currentTarget.cropper.getCropBoxData();
+    // @ts-expect-error Crop box geometry can be missing without a selection.
+    event.currentTarget?.cropper.getCropBoxData().width.toFixed();
+    return event.currentTarget?.cropper.getCropBoxData().width?.toFixed();
+});
+
+sinks.zoom$.map(event => {
+    // @ts-expect-error The current target is only available during event dispatch.
+    event.currentTarget.cropper.getCropBoxData();
+    // @ts-expect-error Crop box geometry can be missing without a selection.
+    event.currentTarget?.cropper.getCropBoxData().width.toFixed();
+    return event.currentTarget?.cropper.getCropBoxData().width?.toFixed();
+});
+
 sinks.cropper$.map(cropper => {
     const { naturalWidth } = cropper.getCanvasData();
     const { width } = cropper.getCropBoxData();
