@@ -56,6 +56,10 @@ is selected. This includes the time before the first selection with
 have optional fields. Check the fields before using them as numbers, for
 example with `cropper.getImageData().naturalWidth?.toFixed()`.
 
+`getData(rounded?)` always returns numeric `x`, `y`, `width`, and `height`.
+It omits `rotate` when `rotatable: false` and omits `scaleX` and `scaleY` when
+`scalable: false`. Passing `true` rounds the coordinates and dimensions.
+
 `setCanvasData()` ignores calls made before the image is ready and returns the
 same cropper instance. Call it once the image is ready to update the canvas
 position or size.
