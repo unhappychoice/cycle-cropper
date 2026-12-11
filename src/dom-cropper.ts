@@ -100,7 +100,7 @@ const buildUI = (document: Document, options: Cropper.Options) => {
     face.classList.toggle("cropper-invisible", !options.highlight);
     if (options.cropBoxMovable) {
         face.classList.add("cropper-move");
-        face.dataset.cropperAction = "all";
+        face.dataset["cropperAction"] = "all";
     }
 
     const dashed = ["h", "v"].map(axis => create("span", `dashed dashed-${axis}`));
@@ -110,7 +110,7 @@ const buildUI = (document: Document, options: Cropper.Options) => {
     const handles = (name: string, directions: string[]) =>
         directions.map(direction => {
             const handle = create("span", `${name} ${name}-${direction}`);
-            handle.dataset.cropperAction = direction;
+            handle.dataset["cropperAction"] = direction;
             handle.classList.toggle("cropper-hidden", !options.cropBoxResizable);
             return handle;
         });

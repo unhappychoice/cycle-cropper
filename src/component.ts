@@ -20,26 +20,44 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const actions = intent(sources, imageElement$.startWith(undefined));
     const disposed$ = Stream.never<void>();
     let disposed = false;
-    const { state$, dispose: disposeModel } = model(actions);
+    const { state$, isMounted, dispose: disposeModel } = model(actions);
     const vdom$ = view(imageSelector, element => imageElement$.shamefullySendNext(element));
 
+    // Invalidation can arrive during delivery of the original mount.
+    const currentState = ({ cropper }: State) => cropper === undefined || isMounted(cropper);
     const cropper$ = createMountedStream(
         state$
+            .filter(currentState)
             .map<MountedValue<CropperInstance>>(({ cropper }) =>
-                cropper === undefined ? undefined : { value: cropper }
+                cropper === undefined ? undefined : { value: cropper, isCurrent: () => isMounted(cropper) }
             )
             .remember(),
         () => disposed
     );
-    const crop$ = state$.map(state => state.crop$).flatten();
-    const cropEnd$ = state$.map(state => state.cropEnd$).flatten();
-    const cropMove$ = state$.map(state => state.cropMove$).flatten();
-    const cropStart$ = state$.map(state => state.cropStart$).flatten();
-    const zoom$ = state$.map(state => state.zoom$).flatten();
+    const crop$ = state$
+        .filter(currentState)
+        .map(state => state.crop$)
+        .flatten();
+    const cropEnd$ = state$
+        .filter(currentState)
+        .map(state => state.cropEnd$)
+        .flatten();
+    const cropMove$ = state$
+        .filter(currentState)
+        .map(state => state.cropMove$)
+        .flatten();
+    const cropStart$ = state$
+        .filter(currentState)
+        .map(state => state.cropStart$)
+        .flatten();
+    const zoom$ = state$
+        .filter(currentState)
+        .map(state => state.zoom$)
+        .flatten();
     const exportCrop = createExporter();
     const exports$ = (sources.export$ || Stream.empty())
         .endWhen(disposed$)
-        .compose(sampleCombine(state$))
+        .compose(sampleCombine(state$.filter(currentState)))
         .filter(() => !disposed)
         .map(([, state]) => exportCrop(state.cropper));
     // Deliver results only to the subscription cycle that accepted each request.
@@ -47,7 +65,8 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
         .map(requests$ => (disposed ? Stream.empty<ExportResult>() : flattenConcurrently(requests$)))
         .flatten();
 
-    const disconnectAspectRatio = sources.aspectRatio$ && connectAspectRatio(state$, sources.aspectRatio$);
+    const disconnectAspectRatio =
+        sources.aspectRatio$ && connectAspectRatio(state$.filter(currentState), sources.aspectRatio$);
     state$.addListener({});
 
     const dispose = () => {
@@ -60,9 +79,28 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
 };
 
-type MountedValue<T> = { value: T } | undefined;
+type MountedValue<T> = { value: T; isCurrent?: () => boolean } | undefined;
 const mountedValues = Symbol("mountedValues");
 type MountedStream<T> = Stream<T> & { [mountedValues]?: Stream<MountedValue<T>> };
+
+// A listener can destroy the cropper while its mount is still being delivered.
+const isCurrentMount = <T>(mounted: MountedValue<T>): mounted is NonNullable<MountedValue<T>> =>
+    mounted !== undefined && (mounted.isCurrent?.() ?? true);
+
+const isCurrentNotification = <T>(mounted: MountedValue<T>): boolean =>
+    mounted === undefined || isCurrentMount(mounted);
+
+const transformMounted = <T, U>(
+    mounted$: Stream<MountedValue<T>>,
+    transform: (mounted: NonNullable<MountedValue<T>>) => MountedValue<U>
+): Stream<MountedValue<U>> =>
+    mounted$
+        .filter(isCurrentNotification)
+        .map(mounted => ({ mounted, result: mounted === undefined ? undefined : transform(mounted) }))
+        // User callbacks can remount before the previous projection or predicate returns.
+        .filter(({ mounted }) => isCurrentNotification(mounted))
+        .map(({ result }) => result)
+        .remember();
 
 function createMountedStream<T>(mounted$: Stream<MountedValue<T>>, isDisposed: () => boolean): Stream<T>;
 function createMountedStream<T>(
@@ -85,8 +123,10 @@ function createMountedStream<T>(
     });
     const listener: InternalListener<MountedValue<T>> = {
         _n: mounted => {
-            current = isDisposed() ? undefined : mounted;
-            if (current !== undefined) notifyMount(stream, current.value, isDisposed);
+            if (isDisposed() || !isCurrentNotification(mounted)) return;
+            current = mounted;
+            if (current !== undefined)
+                notifyMount(stream, current.value, () => isDisposed() || !isCurrentMount(mounted));
         },
         _e: stream._e.bind(stream),
         _c: stream._c.bind(stream)
@@ -98,20 +138,20 @@ function createMountedStream<T>(
         // The first listener receives the current state when the producer starts.
         const replay = stream["_target"] === initialTarget ? current : undefined;
         add(subscriber);
-        if (replay !== undefined && !isDisposed()) subscriber._n(replay.value);
+        if (isCurrentMount(replay) && !isDisposed()) subscriber._n(replay.value);
     };
 
     stream.map = project => {
-        // Carry unmounts through maps without passing them to the projection.
-        const mapped$ = mounted$
-            .map(mounted => (mounted === undefined || isDisposed() ? undefined : { value: project(mounted.value) }))
-            .remember();
+        // Carry invalidation through maps without passing it to the projection.
+        const mapped$ = transformMounted(mounted$, mounted =>
+            isDisposed() ? undefined : { ...mounted, value: project(mounted.value) }
+        );
         return createMountedStream(mapped$, isDisposed);
     };
     stream.filter = (predicate: (value: T) => boolean) => {
-        const filtered$ = mounted$
-            .map(mounted => (mounted !== undefined && !isDisposed() && predicate(mounted.value) ? mounted : undefined))
-            .remember();
+        const filtered$ = transformMounted(mounted$, mounted =>
+            !isDisposed() && predicate(mounted.value) ? mounted : undefined
+        );
         return createMountedStream(filtered$, isDisposed);
     };
     // Replay the mount state so an unmount clears the remembered value.
@@ -131,24 +171,26 @@ function createMountedStream<T>(
     stream.endWhen = other => createMountedStream(mounted$.endWhen(other), isDisposed);
     stream.debug = (labelOrSpy?: string | ((value: T) => void)) =>
         createMountedStream(
-            mounted$.debug(mounted => {
-                if (mounted === undefined || isDisposed()) return;
-                if (typeof labelOrSpy === "function") labelOrSpy(mounted.value);
-                else if (labelOrSpy) console.log(`${labelOrSpy}:`, mounted.value);
-                else console.log(mounted.value);
-            }),
+            mounted$
+                .debug(mounted => {
+                    if (!isCurrentMount(mounted) || isDisposed()) return;
+                    if (typeof labelOrSpy === "function") labelOrSpy(mounted.value);
+                    else if (labelOrSpy) console.log(`${labelOrSpy}:`, mounted.value);
+                    else console.log(mounted.value);
+                })
+                .filter(isCurrentNotification),
             isDisposed
         );
 
     return stream;
 }
 
-const notifyMount = <T>(stream: Stream<T>, value: T, isDisposed: () => boolean): void => {
-    // Like xstream, snapshot listeners before notifying them. A callback can dispose the component.
+const notifyMount = <T>(stream: Stream<T>, value: T, shouldStop: () => boolean): void => {
+    // Like xstream, snapshot listeners before notifying them. A callback can invalidate the mount.
     const subscribers = stream["_ils"].slice();
     if (stream["_d"]) stream["_dl"]._n(value);
     for (const subscriber of subscribers) {
-        if (isDisposed()) break;
+        if (shouldStop()) break;
         subscriber._n(value);
     }
 };
@@ -162,6 +204,7 @@ const takeMounted = <T>(mounted$: Stream<MountedValue<T>>, amount: number): Stre
             let taken = 0;
             listener = {
                 _n: mounted => {
+                    if (!isCurrentNotification(mounted)) return;
                     // Unmounts clear replay without using up a value.
                     const count = mounted === undefined ? taken : ++taken;
                     if (mounted === undefined || count <= amount) out.next(mounted);

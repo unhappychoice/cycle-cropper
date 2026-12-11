@@ -25,19 +25,21 @@ export const ownsPreview = (element: PreviewElement, owner: DOMCropper): boolean
 export const attachPreviews = (owner: DOMCropper, createImage: () => HTMLImageElement): PreviewElement[] => {
     const elements = Array.from(new Set(resolvePreviews(owner.element.ownerDocument, owner.options.preview)));
     elements.forEach(element => {
-        const stack = attachments.get(element) ?? [];
+        if (attachments.has(element)) return;
+        element.cropperPreview = {
+            width: element.offsetWidth,
+            height: element.offsetHeight,
+            style: element.getAttribute("style"),
+            children: Array.from(element.childNodes)
+        };
+        attachments.set(element, []);
+    });
+    elements.forEach(element => {
+        const stack = attachments.get(element)!;
         const active = activeAttachment(stack);
         if (active) {
             active.style = element.getAttribute("style");
             restoreStyle(element, element.cropperPreview!.style);
-        } else {
-            element.cropperPreview = {
-                width: element.offsetWidth,
-                height: element.offsetHeight,
-                style: element.getAttribute("style"),
-                children: Array.from(element.childNodes)
-            };
-            attachments.set(element, stack);
         }
         const image = createImage();
         image.style.cssText =
