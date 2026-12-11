@@ -14,7 +14,7 @@ export interface Sinks {
     DOM: Stream<VNode>;
     cropper$: Stream<CropperInstance>;
     crop$: Stream<CropEvent>;
-    cropEnd$: Stream<Cropper.CropEndEvent>;
+    cropEnd$: Stream<CropEndEvent>;
     cropMove$: Stream<Cropper.CropMoveEvent>;
     cropStart$: Stream<Cropper.CropStartEvent>;
     zoom$: Stream<ZoomEvent>;
@@ -35,6 +35,12 @@ type CropTransform = "rotate" | "scaleX" | "scaleY";
 
 export interface CropEvent extends Omit<Cropper.CropEvent, "detail"> {
     detail: Omit<Cropper.Data, CropTransform> & Partial<Pick<Cropper.Data, CropTransform>>;
+}
+
+export interface CropEndEvent extends Omit<Cropper.CropEndEvent, "detail"> {
+    detail: Omit<Cropper.CropEndEvent["detail"], "originalEvent"> & {
+        originalEvent: Cropper.CropEndEvent["detail"]["originalEvent"] | FocusEvent;
+    };
 }
 
 export interface ZoomEvent extends Omit<Cropper.ZoomEvent, "detail"> {
