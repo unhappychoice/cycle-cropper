@@ -48,6 +48,10 @@ is selected. This includes the time before the first selection with
 have optional fields. Check the fields before using them as numbers, for
 example with `cropper.getImageData().naturalWidth?.toFixed()`.
 
+`setCanvasData()` ignores calls made before the image is ready and returns the
+same cropper instance. Call it once the image is ready to update the canvas
+position or size.
+
 An export result is `{ ok: true, blob }` for a PNG or `{ ok: false, reason }`
 for a failure. See [Export a PNG on demand](../README.md#export-a-png-on-demand)
 for the failure reasons, limits, and a usage example.
