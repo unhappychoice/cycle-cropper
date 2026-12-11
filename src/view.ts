@@ -1,17 +1,50 @@
-import { div, img, VNode } from "@cycle/dom";
+import { div, img, p, VNode } from "@cycle/dom";
 import Stream from "xstream";
 
 export const view = (
     imageSelector: string,
-    onImageElement: (element: HTMLImageElement | undefined) => void
-): Stream<VNode> =>
-    Stream.of(
-        div(".cropper-container", { key: imageSelector }, [
-            img(imageSelector, {
-                hook: {
-                    insert: (vnode: VNode) => onImageElement(vnode.elm as HTMLImageElement),
-                    destroy: () => onImageElement(undefined)
-                }
-            })
+    onImageElement: (element: HTMLImageElement | undefined) => void,
+    onCropKey?: (event: KeyboardEvent) => void
+): Stream<VNode> => {
+    const image = div(".cropper-container", { key: imageSelector }, [
+        img(imageSelector, {
+            hook: {
+                insert: (vnode: VNode) => onImageElement(vnode.elm as HTMLImageElement),
+                destroy: () => onImageElement(undefined)
+            }
+        })
+    ]);
+    if (!onCropKey) return Stream.of(image);
+
+    const instructionsId = `${imageSelector.slice(1)}-keyboard-instructions`;
+    const handleKey = (event: KeyboardEvent) => {
+        const control = event.currentTarget as HTMLElement;
+        if (event.target === control && control.ownerDocument.activeElement === control) onCropKey(event);
+    };
+    return Stream.of(
+        div(".cropper-with-keyboard", { key: imageSelector }, [
+            div(
+                ".cropper-keyboard-control",
+                {
+                    attrs: {
+                        tabindex: 0,
+                        role: "group",
+                        "aria-label": "Crop selection",
+                        "aria-describedby": instructionsId
+                    },
+                    hook: {
+                        insert: (vnode: VNode) => (vnode.elm as HTMLElement).addEventListener("keydown", handleKey),
+                        destroy: (vnode: VNode) => (vnode.elm as HTMLElement).removeEventListener("keydown", handleKey)
+                    }
+                },
+                [
+                    p(
+                        `#${instructionsId}`,
+                        "Press Enter to create a selection. Use arrow keys to move it. Hold Shift and press Right or Down to enlarge it, or Left or Up to shrink it."
+                    )
+                ]
+            ),
+            image
         ])
     );
+};
