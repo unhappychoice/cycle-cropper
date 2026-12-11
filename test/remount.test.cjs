@@ -70,6 +70,69 @@ test("replays the cropper only while its image is mounted", () => {
     assert.deepEqual(unmounted, [secondCropper]);
 });
 
+test("clears cropper and remembered map replay after imperative destruction", () => {
+    const { image$, props$, sinks, croppers } = setup();
+    const mapped$ = sinks.cropper$.map(cropper => cropper.element).remember();
+    const listen = stream => {
+        const values = [];
+        stream.addListener({ next: value => values.push(value) });
+        return values;
+    };
+    const firstImage = {};
+    const secondImage = {};
+    const mapped = listen(mapped$);
+    const cropEvents = listen(sinks.crop$);
+    props$.shamefullySendNext({});
+    mountImage(sinks, firstImage);
+    const firstCropper = croppers[0];
+    assert.deepEqual(mapped, [firstImage]);
+
+    firstCropper.destroy();
+    assert.equal(firstCropper.destroyed, true);
+    firstCropper.options.crop({ type: "crop" });
+    assert.deepEqual(cropEvents, []);
+    const waitingCroppers = listen(sinks.cropper$);
+    const waitingImages = listen(mapped$);
+    assert.deepEqual(waitingCroppers, []);
+    assert.deepEqual(waitingImages, []);
+
+    image$.shamefullySendNext("/next.png");
+    assert.deepEqual(croppers, [firstCropper]);
+    unmountImage(sinks);
+    mountImage(sinks, secondImage);
+    const secondCropper = croppers[1];
+    assert.notEqual(secondCropper, firstCropper);
+    assert.equal(secondCropper.element, secondImage);
+    assert.equal(secondImage.src, "/next.png");
+    assert.deepEqual(waitingCroppers, [secondCropper]);
+    assert.deepEqual(waitingImages, [secondImage]);
+    assert.deepEqual(mapped, [firstImage, secondImage]);
+    assert.deepEqual(listen(sinks.cropper$), [secondCropper]);
+    assert.deepEqual(listen(mapped$), [secondImage]);
+});
+
+test("stops delivering a cropper destroyed in a mount listener", t => {
+    const { props$, sinks } = setup();
+    const destroy = t.mock.fn(cropper => cropper.destroy());
+    const direct = t.mock.fn();
+    const project = t.mock.fn(cropper => cropper.element);
+    const mapped = t.mock.fn();
+    const mapped$ = sinks.cropper$.map(project).remember();
+    sinks.cropper$.addListener({ next: destroy });
+    sinks.cropper$.addListener({ next: direct });
+    mapped$.addListener({ next: mapped });
+
+    props$.shamefullySendNext({});
+    mountImage(sinks, {});
+    sinks.cropper$.addListener({ next: direct });
+    mapped$.addListener({ next: mapped });
+
+    assert.equal(destroy.mock.callCount(), 1);
+    assert.equal(direct.mock.callCount(), 0);
+    assert.equal(project.mock.callCount(), 0);
+    assert.equal(mapped.mock.callCount(), 0);
+});
+
 test("replays filtered croppers only during matching mounts", t => {
     const { props$, sinks, croppers } = setup();
     const predicate = t.mock.fn(cropper => cropper.element.matches);
