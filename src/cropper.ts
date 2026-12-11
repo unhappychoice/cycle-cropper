@@ -66,7 +66,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
 
     let cropper: Cropper;
     try {
-        cropper = new DOMCropper(element, cropperOptions);
+        cropper = new ImageCropper(element, cropperOptions);
     } catch (error) {
         // Cropper attaches itself before loading the initial image.
         const partial = (element as CropperElement).cropper;
@@ -74,25 +74,28 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         cancelSizing(partial, () => partial.destroy());
         element.removeAttribute("src");
         appliedImage = undefined;
-        cropper = new DOMCropper(element, cropperOptions);
+        cropper = new ImageCropper(element, cropperOptions);
     }
 
     if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
+    const setCanvasData = cropper.setCanvasData;
+    cropper.setCanvasData = function (data) {
+        // Cropper.js reads canvas data before checking readiness.
+        return (this as CropperInstance).ready ? setCanvasData.call(this, data) : this;
+    };
     makeStopIdempotent(cropper as CropperInstance);
     observeSizingErrors(cropper, () => {
         appliedImage = undefined;
     });
-    boundOrientationRequest(cropper);
     const replace = cropper.replace;
     const applyReplacement = (instance: CropperInstance, url: string, hasSameSize?: boolean): Cropper => {
         appliedImage = undefined;
-        if (hasSameSize) sameSizeReplacements.add(instance);
+        const replaceInPlace = hasSameSize && !!instance.image;
+        if (replaceInPlace) sameSizeReplacements.add(instance);
         else sameSizeReplacements.delete(instance);
-        const result = hasSameSize
-            ? replace.call(instance, url, hasSameSize)
-            : reloadImage(instance, replace, url, hasSameSize);
+        const result = replaceInPlace ? replace.call(instance, url, hasSameSize) : reloadImage(instance, replace, url);
         // Cropper clears data in replace() before the asynchronous load builds the crop box.
-        if (!hasSameSize && url === initialImage && initialData) instance.options.data = initialData;
+        if (!replaceInPlace && url === initialImage && initialData) instance.options.data = initialData;
         appliedImage = url;
         return result;
     };
@@ -103,8 +106,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         if (replacementScheduled) {
             replacementCount++;
             pendingReplacement = () => {
-                // The same-size path needs an existing clone, which stop() removes after a load error.
-                if (!instance.disabled) applyReplacement(instance, url, hasSameSize && !!instance.image);
+                if (!instance.disabled) applyReplacement(instance, url, hasSameSize);
             };
             return this;
         }
@@ -133,22 +135,15 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     };
 };
 
-const reloadImage = (
-    cropper: CropperInstance,
-    replace: Cropper["replace"],
-    url: string,
-    hasSameSize?: boolean
-): Cropper => {
-    const { xhr: previousRequest } = cropper;
+const reloadImage = (cropper: CropperInstance, replace: Cropper["replace"], url: string): Cropper => {
     const { checkOrientation } = cropper.options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(url);
     if (skipOrientation) cropper.options.checkOrientation = false;
 
     try {
-        return cancelSizing(cropper, () => replace.call(cropper, url, hasSameSize));
+        return cancelSizing(cropper, () => replace.call(cropper, url));
     } finally {
         if (skipOrientation) cropper.options.checkOrientation = checkOrientation;
-        if (cropper.xhr !== previousRequest) boundOrientationRequest(cropper);
     }
 };
 
@@ -186,8 +181,8 @@ const observeSizingErrors = (cropper: Cropper, clearAppliedImage: () => void): v
 };
 
 type CropperInstance = CropperWithOptions & {
+    ready?: boolean;
     disabled?: boolean;
-    xhr?: XMLHttpRequest | null;
     element: HTMLImageElement;
     sizing: boolean;
     sizingImage?: HTMLImageElement;
@@ -222,3 +217,69 @@ const cancelSizing = <T>(cropper: Cropper, cancel: () => T): T => {
         if (sizing) removeSizingImages(instance, sizingImage, image);
     }
 };
+
+const NativeDOMCropper = DOMCropper as unknown as new (
+    element: HTMLImageElement,
+    options: Cropper.Options
+) => CropperInstance & {
+    load(url: string): void;
+};
+
+class ImageCropper extends NativeDOMCropper {
+    // Cropper calls load() from its constructor.
+    declare private originalLoad: HTMLImageElement | undefined;
+
+    load(url: string): void {
+        const { element, options } = this;
+        if (!options.checkOrientation || url.startsWith("data:") || (!options.rotatable && !options.scalable)) {
+            super.load(url);
+            return;
+        }
+
+        if (this.image) this.stop();
+        // Use a separate image so a pending event from an earlier URL cannot authorize this load.
+        const { ownerDocument } = element;
+        const link = ownerDocument.createElement("a");
+        link.href = url;
+        const resolvedUrl = link.href;
+        const original = ownerDocument.createElement("img");
+        original.crossOrigin = element.crossOrigin;
+        original.referrerPolicy = element.referrerPolicy;
+        this.originalLoad = original;
+        original.onload = () => {
+            this.cancelOriginalLoad();
+            try {
+                super.load(resolvedUrl);
+                boundOrientationRequest(this);
+            } catch (error) {
+                this.uncreate();
+                this.reportOriginalError(error);
+            }
+        };
+        original.onerror = event => {
+            this.cancelOriginalLoad();
+            this.reportOriginalError(event);
+        };
+        original.src = resolvedUrl;
+    }
+
+    uncreate(): void {
+        this.cancelOriginalLoad();
+        super.uncreate();
+    }
+
+    private cancelOriginalLoad(): void {
+        const original = this.originalLoad;
+        if (!original) return;
+        this.originalLoad = undefined;
+        original.onload = null;
+        original.onerror = null;
+        original.removeAttribute("src");
+    }
+
+    private reportOriginalError(detail: unknown): void {
+        const { element, options } = this;
+        if (options.error) element.addEventListener("error", options.error as EventListener, { once: true });
+        element.dispatchEvent(new CustomEvent("error", { detail, bubbles: true, cancelable: true }));
+    }
+}

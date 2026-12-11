@@ -72,6 +72,7 @@ for (const [borderRadius, cropBoxHeight, outputHeight] of [
     ["5px 12%", 24.25, 48],
     ["12px 0 20%", 24.25, 48],
     ["12px invalid 20% 0", 24.25, 48],
+    ["160% 0 0 0", 24.25, 48],
     ["40px 10% 20px / 55% 10px 25% 5px", 24.25, 48]
 ]) {
     test(`exports a rounded PNG with radius ${borderRadius} using only the output canvas`, async t => {
