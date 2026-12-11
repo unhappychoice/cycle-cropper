@@ -91,10 +91,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         const instance = this as CropperInstance;
         if (!url || instance.disabled) return replace.call(this, url, hasSameSize);
         if (replacementScheduled) {
-            pendingReplacement = () => {
-                // The same-size path needs an existing clone, which stop() removes after a load error.
-                replaceImage.call(this, url, hasSameSize && !!instance.image);
-            };
+            pendingReplacement = () => replaceImage.call(this, url, hasSameSize);
             return this;
         }
 
