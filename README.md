@@ -142,9 +142,11 @@ The current source also converts the deprecated `wheelZoomRation` alias to `whee
 The current `Props` type excludes the `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom` callbacks. The component exposes these events as the `crop$`, `cropEnd$`, `cropMove$`, `cropStart$`, and `zoom$` sinks.
 
 `checkOrientation` defaults to `false`. Set `checkOrientation: true` in `props$` to enable
-Cropper.js EXIF orientation handling. This can send a separate XMLHttpRequest for the image URL
-governed by the Content Security Policy `connect-src` directive. The image element request is
-governed by `img-src`.
+Cropper.js EXIF orientation handling. On mount and replacement of a remote image,
+the original URL must first load as an image under the Content Security Policy
+`img-src` directive. Cropper.js then reads EXIF metadata through a separate XMLHttpRequest governed by
+`connect-src` and CORS. If the metadata requires an orientation change, Cropper.js
+renders a corrected `data:` URL, which also requires `img-src` to allow `data:`.
 
 On mount and replacement (via `image$` or `cropper.replace()`), inline JPEGs
 with a `data:image/jpeg;base64,` prefix and more than 4,194,304 base64 payload
@@ -185,29 +187,9 @@ the latest one when it is ready.
 
 ### Export a PNG on demand
 
-The npm release `cycle-cropper@1.1.18` lacks both the `export$` source and the
-`exportResult$` sink. The pinned commit below provides both streams. Build and
-install it to run the example using Node.js 24.15.0 or later in the 24.x series
-and Yarn 1.22.22.
-
-From your app directory, clone the repository into a sibling directory, build
-the package, and install the resulting tarball:
-
-```sh
-git clone https://github.com/unhappychoice/cycle-cropper.git ../cycle-cropper
-(
-    cd ../cycle-cropper &&
-    git checkout --detach 5a9dac53ad9e019d782aca661feb4738079431f2 &&
-    yarn install --frozen-lockfile &&
-    yarn build &&
-    npm pack
-)
-npm install ../cycle-cropper/cycle-cropper-1.1.18.tgz
-```
-
-The tarball uses the checkout's package version, 1.1.18. Its peer dependencies
-are `@cycle/dom` (`^22.2.0 || ^23.0.0`), `@cycle/run` (`^5.2.0`), and
-`xstream` (`^11.*`).
+Use a build from the current source for the `export$` source and
+`exportResult$` sink. Follow the [getting started walkthrough](docs/getting-started.md)
+to install the source build and mount a cropper.
 
 Map a Save button's clicks to `export$` triggers and consume `exportResult$`
 through a sink in your app. The component ignores the trigger value. Render a
@@ -241,21 +223,17 @@ inputs and render Save after the cropper. Tab to **Crop selection**, press Enter
 if a selection is needed, and use the arrow keys to move it. Hold Shift with an
 arrow key to resize. Tab to **Save** and press Enter to export the selection.
 
-`not-ready` means the cropper has no canvas available yet. `encoding-failed`
-means the canvas could not be captured or encoded.
+See [PNG export troubleshooting](docs/troubleshooting.md#why-did-saving-a-png-fail)
+for the failure reasons and how to retry.
 
-Current source builds can also return `no-crop` and `pixel-budget-exceeded`.
-`no-crop` means the image is ready but there is no crop with positive width and
-height, such as before the first selection with `autoCrop: false` or after
-clearing a selection. Select a region and click Save again.
 `pixel-budget-exceeded` means the original image, the transformed
 source canvas, or the selected crop exceeds 8,388,608 pixels. The check rounds
-fractional dimensions up and runs before allocating a canvas. Crops fully
-inside an unrotated, unscaled image with an even width and height can be drawn
-directly into the output canvas, including crops with rounded corners. When
-the direct path is unavailable, Cropper.js can use a source canvas as well as
-the output canvas. Together they can hold up to 16,777,216 pixels (64 MiB of
-RGBA pixel buffers) per export.
+fractional dimensions up and runs before allocating an export canvas. Crops fully
+inside an unrotated, unscaled image can be drawn directly into the output canvas
+when both natural image dimensions are even, including crops with rounded
+corners. When the direct path is unavailable, Cropper.js can use a source
+canvas as well as the output canvas. Together they can hold up to 16,777,216
+pixels (64 MiB of RGBA pixel buffers) per export.
 
 Each component allows two exports in flight. Further requests immediately return
 `busy` and can be retried after an active export finishes. The user can retry

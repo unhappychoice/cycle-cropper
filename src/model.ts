@@ -16,11 +16,12 @@ export interface State extends EventSinks {
     handleCropKey: (event: KeyboardEvent) => void;
 }
 
-export const model = (
-    actions: Actions
-): { state$: Stream<State>; handleCropKey(event: KeyboardEvent): void; dispose(): void } => {
+const invalidated = Symbol("invalidated");
+
+export const model = (actions: Actions) => {
     const disposal$ = Stream.never<void>();
     const disposed$ = disposal$.take(1);
+    const invalidated$ = Stream.never<typeof invalidated>();
     // Keep the mounted instance available even if an input error resets the fold.
     let mounted: State | undefined;
     const destroyMounted = () => {
@@ -49,12 +50,14 @@ export const model = (
         .startWith(undefined);
     const updates$ = Stream.merge(
         Stream.combine(image$, mount$).endWhen(disposed$),
-        disposed$.map(() => undefined)
+        disposed$.map(() => undefined),
+        invalidated$
     );
 
     const state$ = updates$
         .fold(
             ({ state, element: previousElement, hasMounted }, update) => {
+                if (update === invalidated) return { state: createState(), element: previousElement, hasMounted };
                 const [image, [element, props] = []] = update ?? [];
                 if (element === previousElement) {
                     state.replaceImage?.(image);
@@ -67,7 +70,11 @@ export const model = (
                     return { state: state.cropper ? createState() : state, element: undefined, hasMounted };
                 }
 
-                const next = createState(element, options, image);
+                const next: State = createState(element, options, image, () => {
+                    if (mounted !== next) return;
+                    mounted = undefined;
+                    invalidated$.shamefullySendNext(invalidated);
+                });
                 if (next.cropper) mounted = next;
                 return { state: next, element, hasMounted: hasMounted || element !== undefined };
             },
@@ -80,7 +87,8 @@ export const model = (
 
     return {
         state$,
-        handleCropKey: event => mounted?.handleCropKey(event),
+        handleCropKey: (event: KeyboardEvent) => mounted?.handleCropKey(event),
+        isMounted: (cropper: Cropper) => mounted?.cropper === cropper,
         dispose() {
             disposal$.shamefullySendNext();
             destroyMounted();
@@ -88,7 +96,7 @@ export const model = (
     };
 };
 
-const createState = (element?: HTMLImageElement, props?: Props, image?: string): State => {
+const createState = (element?: HTMLImageElement, props?: Props, image?: string, onDestroy?: () => void): State => {
     const crop$ = Stream.never<CropEvent>();
     const cropEnd$ = Stream.never<Cropper.CropEndEvent>();
     const cropMove$ = Stream.never<Cropper.CropMoveEvent>();
@@ -166,7 +174,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
         applyPendingRatio();
     };
 
-    const replaceImage = mounted && deferImageReplacements(mounted, () => eventDepth > 0);
+    const replaceImage = mounted && deferImageReplacements(mounted, () => eventDepth > 0, onDestroy);
     const onCropKey = (event: KeyboardEvent) => {
         if (cropper?.ready && !cropper.disabled && isReplacementReady(cropper)) handleCropKey(cropper, event);
     };
@@ -185,7 +193,8 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string):
 
 const deferImageReplacements = (
     { cropper, replaceImage }: ReturnType<typeof createCropper>,
-    isEmittingEvent: () => boolean
+    isEmittingEvent: () => boolean,
+    onDestroy?: () => void
 ): ((image: string | undefined) => void) => {
     let pendingImage: string | undefined;
     let task: ReturnType<typeof setTimeout> | undefined;
@@ -201,7 +210,11 @@ const deferImageReplacements = (
         destroyed = true;
         clearPending();
         replaceImage(undefined);
-        return destroy.call(this);
+        try {
+            return destroy.call(this);
+        } finally {
+            onDestroy?.();
+        }
     };
     const flush = () => {
         const image = pendingImage;

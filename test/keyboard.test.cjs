@@ -109,6 +109,10 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     assert.equal(key(second, "ArrowLeft"), false);
     assert.equal(key(second, "ArrowDown", { shiftKey: true }), false);
     assert.deepEqual(locked.getCropBoxData(), box);
+
+    locked.destroy();
+    assert.equal(document.activeElement, second);
+    assert.equal(key(second, "Enter"), false);
 });
 
 function decode({ image, element }) {
