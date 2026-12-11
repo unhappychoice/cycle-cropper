@@ -133,6 +133,69 @@ test("stops delivering a cropper destroyed in a mount listener", t => {
     assert.equal(mapped.mock.callCount(), 0);
 });
 
+test("replays the synchronous remount after the previous mount notification resumes", t => {
+    const { props$, sinks, croppers } = setup();
+    const firstImage = {};
+    const secondImage = {};
+    const project = t.mock.fn(cropper => cropper.element);
+    const active = t.mock.fn();
+    const late = t.mock.fn();
+    const mapped$ = sinks.cropper$.map(project).remember();
+    sinks.cropper$.addListener({
+        next: cropper => {
+            if (cropper.element !== firstImage) return;
+            cropper.destroy();
+            unmountImage(sinks);
+            mountImage(sinks, secondImage);
+        }
+    });
+    mapped$.addListener({ next: active });
+
+    props$.shamefullySendNext({});
+    mountImage(sinks, firstImage);
+    mapped$.addListener({ next: late });
+
+    assert.equal(croppers[0].destroyed, true);
+    assert.deepEqual(
+        project.mock.calls.map(call => call.arguments),
+        [[croppers[1]]]
+    );
+    assert.deepEqual(
+        active.mock.calls.map(call => call.arguments),
+        [[secondImage]]
+    );
+    assert.deepEqual(
+        late.mock.calls.map(call => call.arguments),
+        [[secondImage]]
+    );
+});
+
+test("keeps the synchronous remount when the previous mount's predicate returns false", () => {
+    const { props$, sinks, croppers } = setup();
+    const firstImage = {};
+    const secondImage = {};
+    const filtered$ = sinks.cropper$
+        .filter(cropper => {
+            if (cropper.element === secondImage) return true;
+            cropper.destroy();
+            unmountImage(sinks);
+            mountImage(sinks, secondImage);
+            return false;
+        })
+        .remember();
+    const active = [];
+    const late = [];
+    filtered$.addListener({ next: cropper => active.push(cropper) });
+
+    props$.shamefullySendNext({});
+    mountImage(sinks, firstImage);
+    filtered$.addListener({ next: cropper => late.push(cropper) });
+
+    assert.equal(croppers[0].destroyed, true);
+    assert.deepEqual(active, [croppers[1]]);
+    assert.deepEqual(late, [croppers[1]]);
+});
+
 test("keeps later crop and export subscribers on the empty state after destruction during mount", async t => {
     const export$ = Stream.never();
     const { props$, sinks } = setup(export$);
