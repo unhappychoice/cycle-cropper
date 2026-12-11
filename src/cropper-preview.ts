@@ -23,6 +23,8 @@ export const attachPreviews = (
             style: element.getAttribute("style"),
             children: Array.from(element.childNodes)
         };
+    });
+    elements.forEach(element => {
         const image = createImage();
         image.style.cssText =
             "display:block;width:100%;height:auto;min-width:0!important;min-height:0!important;" +
