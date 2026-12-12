@@ -1,7 +1,9 @@
 import Cropper from "cropperjs";
 import { Props } from "./interfaces";
 
-export type CropperOptions = Cropper.Options & { checkOrientation: boolean };
+type LifecycleCallbacks = "ready" | "error";
+export type CropperOptions = Omit<Cropper.Options, LifecycleCallbacks> &
+    Pick<Props, LifecycleCallbacks> & { checkOrientation: boolean };
 
 export const toCropperOptions = (props: Props | null | undefined): CropperOptions => {
     const { wheelZoomRation, wheelZoomRatio = wheelZoomRation, checkOrientation = false, ...options } = props || {};
