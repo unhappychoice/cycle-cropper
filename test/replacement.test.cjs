@@ -43,14 +43,17 @@ const setup = (t, export$, { initialImage, aspectRatio$, ...props } = {}) => {
     return { window, document, element, image$, sinks, currentCropper: () => cropper, error };
 };
 
-test("emits the cropper before the initial image has a canvas", t => {
+test("emits the cropper before the initial image has a canvas and reports an empty crop box on ready", t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
-    const ready = t.mock.fn();
+    const cropBoxes = [];
+    const ready = t.mock.fn(event => cropBoxes.push(event.currentTarget.cropper.getCropBoxData()));
+    const readyEvent = t.mock.fn();
+    element.addEventListener("ready", readyEvent);
     const sinks = CropperComponent({
         DOM: {},
         image$: Stream.of("/initial.png"),
-        props$: Stream.of({ ready })
+        props$: Stream.of({ autoCrop: false, ready })
     });
     t.after(() => sinks.dispose());
     const canvases = [];
@@ -67,6 +70,9 @@ test("emits the cropper before the initial image has a canvas", t => {
     cropper.sizingImage.height = 240;
     cropper.sizingImage.dispatchEvent(new window.Event("load"));
     assert.equal(ready.mock.callCount(), 1);
+    assert.equal(readyEvent.mock.callCount(), 1);
+    assert.equal(ready.mock.calls[0].arguments[0], readyEvent.mock.calls[0].arguments[0]);
+    assert.deepEqual(cropBoxes, [{}]);
 });
 
 test("restores a streamed image after an imperative replacement and skips duplicates", t => {
