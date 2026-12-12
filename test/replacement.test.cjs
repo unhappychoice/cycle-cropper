@@ -1037,6 +1037,50 @@ test("finishes zooming the active crop before loading a replacement requested by
     assert.equal(cropper.getImageData().naturalWidth, 640);
 });
 
+test("keeps an imperative replacement ahead of an image queued during zoom", t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { window, element, image$, sinks, currentCropper } = setup(t);
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    loadSizedImage(window, element, image$, cropper);
+    cropper.crop();
+
+    sinks.zoom$.take(1).addListener({ next: () => image$.shamefullySendNext("queued.png") });
+    cropper.zoomTo(1.5);
+    assert.equal(cropper.image.getAttribute("src"), "image.png");
+
+    assert.equal(cropper.replace("imperative.png"), cropper);
+    t.mock.timers.tick(0);
+    assert.equal(cropper.image.getAttribute("src"), "imperative.png");
+    finishLoading(window, cropper, 640);
+    assert.equal(cropper.ready, true);
+
+    image$.shamefullySendNext("subsequent.png");
+    assert.equal(cropper.image.getAttribute("src"), "subsequent.png");
+});
+
+test("keeps an imperative replacement ahead of an image queued during a load error", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t, undefined, {
+        initialImage: "failed.png",
+        error() {
+            image$.shamefullySendNext("fallback.png");
+        }
+    });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    cropper.image.dispatchEvent(new window.Event("error"));
+
+    assert.equal(cropper.replace("imperative.png"), cropper);
+    assert.equal(element.getAttribute("src"), "failed.png");
+    await Promise.resolve();
+    assert.equal(cropper.image.getAttribute("src"), "imperative.png");
+    finishLoading(window, cropper, 320);
+    assert.equal(cropper.ready, true);
+
+    image$.shamefullySendNext("subsequent.png");
+    assert.equal(cropper.image.getAttribute("src"), "subsequent.png");
+});
+
 test("allows zoom$ listeners to cancel zoom synchronously while requesting a replacement", async t => {
     const { window, element, image$, sinks, currentCropper } = setup(t);
     t.after(sinks.dispose);
@@ -1777,6 +1821,20 @@ test("keeps the replacement EXIF URL stable when the document base changes durin
     assert.equal(loadedUrl, "https://example.test/before/replacement.jpg");
     assert.equal(requests.length, 2);
     assert.equal(requests[1].url, loadedUrl);
+});
+
+test("reloads a same-size replacement while the original orientation image is pending", t => {
+    const { cropper, finishImageLoad, finishOriginalLoad, requests } = setupOrientationRequests(t, {
+        loadOriginal: false
+    });
+
+    assert.equal(cropper.replace("replacement.jpg", true), cropper);
+    finishOriginalLoad("load", 0);
+    assert.equal(requests.length, 0);
+    finishOriginalLoad("load");
+    assert.equal(requests[0].url, "https://example.test/replacement.jpg");
+    t.mock.timers.tick(3000);
+    finishImageLoad();
 });
 
 test("ignores original image load events after replacement or disposal", t => {

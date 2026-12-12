@@ -22,6 +22,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
     let initialData = options.data;
     let appliedImage = initialImage;
+    let replacementCount = 0;
     let replacementScheduled = false;
     let pendingReplacement: (() => void) | undefined;
 
@@ -88,22 +89,31 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     });
     guardGetData(cropper);
     const replace = cropper.replace;
-    cropper.replace = function replaceImage(url, hasSameSize) {
-        const instance = this as CropperInstance;
-        if (!url || instance.disabled) return replace.call(this, url, hasSameSize);
-        if (replacementScheduled) {
-            pendingReplacement = () => replaceImage.call(this, url, hasSameSize);
-            return this;
-        }
-
+    const applyReplacement = (instance: CropperInstance, url: string, hasSameSize?: boolean): Cropper => {
         appliedImage = undefined;
         const replaceInPlace = hasSameSize && !!instance.image;
-        if (replaceInPlace) sameSizeReplacements.add(this);
-        else sameSizeReplacements.delete(this);
-        const result = replaceInPlace ? replace.call(this, url, hasSameSize) : reloadImage(instance, replace, url);
+        if (replaceInPlace) sameSizeReplacements.add(instance);
+        else sameSizeReplacements.delete(instance);
+        const result = replaceInPlace ? replace.call(instance, url, hasSameSize) : reloadImage(instance, replace, url);
         // Cropper clears data in replace() before the asynchronous load builds the crop box.
         if (!replaceInPlace && url === initialImage && initialData) instance.options.data = initialData;
         appliedImage = url;
+        return result;
+    };
+
+    cropper.replace = function (url, hasSameSize) {
+        const instance = this as CropperInstance;
+        if (!url || instance.disabled) return replace.call(this, url, hasSameSize);
+        if (replacementScheduled) {
+            replacementCount++;
+            pendingReplacement = () => {
+                if (!instance.disabled) applyReplacement(instance, url, hasSameSize);
+            };
+            return this;
+        }
+
+        const result = applyReplacement(instance, url, hasSameSize);
+        replacementCount++;
         return result;
     };
 
@@ -115,6 +125,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
 
     return {
         cropper,
+        replacementCount: () => replacementCount,
         replaceImage: (image: string | undefined) => {
             if (replacementScheduled) {
                 pendingReplacement = image === undefined ? undefined : () => applyImage(image);
