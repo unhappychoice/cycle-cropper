@@ -142,6 +142,36 @@ test("ignores canvas updates before readiness and applies them after loading", t
     assert.deepEqual({ left, width, height }, { left: 10, width: 240, height: 180 });
 });
 
+test("uses the latest cross-origin image in previews after an early same-size replacement", t => {
+    const firstURL = "https://example.test/first.png";
+    const secondURL = "https://example.test/second.png";
+    const { window, document, sinks, currentCropper } = setup(t, undefined, {
+        initialImage: firstURL,
+        checkCrossOrigin: true,
+        autoCrop: true,
+        preview: ".preview"
+    });
+    t.after(() => sinks.dispose());
+    const preview = document.createElement("div");
+    preview.className = "preview";
+    document.body.append(preview);
+
+    const cropper = currentCropper();
+    assert.equal(cropper.image.crossOrigin, "anonymous");
+    assert.equal(new URL(cropper.image.src).pathname, "/first.png");
+    assert.equal(cropper.ready, false);
+
+    assert.equal(cropper.replace(secondURL, true), cropper);
+    finishLoading(window, cropper, 320);
+
+    assert.equal(cropper.ready, true);
+    for (const selector of [".cropper-canvas img", ".cropper-view-box img", ".preview img"]) {
+        const image = document.querySelector(selector);
+        assert.equal(new URL(image.src).pathname, "/second.png", selector);
+        assert.equal(image.crossOrigin, "anonymous", selector);
+    }
+});
+
 test("waits for a same-size replacement before exporting the original crop", async t => {
     const firstURL = "https://example.test/first.png";
     const secondURL = "https://example.test/second.png";
