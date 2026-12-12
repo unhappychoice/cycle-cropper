@@ -4,7 +4,7 @@ import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, isReplacementReady } from "./cropper";
 import { Actions } from "./intent";
 import { CropEvent, Props, Sinks, ZoomEvent } from "./interfaces";
-import { handleCropKey } from "./keyboard";
+import { handleCropKey, KeyboardCropper } from "./keyboard";
 import { CropperOptions, toCropperOptions } from "./options";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
@@ -103,8 +103,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     const cropStart$ = Stream.never<Cropper.CropStartEvent>();
     const zoom$ = Stream.never<ZoomEvent>();
 
-    let cropper:
-        (Cropper & { ready: boolean; disabled: boolean; options: Cropper.Options; cropped: boolean }) | undefined;
+    let cropper: (KeyboardCropper & { ready: boolean; disabled: boolean }) | undefined;
     let pendingRatio: number | undefined;
     let eventDepth = 0;
     const applyPendingRatio = () => {
