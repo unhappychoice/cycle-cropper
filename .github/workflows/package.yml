@@ -1,0 +1,38 @@
+name: Package npm release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: yarn
+      - run: npm exec --yes --package=yarn@1.22.22 -- yarn install --frozen-lockfile
+      - name: Verify the release tag
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const { valid } = require('semver');
+          const { version } = require('./package.json');
+          assert.ok(valid(version), 'package.json must contain a valid SemVer version');
+          assert.equal(process.env.GITHUB_REF_NAME, `v${version}`, 'The release tag must match package.json');
+          NODE
+      - run: npm exec --yes --package=yarn@1.22.22 -- yarn test
+      - run: npm pack --pack-destination "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cycle-cropper-${{ github.ref_name }}
+          path: ${{ runner.temp }}/cycle-cropper-*.tgz
+          if-no-files-found: error
