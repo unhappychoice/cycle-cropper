@@ -486,6 +486,38 @@ test("replays a taken cropper only while mounted and completes after two mounts"
     assert.equal(completions, 3);
 });
 
+test("drops only live croppers and clears remembered replay on unmount", () => {
+    const { props$, sinks, croppers } = setup();
+    const remembered$ = sinks.cropper$.drop(1).remember();
+    const listen = () => {
+        const values = [];
+        remembered$.addListener({ next: cropper => values.push(cropper) });
+        return values;
+    };
+
+    const first = listen();
+    props$.shamefullySendNext({});
+    mountImage(sinks, {});
+    assert.deepEqual(first, []);
+    unmountImage(sinks);
+
+    mountImage(sinks, {});
+    const secondCropper = croppers[1];
+    assert.deepEqual(first, [secondCropper]);
+    assert.deepEqual(listen(), [secondCropper]);
+
+    unmountImage(sinks);
+    assert.equal(secondCropper.destroyed, true);
+    const unmounted = listen();
+    assert.deepEqual(unmounted, []);
+
+    mountImage(sinks, {});
+    const thirdCropper = croppers[2];
+    assert.deepEqual(first, [secondCropper, thirdCropper]);
+    assert.deepEqual(unmounted, [thirdCropper]);
+    sinks.dispose();
+});
+
 test("replays a cropper before the stop signal only while mounted", () => {
     const { props$, sinks, croppers } = setup();
     const stop$ = Stream.create();
