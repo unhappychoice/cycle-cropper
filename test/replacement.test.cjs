@@ -95,6 +95,29 @@ test("restores a streamed image after an imperative replacement and skips duplic
     assert.equal(ready.mock.callCount(), 3);
 });
 
+test("returns empty crop data in the first cropper callback and actual data after loading", async t => {
+    const { window, document, CropperComponent } = setupDOM(t);
+    const image$ = Stream.never();
+    const sinks = CropperComponent({ DOM: {}, image$, props$: Stream.of(null) });
+    t.after(() => sinks.dispose());
+    const instances = [];
+    sinks.cropper$.addListener({
+        next: cropper => {
+            assert.deepEqual(cropper.getData(), { x: 0, y: 0, width: 0, height: 0, rotate: 0, scaleX: 1, scaleY: 1 });
+            instances.push(cropper);
+        }
+    });
+    mountImage(sinks, document.querySelector("#cropper-image"));
+    assert.equal(instances.length, 1);
+
+    const [cropper] = instances;
+    image$.shamefullySendNext("first.png");
+    await Promise.resolve();
+    finishLoading(window, cropper, 320);
+    cropper.setData({ x: 20, y: 30, width: 100, height: 80 });
+    assert.deepEqual(cropper.getData(true), { x: 20, y: 30, width: 100, height: 80, rotate: 0, scaleX: 1, scaleY: 1 });
+});
+
 test("ignores canvas updates before readiness and applies them after loading", async t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
@@ -484,6 +507,22 @@ test("applies saved crop data when the first image becomes ready", t => {
     assert.equal(cropper.ready, true);
     const { x, y, width, height } = cropper.getData(true);
     assert.deepEqual({ x, y, width, height }, savedCrop);
+});
+
+test("omits crop data transforms when rotation and scaling are disabled", t => {
+    const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
+    const { window, currentCropper } = setup(t, undefined, {
+        initialImage: "initial.png",
+        data: savedCrop,
+        autoCrop: true,
+        rotatable: false,
+        scalable: false
+    });
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+
+    assert.equal(cropper.ready, true);
+    assert.deepEqual(cropper.getData(true), savedCrop);
 });
 
 test("restores saved crop data on initial image retry and resets it on replacement", async t => {
@@ -1494,7 +1533,7 @@ function observeOriginalLoads(t, window) {
     };
 }
 
-test("requests EXIF metadata for image URLs only when orientation checking is enabled", async t => {
+test("requests EXIF metadata only when orientation checking and an image transform are enabled", async t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const finishOriginalLoad = observeOriginalLoads(t, window);
     const { XMLHttpRequest } = window;
@@ -1509,11 +1548,14 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
     const initial = "https://example.test/initial.jpg";
     const replacement = "https://example.test/replacement.jpg";
 
-    for (const props of [
-        {},
-        { checkOrientation: undefined },
-        { checkOrientation: false },
-        { checkOrientation: true }
+    for (const [props, requestsMetadata] of [
+        [{}, false],
+        [{ checkOrientation: undefined }, false],
+        [{ checkOrientation: false }, false],
+        [{ checkOrientation: true }, true],
+        [{ checkOrientation: true, rotatable: false, scalable: true }, true],
+        [{ checkOrientation: true, rotatable: true, scalable: false }, true],
+        [{ checkOrientation: true, rotatable: false, scalable: false }, false]
     ]) {
         open.mock.resetCalls();
         send.mock.resetCalls();
@@ -1534,14 +1576,15 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
         });
         mountImage(sinks, element);
         assert.equal(send.mock.callCount(), 0);
-        if (props.checkOrientation) finishOriginalLoad("load");
+        if (requestsMetadata) finishOriginalLoad("load");
+        else finishLoading(window, cropper, 240);
         image$.shamefullySendNext(replacement);
         await Promise.resolve();
-        if (props.checkOrientation) finishOriginalLoad("load");
+        if (requestsMetadata) finishOriginalLoad("load");
         image$.shamefullySendNext(replacement);
         await Promise.resolve();
 
-        const expected = props.checkOrientation
+        const expected = requestsMetadata
             ? [
                   ["GET", initial, true],
                   ["GET", replacement, true]
@@ -1552,6 +1595,11 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
             expected
         );
         assert.equal(send.mock.callCount(), expected.length);
+        if (!requestsMetadata) {
+            assert.equal(new URL(cropper.image.src).pathname, "/replacement.jpg");
+            finishLoading(window, cropper, 320);
+            assert.equal(cropper.getImageData().naturalWidth, 320);
+        }
         cropper.destroy();
     }
 });
@@ -1937,13 +1985,35 @@ test("aborts oversized JPEG orientation responses without Content-Length and par
     assert.equal(ready.mock.callCount(), 2);
 });
 
+test("fully replaces an image when a same-size replacement arrives before the initial EXIF request settles", t => {
+    const { cropper, element, finishImageLoad, finishOriginalLoad, ready, requests } = setupOrientationRequests(t);
+    assert.equal(requests.length, 1);
+    const abort = t.mock.method(requests[0], "abort");
+
+    assert.equal(cropper.replace("replacement.jpg", true), cropper);
+    assert.equal(abort.mock.callCount(), 1);
+    assert.equal(requests.length, 1);
+    assert.equal(element.getAttribute("src"), "replacement.jpg");
+    assert.equal(ready.mock.callCount(), 0);
+
+    finishOriginalLoad("load");
+    assert.equal(requests.length, 2);
+    assert.equal(new URL(requests[1].url).pathname, "/replacement.jpg");
+    requests[1].complete(new ArrayBuffer(8));
+    assert.equal(new URL(cropper.image.src).pathname, "/replacement.jpg");
+    finishImageLoad();
+    assert.equal(ready.mock.callCount(), 1);
+});
+
 test("bounds EXIF requests from direct replacements and preserves the same-size fast path", async t => {
     const { cropper, element, finishImageLoad, finishOriginalLoad, image$, requests } = setupOrientationRequests(t);
     t.mock.timers.tick(3000);
     finishImageLoad();
 
     const image = cropper.image;
+    cropper.setCropBoxData({ left: 20, top: 30, width: 100, height: 80 });
     const box = cropper.getCropBoxData();
+    assert.equal(box.width, 100);
     assert.equal(cropper.replace("", true), cropper);
     cropper.disable();
     assert.equal(cropper.replace("ignored.jpg"), cropper);
