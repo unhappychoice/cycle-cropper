@@ -97,7 +97,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         }
 
         appliedImage = undefined;
-        const replaceInPlace = hasSameSize && !!instance.image;
+        const replaceInPlace = hasSameSize && instance.ready && !!instance.image;
         if (replaceInPlace) sameSizeReplacements.add(this);
         else sameSizeReplacements.delete(this);
         const result = replaceInPlace ? replace.call(this, url, hasSameSize) : reloadImage(instance, replace, url);
