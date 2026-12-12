@@ -74,6 +74,7 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
             await page.evaluate(() => window.cropperTest.replace());
             await page.waitForFunction(() => window.cropperTest.readyCount() === 2);
             assert.equal(await page.evaluate(() => window.cropperTest.replacementVisible()), true);
+            await verifySameSizeRecovery(page);
         }
         assert.equal(await page.evaluate(() => window.cropperTest.dispose()), true);
         assert.deepEqual(await page.evaluate(() => window.violations), []);
@@ -81,6 +82,31 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
         await page.close();
     }
 });
+
+async function verifySameSizeRecovery(page) {
+    const path = "/retry.svg";
+    let available = false;
+    await page.route(`**${path}`, route =>
+        route.fulfill({
+            status: available ? 200 : 503,
+            contentType: "image/svg+xml",
+            body: available ? '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"/>' : ""
+        })
+    );
+    await page.evaluate(url => window.cropperTest.replaceSameSize(url), path);
+    await page.waitForFunction(() => window.cropperTest.errorCount() > 0);
+    await page.evaluate(() => window.cropperTest.exportPNG());
+    await page.waitForFunction(() => window.cropperTest.result());
+    assert.deepEqual(await page.evaluate(() => window.cropperTest.result()), { ok: false, reason: "not-ready" });
+
+    available = true;
+    await page.evaluate(url => window.cropperTest.retry(url), path);
+    await page.waitForFunction(() => window.cropperTest.readyCount() === 3);
+    await page.evaluate(() => window.cropperTest.exportPNG());
+    await page.waitForFunction(() => window.cropperTest.result());
+    assert.equal(await page.evaluate(() => window.cropperTest.result().blob?.type), "image/png");
+    assert.equal(await page.evaluate(() => window.cropperTest.errorCount()), 1);
+}
 
 async function saveWithKeyboard(page) {
     const crop = () => page.evaluate(() => window.cropperTest.crop());
