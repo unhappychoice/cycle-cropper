@@ -22,8 +22,11 @@ const attachments = new WeakMap<PreviewElement, Attachment[]>();
 export const ownsPreview = (element: PreviewElement, owner: DOMCropper): boolean =>
     activeAttachment(attachments.get(element))?.owner === owner;
 
-export const attachPreviews = (owner: DOMCropper, createImage: () => HTMLImageElement): PreviewElement[] => {
-    const elements = Array.from(new Set(resolvePreviews(owner.element.ownerDocument, owner.options.preview)));
+export const attachPreviews = (
+    elements: PreviewElement[],
+    owner: DOMCropper,
+    createImage: () => HTMLImageElement
+): PreviewElement[] => {
     elements.forEach(element => {
         if (attachments.has(element)) return;
         element.cropperPreview = {
@@ -87,8 +90,8 @@ const restoreStyle = (element: PreviewElement, style: string | null): void => {
 
 const activeAttachment = (stack: Attachment[] = []): Attachment | undefined => stack[stack.length - 1];
 
-const resolvePreviews = (document: Document, preview: Cropper.Options["preview"]): PreviewElement[] => {
+export const resolvePreviews = (document: Document, preview: Cropper.Options["preview"]): PreviewElement[] => {
     if (typeof preview === "string") return preview ? Array.from(document.querySelectorAll(preview)) : [];
     if (!preview) return [];
-    return "querySelector" in preview ? [preview as HTMLElement] : Array.from(preview);
+    return "querySelector" in preview ? [preview as HTMLElement] : Array.from(new Set(preview));
 };
