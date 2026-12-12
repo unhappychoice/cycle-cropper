@@ -1503,7 +1503,7 @@ function observeOriginalLoads(t, window) {
     };
 }
 
-test("requests EXIF metadata for image URLs only when orientation checking is enabled", t => {
+test("requests EXIF metadata only when orientation checking and an image transform are enabled", t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const finishOriginalLoad = observeOriginalLoads(t, window);
     const { XMLHttpRequest } = window;
@@ -1518,11 +1518,14 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
     const initial = "https://example.test/initial.jpg";
     const replacement = "https://example.test/replacement.jpg";
 
-    for (const props of [
-        {},
-        { checkOrientation: undefined },
-        { checkOrientation: false },
-        { checkOrientation: true }
+    for (const [props, requestsMetadata] of [
+        [{}, false],
+        [{ checkOrientation: undefined }, false],
+        [{ checkOrientation: false }, false],
+        [{ checkOrientation: true }, true],
+        [{ checkOrientation: true, rotatable: false, scalable: true }, true],
+        [{ checkOrientation: true, rotatable: true, scalable: false }, true],
+        [{ checkOrientation: true, rotatable: false, scalable: false }, false]
     ]) {
         open.mock.resetCalls();
         send.mock.resetCalls();
@@ -1543,12 +1546,13 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
         });
         mountImage(sinks, element);
         assert.equal(send.mock.callCount(), 0);
-        if (props.checkOrientation) finishOriginalLoad("load");
+        if (requestsMetadata) finishOriginalLoad("load");
+        else finishLoading(window, cropper, 240);
         image$.shamefullySendNext(replacement);
-        if (props.checkOrientation) finishOriginalLoad("load");
+        if (requestsMetadata) finishOriginalLoad("load");
         image$.shamefullySendNext(replacement);
 
-        const expected = props.checkOrientation
+        const expected = requestsMetadata
             ? [
                   ["GET", initial, true],
                   ["GET", replacement, true]
@@ -1559,6 +1563,11 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
             expected
         );
         assert.equal(send.mock.callCount(), expected.length);
+        if (!requestsMetadata) {
+            assert.equal(new URL(cropper.image.src).pathname, "/replacement.jpg");
+            finishLoading(window, cropper, 320);
+            assert.equal(cropper.getImageData().naturalWidth, 320);
+        }
         cropper.destroy();
     }
 });
