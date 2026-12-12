@@ -172,6 +172,7 @@ function createMountedStream<T>(
             isDisposed
         );
     stream.take = amount => createMountedStream(takeMounted(mounted$, amount), isDisposed);
+    stream.drop = amount => createMountedStream(dropMounted(mounted$, amount), isDisposed);
     stream.endWhen = other => createMountedStream(mounted$.endWhen(other), isDisposed);
     stream.debug = (labelOrSpy?: string | ((value: T) => void)) =>
         createMountedStream(
@@ -213,6 +214,25 @@ const takeMounted = <T>(mounted$: Stream<MountedValue<T>>, amount: number): Stre
                     const count = mounted === undefined ? taken : ++taken;
                     if (mounted === undefined || count <= amount) out.next(mounted);
                     if (mounted !== undefined && count === amount) out.complete();
+                },
+                _e: out.error.bind(out),
+                _c: out.complete.bind(out)
+            };
+            mounted$._add(listener);
+        },
+        stop: () => mounted$._remove(listener)
+    });
+};
+
+const dropMounted = <T>(mounted$: Stream<MountedValue<T>>, amount: number): Stream<MountedValue<T>> => {
+    let listener: InternalListener<MountedValue<T>>;
+    return Stream.create<MountedValue<T>>({
+        start: out => {
+            let dropped = 0;
+            listener = {
+                _n: mounted => {
+                    if (isCurrentNotification(mounted) && (mounted === undefined || dropped++ >= amount))
+                        out.next(mounted);
                 },
                 _e: out.error.bind(out),
                 _c: out.complete.bind(out)
