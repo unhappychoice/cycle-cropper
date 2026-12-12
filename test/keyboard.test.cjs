@@ -97,6 +97,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     assert.equal(key(first, "ArrowLeft"), false);
     cropper.enable();
     image$.shamefullySendNext("/replacement.png");
+    await Promise.resolve();
     assert.equal(create(), false);
     decode(cropper);
     assert.equal(document.activeElement, first);

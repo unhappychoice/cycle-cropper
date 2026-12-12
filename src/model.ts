@@ -157,7 +157,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     };
 
     if (element && image !== undefined) element.src = image;
-    const mounted = element && createCropper(element, options, image);
+    const mounted = element && createCropper(element, options, image, onDestroy);
 
     cropper = mounted?.cropper as typeof cropper;
     if (cropper) {
@@ -174,13 +174,12 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         applyPendingRatio();
     };
 
-    const replaceImage = mounted && deferImageReplacements(mounted, () => eventDepth > 0, onDestroy);
     const onCropKey = (event: KeyboardEvent) => {
         if (cropper?.ready && !cropper.disabled && isReplacementReady(cropper)) handleCropKey(cropper, event);
     };
     return {
         cropper,
-        replaceImage,
+        replaceImage: mounted?.replaceImage,
         setAspectRatio,
         handleCropKey: onCropKey,
         crop$,
@@ -188,51 +187,5 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         cropMove$,
         cropStart$,
         zoom$
-    };
-};
-
-const deferImageReplacements = (
-    { cropper, replaceImage }: ReturnType<typeof createCropper>,
-    isEmittingEvent: () => boolean,
-    onDestroy?: () => void
-): ((image: string | undefined) => void) => {
-    let pendingImage: string | undefined;
-    let task: ReturnType<typeof setTimeout> | undefined;
-    let destroyed = false;
-    const clearPending = () => {
-        clearTimeout(task);
-        pendingImage = undefined;
-        task = undefined;
-    };
-    const destroy = cropper.destroy;
-    cropper.destroy = function () {
-        if (destroyed) return this;
-        destroyed = true;
-        clearPending();
-        replaceImage(undefined);
-        try {
-            return destroy.call(this);
-        } finally {
-            onDestroy?.();
-        }
-    };
-    const flush = () => {
-        const image = pendingImage;
-        pendingImage = undefined;
-        task = undefined;
-        replaceImage(image);
-    };
-
-    return image => {
-        if (destroyed) return;
-        if (image === undefined) {
-            clearPending();
-        } else if (isEmittingEvent() || task !== undefined) {
-            pendingImage = image;
-            // Let Cropper.js finish handling the event before replacing the image.
-            task ??= setTimeout(flush, 0);
-            return;
-        }
-        replaceImage(image);
     };
 };
