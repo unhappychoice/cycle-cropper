@@ -217,6 +217,40 @@ test("waits for a same-size replacement before exporting the original crop", asy
     );
 });
 
+test("reports only the current same-size failure and retries its URL", async t => {
+    const { window, element, image$, sinks, currentCropper, error } = setup(t, undefined, {
+        initialImage: "first.png"
+    });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+    const clone = cropper.image;
+    let complete = false;
+    Object.defineProperty(clone, "complete", { get: () => complete });
+
+    cropper.replace("superseded.png", true);
+    cropper.replace("retry.png", true);
+    clone.dispatchEvent(new window.Event("error"));
+    assert.equal(error.mock.callCount(), 0);
+
+    complete = true;
+    element.dispatchEvent(new window.Event("error"));
+    assert.equal(error.mock.callCount(), 0);
+    const failure = new window.Event("error");
+    clone.dispatchEvent(failure);
+    clone.dispatchEvent(new window.Event("error"));
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].this, element);
+    assert.equal(error.mock.calls[0].arguments[0].detail, failure);
+
+    image$.shamefullySendNext("retry.png");
+    await Promise.resolve();
+    assert.notEqual(cropper.image, clone);
+    assert.equal(cropper.image.getAttribute("src"), "retry.png");
+    finishLoading(window, cropper, 320);
+    assert.equal(cropper.ready, true);
+});
+
 test("exposes geometry as the image becomes ready and a crop is selected or cleared", t => {
     const { window, element, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
     const cropper = currentCropper();
