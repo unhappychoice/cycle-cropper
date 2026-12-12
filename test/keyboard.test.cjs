@@ -22,6 +22,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     const image$ = Stream.never();
     const ratio$ = Stream.never();
     const croppers = [];
+    const crops = [];
     const dispose = run(
         ({ DOM }) => {
             const components = [
@@ -37,6 +38,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
                     props$: Stream.of({ autoCrop: false, viewMode: 1, ...props })
                 });
                 sinks.cropper$.addListener({ next: cropper => (croppers[index] = cropper) });
+                if (index === 0) sinks.crop$.addListener({ next: event => crops.push(event) });
                 t.after(sinks.dispose);
                 return sinks.DOM;
             });
@@ -73,23 +75,47 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     assert.equal(key(first, "Tab"), false);
     assert.equal(key(first, "ArrowRight", { ctrlKey: true }), false);
 
+    const preview = t.mock.method(cropper, "preview");
+    const assertStep = (arrow, modifiers, changed) => {
+        const box = cropper.getCropBoxData();
+        const cropCount = crops.length;
+        const previewCount = preview.mock.callCount();
+        assert.equal(key(first, arrow, modifiers), true);
+        assert.equal(crops.length - cropCount, Number(changed));
+        assert.equal(preview.mock.callCount() - previewCount, Number(changed));
+        if (changed) assert.notDeepEqual(cropper.getCropBoxData(), box);
+        else assert.deepEqual(cropper.getCropBoxData(), box);
+    };
+    const shift = { shiftKey: true };
+    const repeat = { repeat: true };
+    const shiftRepeat = { ...shift, ...repeat };
     const initial = cropper.getCropBoxData();
-    assert.equal(key(first, "ArrowRight"), true);
+    assertStep("ArrowRight", undefined, true);
     assert.equal(cropper.getCropBoxData().left, initial.left + 10);
+    for (const arrow of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+        for (let step = 0; step < 40; step++) key(first, arrow);
+        assertStep(arrow, repeat, false);
+    }
+    assertStep("ArrowUp", shift, true);
     for (let step = 0; step < 20; step++) key(first, "ArrowUp", { shiftKey: true });
     const shrunk = cropper.getCropBoxData();
     assert.equal(shrunk.width, 60);
     assert.equal(shrunk.height, 30);
+    assertStep("ArrowUp", shiftRepeat, false);
+    assertStep("ArrowLeft", shiftRepeat, false);
+    assertStep("ArrowRight", shift, true);
     for (let step = 0; step < 40; step++) key(first, "ArrowRight", { shiftKey: true });
     const expanded = cropper.getCropBoxData();
     assert.equal(expanded.width / expanded.height, 2);
     const canvas = cropper.getCanvasData();
     assert.ok(expanded.left + expanded.width <= canvas.left + canvas.width);
     assert.ok(expanded.top + expanded.height <= canvas.top + canvas.height);
+    assertStep("ArrowRight", shiftRepeat, false);
+    assertStep("ArrowDown", shiftRepeat, false);
 
     ratio$.shamefullySendNext(NaN);
     const free = cropper.getCropBoxData();
-    key(first, "ArrowLeft", { shiftKey: true });
+    assertStep("ArrowLeft", shift, true);
     assert.equal(cropper.getCropBoxData().width, free.width - 10);
     assert.equal(cropper.getCropBoxData().height, free.height);
 
