@@ -39,9 +39,13 @@ only while focused and the current image is ready and enabled.
 | `crop$` | `Stream<CropEvent>` | Crop updates. The `rotate`, `scaleX`, and `scaleY` detail fields depend on whether rotation and scaling are enabled. |
 | `cropStart$` | `Stream<Cropper.CropStartEvent>` | Start of a crop interaction. |
 | `cropMove$` | `Stream<Cropper.CropMoveEvent>` | Movement during a crop interaction. |
-| `cropEnd$` | `Stream<Cropper.CropEndEvent>` | End of a crop interaction. |
+| `cropEnd$` | `Stream<CropEndEvent>` | End of a crop interaction, including when the window loses focus during a drag. |
 | `zoom$` | `Stream<ZoomEvent>` | Zoom events. Programmatic zoom can emit a detail with `originalEvent` set to `undefined`. |
 | `exportResult$` | `Stream<ExportResult>` | Consume this stream to process export requests and receive results as they finish. |
+
+When window blur ends a drag, `detail.originalEvent` is the original
+`FocusEvent`. Use `originalEvent instanceof FocusEvent` to narrow the type
+before reading focus-specific fields such as `relatedTarget`.
 
 `getCroppedCanvas()` can return `null` while the image is loading. Check its
 return value before reading canvas properties, or wait for the current image's

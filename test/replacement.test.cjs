@@ -694,6 +694,29 @@ test("readies the initial image and only replaces it with the latest URL emitted
     ]);
 });
 
+test("forwards the original window blur event when it ends a crop handle drag", t => {
+    const { window, image$, sinks, currentCropper } = setup(t, undefined, { autoCrop: true });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    image$.shamefullySendNext("first.png");
+    finishLoading(window, cropper, 320);
+
+    const starts = t.mock.fn();
+    const ends = t.mock.fn();
+    sinks.cropStart$.addListener({ next: starts });
+    sinks.cropEnd$.addListener({ next: ends });
+    const handle = cropper.cropBox.querySelector('[data-cropper-action="se"]');
+    assert.ok(handle);
+    handle.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true, cancelable: true, buttons: 1 }));
+    assert.equal(starts.mock.callCount(), 1);
+    assert.equal(ends.mock.callCount(), 0);
+
+    const blur = new window.FocusEvent("blur");
+    window.dispatchEvent(blur);
+    assert.equal(ends.mock.callCount(), 1);
+    assert.strictEqual(ends.mock.calls[0].arguments[0].detail.originalEvent, blur);
+});
+
 test("defers an image replacement requested while drawing the first crop with a preview", async t => {
     const ready = t.mock.fn();
     const { window, document, element, image$, sinks, currentCropper } = setup(t, undefined, {
