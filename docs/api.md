@@ -16,18 +16,26 @@ See the [public types](../src/interfaces.ts) for the TypeScript declarations.
 | `props$` | `Stream<Props \| null \| undefined>` | Mount options. Emit `null` or `undefined` to use defaults. |
 | `aspectRatio$` | `Stream<number>` (optional) | Changes the crop ratio on the current image. Use `NaN` for free-form cropping. The latest ratio carries over to replacement images and remounts. |
 | `export$` | `Stream<unknown>` (optional) | Requests a PNG of the current crop. The emitted value is ignored. |
+| `keyboard` | `boolean` (optional) | Set to `true` to render a focusable, labeled crop control with instructions. |
 
 The first mount waits for the DOM driver to insert the image element and for the
 first `props$` emission.
 Later props emissions are saved for the next mount. Use `aspectRatio$` to change
 the aspect ratio while the image stays mounted.
 
+With keyboard controls enabled, Enter creates a selection if none exists.
+Arrow keys move it by 10 CSS pixels. Shift+Right or Shift+Down increases
+the width or height, respectively, and Shift+Left or Shift+Up decreases it.
+Cropper.js applies the active aspect ratio and crop box limits. Movement and
+resizing respect `cropBoxMovable` and `cropBoxResizable`. The control acts
+only while focused and the current image is ready and enabled.
+
 ## Sinks
 
 | Output | Type | Behavior |
 | --- | --- | --- |
 | `DOM` | `Stream<VNode>` | Place this node in your app's DOM sink to render the cropper. |
-| `cropper$` | `Stream<CropperInstance>` | Emits the Cropper.js instance when it is created. Image loading can still be in progress. |
+| `cropper$` | `Stream<CropperInstance>` | Emits the Cropper.js instance when it is created. Image loading can still be in progress. Before the first image URL arrives, `getData()` returns `{ x: 0, y: 0, width: 0, height: 0, rotate: 0, scaleX: 1, scaleY: 1 }`. Once the image loads, it returns the actual crop data. |
 | `crop$` | `Stream<CropEvent>` | Crop updates. The `rotate`, `scaleX`, and `scaleY` detail fields depend on whether rotation and scaling are enabled. |
 | `cropStart$` | `Stream<Cropper.CropStartEvent>` | Start of a crop interaction. |
 | `cropMove$` | `Stream<Cropper.CropMoveEvent>` | Movement during a crop interaction. |
@@ -47,6 +55,10 @@ is selected. This includes the time before the first selection with
 `autoCrop: false` and the time after calling `clear()`. All four getters
 have optional fields. Check the fields before using them as numbers, for
 example with `cropper.getImageData().naturalWidth?.toFixed()`.
+
+`getData(rounded?)` always returns numeric `x`, `y`, `width`, and `height`.
+It omits `rotate` when `rotatable: false` and omits `scaleX` and `scaleY` when
+`scalable: false`. Passing `true` rounds the coordinates and dimensions.
 
 `setCanvasData()` ignores calls made before the image is ready and returns the
 same cropper instance. Call it once the image is ready to update the canvas

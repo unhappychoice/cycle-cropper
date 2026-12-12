@@ -67,7 +67,9 @@ test("exports from the first cropper after waiting for an image with saved crop 
     const export$ = Stream.create();
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
     const blob = new Blob(["crop"], { type: "image/png" });
-    t.mock.method(Cropper.prototype, "load", () => {});
+    t.mock.method(Cropper.prototype, "load", function () {
+        this.imageData = { naturalWidth: 320, naturalHeight: 240 };
+    });
     t.mock.method(Cropper.prototype, "getCanvasData", () => ({ naturalWidth: 320, naturalHeight: 240 }));
     t.mock.method(Cropper.prototype, "getImageData", () => ({ naturalWidth: 320, naturalHeight: 240 }));
     t.mock.method(Cropper.prototype, "getData", () => savedCrop);

@@ -69,6 +69,17 @@ sinks.cropper$.map(cropper => {
 type CropDetail = Parameters<typeof sinks.crop$.shamefullySendNext>[0]["detail"];
 export const cropDetail: CropDetail = { x: 0, y: 0, width: 100, height: 80 };
 
+sinks.cropper$.map(cropper => {
+    const { x, y, width, height, rotate, scaleX, scaleY } = cropper.getData(true);
+    // @ts-expect-error Rotation can be disabled.
+    rotate.toFixed();
+    // @ts-expect-error Horizontal scaling can be disabled.
+    scaleX.toFixed();
+    // @ts-expect-error Vertical scaling can be disabled.
+    scaleY.toFixed();
+    return [x.toFixed(), y.toFixed(), width.toFixed(), height.toFixed(), rotate ?? 0, scaleX ?? 1, scaleY ?? 1];
+});
+
 sinks.crop$.map(event => {
     const { rotate, scaleX, scaleY } = event.detail;
     // @ts-expect-error Rotation can be disabled.
