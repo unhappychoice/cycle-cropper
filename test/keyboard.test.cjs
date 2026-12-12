@@ -22,6 +22,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     const image$ = Stream.never();
     const ratio$ = Stream.never();
     const croppers = [];
+    let onCrop;
     const dispose = run(
         ({ DOM }) => {
             const components = [
@@ -37,6 +38,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
                     props$: Stream.of({ autoCrop: false, viewMode: 1, ...props })
                 });
                 sinks.cropper$.addListener({ next: cropper => (croppers[index] = cropper) });
+                if (index === 0) sinks.crop$.addListener({ next: () => onCrop?.() });
                 t.after(sinks.dispose);
                 return sinks.DOM;
             });
@@ -102,6 +104,19 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     assert.equal(document.activeElement, first);
     assert.deepEqual(cropper.getCropBoxData(), {});
     assert.equal(create(), true);
+
+    const replaceOnCrop = t.mock.fn(() => {
+        onCrop = undefined;
+        assert.equal(cropper.replace("/keyboard-replacement.png"), cropper);
+        assert.equal(cropper.element.getAttribute("src"), "/replacement.png");
+    });
+    onCrop = replaceOnCrop;
+    assert.equal(key(first, "ArrowRight"), true);
+    assert.equal(replaceOnCrop.mock.callCount(), 1);
+    assert.equal(cropper.element.getAttribute("src"), "/replacement.png");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(cropper.element.getAttribute("src"), "/keyboard-replacement.png");
+    assert.equal(create(), false);
 
     second.focus();
     assert.equal(key(second, "Enter"), true);
