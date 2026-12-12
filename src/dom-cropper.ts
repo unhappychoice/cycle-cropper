@@ -1,5 +1,10 @@
 import Cropper from "cropperjs";
-import { attachPreviews, ownsPreview, restorePreviews, PreviewElement } from "./cropper-preview";
+import { attachPreviews, ownsPreview, resolvePreviews, restorePreviews, PreviewElement } from "./cropper-preview";
+
+export const reportCropperError = (element: HTMLImageElement, options: Cropper.Options, detail: unknown): void => {
+    if (options.error) element.addEventListener("error", options.error as EventListener, { once: true });
+    element.dispatchEvent(new CustomEvent("error", { detail, bubbles: true, cancelable: true }));
+};
 
 // Cropper.js 1.7.0 calls these hooks during construction and on each rebuild.
 export class DOMCropper extends Cropper {
@@ -22,6 +27,7 @@ export class DOMCropper extends Cropper {
     declare crossOriginUrl: string;
     declare url: string;
     declare bind: () => void;
+    declare stop: () => void;
     declare render: () => void;
     declare preview: () => void;
 
@@ -32,6 +38,15 @@ export class DOMCropper extends Cropper {
     build(): void {
         if (!this.sized || this.ready) return;
 
+        let previews: PreviewElement[];
+        try {
+            previews = resolvePreviews(this.element.ownerDocument, this.options.preview);
+        } catch (error) {
+            this.stop();
+            reportCropperError(this.element, this.options, error);
+            return;
+        }
+
         Object.assign(this, buildUI(this.element.ownerDocument, this.options));
         this.container = this.element.parentNode as HTMLElement;
         this.canvas.appendChild(this.image);
@@ -39,12 +54,12 @@ export class DOMCropper extends Cropper {
         this.container.insertBefore(this.cropper, this.element.nextSibling);
         this.image.classList.remove("cropper-hide");
 
-        this.initPreview();
+        this.initPreview(previews);
         this.bind();
         this.finishBuild();
     }
 
-    initPreview(): void {
+    initPreview(previews: PreviewElement[]): void {
         const createImage = () => {
             const image = this.element.ownerDocument.createElement("img");
             if (this.crossOrigin) image.crossOrigin = this.crossOrigin;
@@ -54,7 +69,7 @@ export class DOMCropper extends Cropper {
         };
         this.viewBoxImage = createImage();
         this.viewBox.appendChild(this.viewBoxImage);
-        this.attachedPreviews = attachPreviews(this, createImage);
+        this.attachedPreviews = attachPreviews(previews, this, createImage);
     }
 
     resetPreview(): void {

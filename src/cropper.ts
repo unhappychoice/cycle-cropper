@@ -1,5 +1,5 @@
 import Cropper from "cropperjs";
-import { DOMCropper } from "./dom-cropper";
+import { DOMCropper, reportCropperError } from "./dom-cropper";
 import type { CropperOptions } from "./options";
 import { boundOrientationRequest, exceedsInlineJpegLimit } from "./orientation";
 
@@ -253,12 +253,12 @@ class ImageCropper extends NativeDOMCropper {
                 boundOrientationRequest(this);
             } catch (error) {
                 this.uncreate();
-                this.reportOriginalError(error);
+                reportCropperError(element, options, error);
             }
         };
         original.onerror = event => {
             this.cancelOriginalLoad();
-            this.reportOriginalError(event);
+            reportCropperError(element, options, event);
         };
         original.src = resolvedUrl;
     }
@@ -275,11 +275,5 @@ class ImageCropper extends NativeDOMCropper {
         original.onload = null;
         original.onerror = null;
         original.removeAttribute("src");
-    }
-
-    private reportOriginalError(detail: unknown): void {
-        const { element, options } = this;
-        if (options.error) element.addEventListener("error", options.error as EventListener, { once: true });
-        element.dispatchEvent(new CustomEvent("error", { detail, bubbles: true, cancelable: true }));
     }
 }
