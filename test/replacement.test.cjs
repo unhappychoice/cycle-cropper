@@ -1506,15 +1506,7 @@ function observeOriginalLoads(t, window) {
 test("requests EXIF metadata for image URLs only when orientation checking is enabled", t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const finishOriginalLoad = observeOriginalLoads(t, window);
-    const { XMLHttpRequest } = window;
-    const originalXHR = Object.getOwnPropertyDescriptor(globalThis, "XMLHttpRequest");
-    Object.defineProperty(globalThis, "XMLHttpRequest", { configurable: true, value: XMLHttpRequest });
-    t.after(() => {
-        if (originalXHR) Object.defineProperty(globalThis, "XMLHttpRequest", originalXHR);
-        else delete globalThis.XMLHttpRequest;
-    });
-    const open = t.mock.method(XMLHttpRequest.prototype, "open");
-    const send = t.mock.method(XMLHttpRequest.prototype, "send", () => {});
+    const fetch = t.mock.method(globalThis, "fetch", () => new Promise(() => {}));
     const initial = "https://example.test/initial.jpg";
     const replacement = "https://example.test/replacement.jpg";
 
@@ -1524,8 +1516,7 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
         { checkOrientation: false },
         { checkOrientation: true }
     ]) {
-        open.mock.resetCalls();
-        send.mock.resetCalls();
+        fetch.mock.resetCalls();
         const element = document.createElement("img");
         element.src = initial;
         document.body.append(element);
@@ -1542,23 +1533,16 @@ test("requests EXIF metadata for image URLs only when orientation checking is en
             }
         });
         mountImage(sinks, element);
-        assert.equal(send.mock.callCount(), 0);
+        assert.equal(fetch.mock.callCount(), 0);
         if (props.checkOrientation) finishOriginalLoad("load");
         image$.shamefullySendNext(replacement);
         if (props.checkOrientation) finishOriginalLoad("load");
         image$.shamefullySendNext(replacement);
 
-        const expected = props.checkOrientation
-            ? [
-                  ["GET", initial, true],
-                  ["GET", replacement, true]
-              ]
-            : [];
         assert.deepEqual(
-            open.mock.calls.map(call => call.arguments),
-            expected
+            fetch.mock.calls.map(call => call.arguments[0]),
+            props.checkOrientation ? [initial, replacement] : []
         );
-        assert.equal(send.mock.callCount(), expected.length);
         cropper.destroy();
     }
 });
@@ -1638,47 +1622,31 @@ function setupOrientationRequests(t, { initialImage = "initial.jpg", loadOrigina
 
     const finishOriginalLoad = observeOriginalLoads(t, window);
     const requests = [];
-    class OrientationRequest {
-        open(_method, url) {
-            this.url = url;
-        }
-
-        send() {
-            requests.push(this);
-        }
-
-        getResponseHeader(name) {
-            return name === "content-type" ? "image/jpeg" : null;
-        }
-
-        progress(loaded) {
-            this.onprogress?.(new window.ProgressEvent("progress", { loaded }));
-        }
-
-        complete(response) {
-            this.response = response;
-            this.onload?.();
-            this.onloadend();
-        }
-
-        abort() {
-            this.onabort?.();
-            this.onloadend();
-        }
-    }
+    t.mock.method(globalThis, "fetch", (url, { signal, credentials }) => {
+        return new Promise((resolve, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+            requests.push({
+                url,
+                signal,
+                credentials,
+                respond(body, init) {
+                    signal.addEventListener("abort", () => body?.cancel().catch(() => {}), { once: true });
+                    resolve(new Response(body, init));
+                },
+                complete(buffer) {
+                    resolve(new Response(buffer, { headers: { "content-type": "image/jpeg" } }));
+                }
+            });
+        });
+    });
 
     const { document } = window;
-    const { CustomEvent, XMLHttpRequest } = globalThis;
-    Object.assign(globalThis, {
-        window,
-        document,
-        CustomEvent: window.CustomEvent,
-        XMLHttpRequest: OrientationRequest
-    });
+    const { CustomEvent } = globalThis;
+    Object.assign(globalThis, { window, document, CustomEvent: window.CustomEvent });
     t.after(() => {
         delete globalThis.window;
         delete globalThis.document;
-        Object.assign(globalThis, { CustomEvent, XMLHttpRequest });
+        globalThis.CustomEvent = CustomEvent;
     });
     const { CropperComponent } = require("..");
     const element = document.querySelector("#cropper-image");
@@ -1721,7 +1689,7 @@ test("gates remote EXIF correction on the original image load", async t => {
             Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex")
         ).buffer;
 
-    // Model an img-src rejection despite an XHR that would return an oriented JPEG.
+    // Model an img-src rejection despite a metadata endpoint that would return an oriented JPEG.
     assert.equal(requests.length, 0);
     finishOriginalLoad("error");
     assert.equal(error.mock.callCount(), 1);
@@ -1732,6 +1700,7 @@ test("gates remote EXIF correction on the original image load", async t => {
     assert.equal(requests.length, 0);
     finishOriginalLoad("load");
     requests[0].complete(jpeg());
+    await setImmediate();
     assert.match(cropper.image.src, /^data:image\/jpeg;base64,/);
     assert.equal(cropper.imageData.rotate, 90);
     finishImageLoad();
@@ -1749,6 +1718,7 @@ test("gates remote EXIF correction on the original image load", async t => {
     assert.equal(requests.length, 1);
     finishOriginalLoad("load");
     requests[1].complete(jpeg());
+    await setImmediate();
     assert.equal(cropper.imageData.rotate, 90);
     finishImageLoad();
     assert.equal(ready.mock.callCount(), 2);
@@ -1798,14 +1768,13 @@ test("times out stalled orientation requests and cancels superseded requests", a
     finishOriginalLoad("load");
     t.mock.timers.tick(1000);
     const superseded = requests.at(-1);
-    const abort = t.mock.method(superseded, "abort");
     image$.shamefullySendNext("latest.jpg");
     finishOriginalLoad("load");
-    assert.equal(abort.mock.callCount(), 1);
+    assert.equal(superseded.signal.aborted, true);
 
     t.mock.timers.tick(2000);
     assert.equal(cropper.reloading, true);
-    assert.equal(abort.mock.callCount(), 1);
+    assert.equal(superseded.signal.aborted, true);
     assert.equal(ready.mock.callCount(), 1);
     t.mock.timers.tick(1000);
 
@@ -1831,53 +1800,70 @@ test("times out stalled orientation requests and cancels superseded requests", a
     );
 });
 
-test("aborts oversized JPEG orientation responses without Content-Length and parses responses within the limit", t => {
-    const { cropper, finishImageLoad, finishOriginalLoad, image$, ready, requests } = setupOrientationRequests(t);
+test("bounds decoded EXIF bytes even when the encoded Content-Length is smaller", async t => {
+    const { cropper, finishImageLoad, finishOriginalLoad, image$, requests } = setupOrientationRequests(t);
     const byteLimit = 8 * 1024 * 1024;
+    const jpeg = Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex");
     const read = t.mock.method(cropper, "read");
-    const [initial] = requests;
-    const abort = t.mock.method(initial, "abort");
+    const headers = { "content-type": "image/jpeg", "content-encoding": "gzip", "content-length": "16384" };
+    const cancel = t.mock.fn();
+    const chunks = [jpeg, new Uint8Array(byteLimit - jpeg.length), Uint8Array.of(0)];
+    const pull = t.mock.fn(controller => controller.enqueue(chunks.shift()));
+    requests[0].respond(new ReadableStream({ pull, cancel }, { highWaterMark: 0 }), { headers });
+    await setImmediate();
 
-    assert.equal(initial.getResponseHeader("content-length"), null);
-    initial.progress(byteLimit);
-    assert.equal(abort.mock.callCount(), 0);
-    assert.equal(cropper.reloading, true);
-    initial.progress(byteLimit + 1);
-    assert.equal(abort.mock.callCount(), 1);
-    initial.complete(null);
+    assert.equal(pull.mock.callCount(), 3);
+    assert.equal(cancel.mock.callCount(), 1);
+    assert.equal(requests[0].signal.aborted, true);
     assert.equal(read.mock.callCount(), 0);
     assert.equal(cropper.reloading, false);
     assert.equal(new URL(cropper.image.src).pathname, "/initial.jpg");
     finishImageLoad();
 
-    image$.shamefullySendNext("superseded.jpg");
+    image$.shamefullySendNext("within-limit.jpg");
     finishOriginalLoad("load");
-    const superseded = requests.at(-1);
-    superseded.progress(byteLimit);
-    image$.shamefullySendNext("latest.jpg");
-    finishOriginalLoad("load");
-    assert.equal(cropper.reloading, true);
-    assert.equal(ready.mock.callCount(), 1);
-    assert.equal(read.mock.callCount(), 0);
+    requests[1].respond(
+        new ReadableStream({
+            start(controller) {
+                controller.enqueue(new Uint8Array(byteLimit / 2));
+                controller.enqueue(new Uint8Array(byteLimit / 2));
+                controller.close();
+            }
+        }),
+        { headers: { "content-type": "image/jpeg" } }
+    );
+    await setImmediate();
 
-    const latest = requests.at(-1);
-    const response = new ArrayBuffer(byteLimit);
-    latest.progress(response.byteLength);
-    latest.complete(response);
     assert.equal(read.mock.callCount(), 1);
-    assert.equal(read.mock.calls[0].arguments[0], response);
-    assert.equal(new URL(cropper.image.src).pathname, "/latest.jpg");
+    assert.equal(read.mock.calls[0].arguments[0].byteLength, byteLimit);
+    assert.equal(new URL(cropper.image.src).pathname, "/within-limit.jpg");
     finishImageLoad();
-    assert.equal(ready.mock.callCount(), 2);
+
+    image$.shamefullySendNext("oriented.jpg");
+    finishOriginalLoad("load");
+    requests[2].respond(
+        new ReadableStream({
+            start(controller) {
+                controller.enqueue(jpeg.subarray(0, 10));
+                controller.enqueue(jpeg.subarray(10));
+                controller.close();
+            }
+        }),
+        { headers }
+    );
+    await setImmediate();
+    assert.equal(read.mock.callCount(), 2);
+    assert.equal(cropper.imageData.rotate, 90);
+    assert.match(cropper.image.src, /^data:image\/jpeg;base64,/);
+    finishImageLoad();
 });
 
-test("fully replaces an image when a same-size replacement arrives before the initial EXIF request settles", t => {
+test("fully replaces an image when a same-size replacement arrives before the initial EXIF request settles", async t => {
     const { cropper, element, finishImageLoad, finishOriginalLoad, ready, requests } = setupOrientationRequests(t);
     assert.equal(requests.length, 1);
-    const abort = t.mock.method(requests[0], "abort");
 
     assert.equal(cropper.replace("replacement.jpg", true), cropper);
-    assert.equal(abort.mock.callCount(), 1);
+    assert.equal(requests[0].signal.aborted, true);
     assert.equal(requests.length, 1);
     assert.equal(element.getAttribute("src"), "replacement.jpg");
     assert.equal(ready.mock.callCount(), 0);
@@ -1886,12 +1872,13 @@ test("fully replaces an image when a same-size replacement arrives before the in
     assert.equal(requests.length, 2);
     assert.equal(new URL(requests[1].url).pathname, "/replacement.jpg");
     requests[1].complete(new ArrayBuffer(8));
+    await setImmediate();
     assert.equal(new URL(cropper.image.src).pathname, "/replacement.jpg");
     finishImageLoad();
     assert.equal(ready.mock.callCount(), 1);
 });
 
-test("bounds EXIF requests from direct replacements and preserves the same-size fast path", t => {
+test("bounds EXIF requests from direct replacements and preserves the same-size fast path", async t => {
     const { cropper, element, finishImageLoad, finishOriginalLoad, image$, requests } = setupOrientationRequests(t);
     t.mock.timers.tick(3000);
     finishImageLoad();
@@ -1916,35 +1903,34 @@ test("bounds EXIF requests from direct replacements and preserves the same-size 
     assert.equal(cropper.replace("stalled.jpg"), cropper);
     finishOriginalLoad("load");
     const stalled = requests.at(-1);
-    const abortStalled = t.mock.method(stalled, "abort");
     t.mock.timers.tick(2999);
-    assert.equal(abortStalled.mock.callCount(), 0);
+    assert.equal(stalled.signal.aborted, false);
     t.mock.timers.tick(1);
-    assert.equal(abortStalled.mock.callCount(), 1);
+    assert.equal(stalled.signal.aborted, true);
     assert.equal(new URL(cropper.image.src).pathname, "/stalled.jpg");
     finishImageLoad();
 
-    assert.equal(cropper.replace("oversized.jpg"), cropper);
+    image$.shamefullySendNext("initial.jpg");
     finishOriginalLoad("load");
-    const oversized = requests.at(-1);
-    const abortOversized = t.mock.method(oversized, "abort");
-    const read = t.mock.method(cropper, "read");
-    oversized.progress(8 * 1024 * 1024);
-    assert.equal(abortOversized.mock.callCount(), 0);
-    oversized.progress(8 * 1024 * 1024 + 1);
-    assert.equal(abortOversized.mock.callCount(), 1);
-    oversized.complete(null);
-    assert.equal(read.mock.callCount(), 0);
-    assert.equal(new URL(cropper.image.src).pathname, "/oversized.jpg");
-    finishImageLoad();
+    const pending = requests.at(-1);
+    assert.equal(pending.url, "https://example.test/initial.jpg");
+    image$.shamefullySendNext("initial.jpg");
+    finishOriginalLoad("load");
+    assert.equal(requests.length, 3);
 
-    image$.shamefullySendNext("initial.jpg");
-    finishOriginalLoad("load");
-    assert.equal(requests.at(-1).url, "https://example.test/initial.jpg");
-    image$.shamefullySendNext("initial.jpg");
-    finishOriginalLoad("load");
-    assert.equal(requests.length, 4);
+    const body = new ReadableStream({
+        start(controller) {
+            pending.signal.addEventListener("abort", () => controller.error(pending.signal.reason), { once: true });
+        }
+    });
+    pending.respond(body, { headers: { "content-type": "image/jpeg" } });
+    await setImmediate();
+    assert.equal(body.locked, true);
     cropper.destroy();
+    await setImmediate();
+    assert.equal(pending.signal.aborted, true);
+    assert.equal(body.locked, false);
+    assert.equal(cropper.image, null);
 });
 
 test("restores original preview nodes and styles after rebuilding the cropper", t => {
