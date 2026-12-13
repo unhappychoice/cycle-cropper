@@ -146,12 +146,17 @@ function createMountedStream<T>(
         if (isCurrentMount(replay) && !isDisposed()) subscriber._n(replay.value);
     };
 
+    const derive = <U>(values$: Stream<MountedValue<U>>): Stream<U> =>
+        stream instanceof MemoryStream
+            ? createMountedStream(values$, isDisposed, MemoryStream)
+            : createMountedStream(values$, isDisposed);
+
     stream.map = project => {
         // Carry invalidation through maps without passing it to the projection.
         const mapped$ = transformMounted(mounted$, mounted =>
             isDisposed() ? undefined : { ...mounted, value: project(mounted.value) }
         );
-        return createMountedStream(mapped$, isDisposed);
+        return derive(mapped$);
     };
     stream.filter = (predicate: (value: T) => boolean) => {
         const filtered$ = transformMounted(mounted$, mounted =>
@@ -182,19 +187,18 @@ function createMountedStream<T>(
     };
     stream[mountedValues] = mounted$;
     stream.replaceError = replace =>
-        createMountedStream(
+        derive(
             mounted$.replaceError(error => {
                 const fallback: MountedStream<T> = replace(error);
                 const values$ = fallback[mountedValues] ?? fallback.map<MountedValue<T>>(value => ({ value }));
                 return values$.startWith(undefined);
-            }),
-            isDisposed
+            })
         );
-    stream.take = amount => createMountedStream(takeMounted(mounted$, amount), isDisposed);
+    stream.take = amount => derive(takeMounted(mounted$, amount));
     stream.drop = amount => createMountedStream(dropMounted(mounted$, amount), isDisposed);
-    stream.endWhen = other => createMountedStream(mounted$.endWhen(other), isDisposed);
+    stream.endWhen = other => derive(mounted$.endWhen(other));
     stream.debug = (labelOrSpy?: string | ((value: T) => void)) =>
-        createMountedStream(
+        derive(
             mounted$
                 .debug(mounted => {
                     if (!isCurrentMount(mounted) || isDisposed()) return;
@@ -202,8 +206,7 @@ function createMountedStream<T>(
                     else if (labelOrSpy) console.log(`${labelOrSpy}:`, mounted.value);
                     else console.log(mounted.value);
                 })
-                .filter(isCurrentNotification),
-            isDisposed
+                .filter(isCurrentNotification)
         );
 
     return stream;

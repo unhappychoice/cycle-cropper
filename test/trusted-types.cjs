@@ -75,6 +75,7 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
             await page.waitForFunction(() => window.cropperTest.readyCount() === 2);
             assert.equal(await page.evaluate(() => window.cropperTest.replacementVisible()), true);
             await verifySameSizeRecovery(page);
+            await verifyInlineJpegReplacements(page);
         }
         assert.equal(await page.evaluate(() => window.cropperTest.dispose()), true);
         assert.deepEqual(await page.evaluate(() => window.violations), []);
@@ -133,4 +134,48 @@ async function saveWithKeyboard(page) {
         return size;
     });
     assert.deepEqual(size, [adjusted.width, adjusted.height]);
+}
+
+async function verifyInlineJpegReplacements(page) {
+    await page.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 32;
+        canvas.height = 24;
+        const jpeg = atob(canvas.toDataURL("image/jpeg").split(",")[1]);
+        // Insert an EXIF APP1 segment with orientation 6 after the JPEG SOI marker.
+        const exif =
+            "\xff\xe1\x00\x22Exif\x00\x00MM\x00*\x00\x00\x00\x08" +
+            "\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00";
+        // Pad with valid JPEG comment segments while keeping the decoded dimensions small.
+        const padding = ("\xff\xfe\xff\xff" + "A".repeat(65533)).repeat(49);
+        const inlineJpeg = extra => "DATA:image/jpeg;base64," + btoa(jpeg.slice(0, 2) + exif + extra + jpeg.slice(2));
+        const oversized = inlineJpeg(padding);
+        const rotated = inlineJpeg("");
+        const decode = window.atob;
+        window.jpegDecodes = 0;
+        window.atob = payload => {
+            window.jpegDecodes++;
+            return decode(payload);
+        };
+        window.replaceJpeg = (large, direct) => window.cropperTest.replaceImage(large ? oversized : rotated, direct);
+    });
+
+    let readyCount = await page.evaluate(() => window.cropperTest.readyCount());
+    let decodes = 0;
+    for (const direct of [false, true]) {
+        for (const large of [true, false]) {
+            await page.evaluate(
+                ({ large, direct }) => {
+                    window.replaceJpeg(large, direct);
+                },
+                { large, direct }
+            );
+            await page.waitForFunction(count => window.cropperTest.readyCount() === count, ++readyCount);
+            const expected = { rotate: large ? 0 : 90, decodes: large ? decodes : ++decodes };
+            assert.deepEqual(
+                await page.evaluate(() => ({ rotate: window.cropperTest.crop().rotate, decodes: window.jpegDecodes })),
+                expected
+            );
+        }
+    }
 }

@@ -4,7 +4,7 @@ import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, isReplacementReady } from "./cropper";
 import { Actions } from "./intent";
 import { CropEndEvent, CropEvent, Props, Sinks, ZoomEvent } from "./interfaces";
-import { handleCropKey } from "./keyboard";
+import { handleCropKey, KeyboardCropper } from "./keyboard";
 import { CropperOptions, toCropperOptions } from "./options";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
@@ -99,8 +99,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     const cropStart$ = Stream.never<Cropper.CropStartEvent>();
     const zoom$ = Stream.never<ZoomEvent>();
 
-    let cropper:
-        (Cropper & { ready: boolean; disabled: boolean; options: Cropper.Options; cropped: boolean }) | undefined;
+    let cropper: (KeyboardCropper & { ready: boolean; disabled: boolean }) | undefined;
     let pendingRatio: number | undefined;
     let eventDepth = 0;
     const applyPendingRatio = () => {
@@ -220,17 +219,21 @@ const deferImageReplacements = (
         task = undefined;
         replace?.();
     };
-    const defer = (replace: () => void): boolean => {
-        if (!isEmittingEvent() && task === undefined) return false;
+    const defer = (replace: () => void): void => {
         pendingReplacement = replace;
         // Let Cropper.js finish handling the event before replacing the image.
         task ??= setTimeout(flush, 0);
-        return true;
     };
     const replace = cropper.replace;
     cropper.replace = function (url, hasSameSize) {
         if (destroyed) return this;
-        if (url && !cropper.disabled && defer(() => replace.call(this, url, hasSameSize))) return this;
+        if (url && !cropper.disabled) {
+            if (isEmittingEvent()) {
+                defer(() => replace.call(this, url, hasSameSize));
+                return this;
+            }
+            clearPending();
+        }
         return replace.call(this, url, hasSameSize);
     };
 
@@ -238,7 +241,10 @@ const deferImageReplacements = (
         if (destroyed) return;
         if (image === undefined) {
             clearPending();
-        } else if (defer(() => replaceImage(image))) return;
+        } else if (isEmittingEvent() || task !== undefined) {
+            defer(() => replaceImage(image));
+            return;
+        }
         replaceImage(image);
     };
 };

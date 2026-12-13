@@ -30,6 +30,8 @@ export class DOMCropper extends Cropper {
     declare stop: () => void;
     declare render: () => void;
     declare preview: () => void;
+    declare disabled: boolean;
+    declare containerData: Cropper.ContainerData;
 
     get previews(): PreviewElement[] {
         return this.attachedPreviews?.filter(element => ownsPreview(element, this)) ?? [];
@@ -59,6 +61,40 @@ export class DOMCropper extends Cropper {
         this.finishBuild();
     }
 
+    initContainer(): void {
+        const { cropper, element } = this;
+        cropper.classList.add("cropper-hidden");
+        element.classList.remove("cropper-hidden");
+
+        this.containerData = this.measureContainer();
+        const { width, height } = this.containerData;
+        cropper.style.width = `${width}px`;
+        cropper.style.height = `${height}px`;
+
+        element.classList.add("cropper-hidden");
+        cropper.classList.remove("cropper-hidden");
+    }
+
+    resize(): void {
+        if (this.disabled) return;
+
+        const previous = this.containerData;
+        const { width, height } = this.measureContainer();
+        if (width === previous.width && height === previous.height) return;
+
+        if (!this.options.restore || previous.width === 0 || previous.height === 0) {
+            this.render();
+            return;
+        }
+
+        const canvasData = this.getCanvasData();
+        const cropBoxData = this.getCropBoxData();
+        this.render();
+        const ratio = resizeRatio(previous, this.containerData);
+        this.setCanvasData(scaleBox(canvasData, ratio));
+        this.setCropBoxData(scaleBox(cropBoxData, ratio));
+    }
+
     initPreview(previews: PreviewElement[]): void {
         const createImage = () => {
             const image = this.element.ownerDocument.createElement("img");
@@ -78,6 +114,14 @@ export class DOMCropper extends Cropper {
         restorePreviews(elements, this);
     }
 
+    private measureContainer(): Cropper.ContainerData {
+        const { container, options } = this;
+        return {
+            width: effectiveSize(container.offsetWidth, options.minContainerWidth, 200),
+            height: effectiveSize(container.offsetHeight, options.minContainerHeight, 100)
+        };
+    }
+
     private finishBuild(): void {
         const { element, options } = this;
         options.initialAspectRatio = Math.max(0, options.initialAspectRatio) || NaN;
@@ -95,6 +139,24 @@ export class DOMCropper extends Cropper {
         element.dispatchEvent(new CustomEvent("ready", { bubbles: true, cancelable: true }));
     }
 }
+
+const effectiveSize = (size: number, minimum: number | undefined, fallback: number) => {
+    const configured = Number(minimum);
+    return Math.max(size, configured >= 0 ? configured : fallback);
+};
+
+const resizeRatio = (previous: Cropper.ContainerData, current: Cropper.ContainerData) => {
+    const ratioX = current.width / previous.width;
+    const ratioY = current.height / previous.height;
+    return Math.abs(ratioX - 1) > Math.abs(ratioY - 1) ? ratioX : ratioY;
+};
+
+const scaleBox = ({ left, top, width, height }: Cropper.CropBoxData, ratio: number): Cropper.CropBoxData => ({
+    left: left * ratio,
+    top: top * ratio,
+    width: width * ratio,
+    height: height * ratio
+});
 
 const buildUI = (document: Document, options: Cropper.Options) => {
     const create = (tag: "div" | "span", name: string) => {
