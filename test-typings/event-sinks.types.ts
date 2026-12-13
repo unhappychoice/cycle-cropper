@@ -96,3 +96,30 @@ sinks.zoom$.map(event => event.detail.originalEvent.type);
 
 // @ts-expect-error The zoom detail does not contain crop dimensions.
 sinks.zoom$.map(event => event.detail.width);
+
+export const lifecycleProps: Props = {
+    ready(event) {
+        // @ts-expect-error The current target is only available during event dispatch.
+        event.currentTarget.cropper.getCropBoxData();
+        // @ts-expect-error Crop box geometry can be missing without a selection.
+        event.currentTarget?.cropper.getCropBoxData().width.toFixed();
+        // @ts-expect-error The cropped canvas can be unavailable.
+        event.currentTarget?.cropper.getCroppedCanvas().width.toFixed();
+        return [
+            event.currentTarget?.cropper.getCropBoxData().width?.toFixed(),
+            event.currentTarget?.cropper.getCroppedCanvas()?.width
+        ];
+    },
+    error(event) {
+        // @ts-expect-error The current target is only available during event dispatch.
+        event.currentTarget.cropper.getCropBoxData();
+        // @ts-expect-error Crop box geometry can be missing after a load error.
+        event.currentTarget?.cropper.getCropBoxData().width.toFixed();
+        // @ts-expect-error The cropped canvas can be unavailable.
+        event.currentTarget?.cropper.getCroppedCanvas().width.toFixed();
+        return [
+            event.currentTarget?.cropper.getCropBoxData().width?.toFixed(),
+            event.currentTarget?.cropper.getCroppedCanvas()?.width
+        ];
+    }
+};
