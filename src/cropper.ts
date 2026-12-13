@@ -1,5 +1,5 @@
 import Cropper from "cropperjs";
-import { DOMCropper } from "./dom-cropper";
+import { DOMCropper, reportCropperError } from "./dom-cropper";
 import type { CropperOptions } from "./options";
 import { boundOrientationRequest, exceedsInlineJpegLimit } from "./orientation";
 
@@ -22,9 +22,9 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
     let initialData = options.data;
     let appliedImage = initialImage;
-    let replacementCount = 0;
     let replacementScheduled = false;
     let pendingReplacement: (() => void) | undefined;
+    let stopObservingReplacement: (() => void) | undefined;
 
     const applyImage = (image: string): void => {
         const { disabled } = cropper as CropperInstance;
@@ -37,14 +37,14 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         }
     };
 
-    const cropperOptions: Cropper.Options = {
+    const cropperOptions = {
         ...options,
         checkOrientation: skipOrientation ? false : checkOrientation,
         ready(this: HTMLImageElement, event) {
             if (appliedImage === initialImage) initialData = undefined;
             ready?.call(this, event);
         },
-        error(this: HTMLImageElement, event) {
+        error(this: HTMLImageElement, event: Event) {
             appliedImage = undefined;
             if (!replacementScheduled) {
                 replacementScheduled = true;
@@ -59,10 +59,10 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
             const instance = cropper as CropperInstance;
             const failedImage = (event as CustomEvent<Event>).detail?.target;
             // Finish clone cleanup before the callback can dispose or remount the element.
-            if (failedImage && failedImage === instance.image) instance.stop();
-            if (typeof error === "function") error.call(this, event);
+            if (failedImage && failedImage === instance.image && !sameSizeReplacements.has(cropper)) instance.stop();
+            if (typeof error === "function") error.call(this, event as Cropper.ErrorEvent);
         }
-    };
+    } satisfies Cropper.Options;
 
     let cropper: Cropper;
     try {
@@ -89,43 +89,43 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     });
     guardGetData(cropper);
     const replace = cropper.replace;
-    const applyReplacement = (instance: CropperInstance, url: string, hasSameSize?: boolean): Cropper => {
-        appliedImage = undefined;
-        const replaceInPlace = hasSameSize && !!instance.image;
-        if (replaceInPlace) sameSizeReplacements.add(instance);
-        else sameSizeReplacements.delete(instance);
-        const result = replaceInPlace ? replace.call(instance, url, hasSameSize) : reloadImage(instance, replace, url);
-        // Cropper clears data in replace() before the asynchronous load builds the crop box.
-        if (!replaceInPlace && url === initialImage && initialData) instance.options.data = initialData;
-        appliedImage = url;
-        return result;
-    };
-
-    cropper.replace = function (url, hasSameSize) {
+    cropper.replace = function replaceImage(url, hasSameSize) {
         const instance = this as CropperInstance;
         if (!url || instance.disabled) return replace.call(this, url, hasSameSize);
         if (replacementScheduled) {
-            replacementCount++;
-            pendingReplacement = () => {
-                if (!instance.disabled) applyReplacement(instance, url, hasSameSize);
-            };
+            pendingReplacement = () => replaceImage.call(this, url, hasSameSize);
             return this;
         }
 
-        const result = applyReplacement(instance, url, hasSameSize);
-        replacementCount++;
+        stopObservingReplacement?.();
+        stopObservingReplacement = undefined;
+        appliedImage = undefined;
+        const image = hasSameSize && instance.ready ? instance.image : undefined;
+        const replaceInPlace = !!image;
+        if (replaceInPlace) {
+            // Cropper leaves this listener behind after a successful load.
+            element.removeEventListener("error", cropperOptions.error);
+            sameSizeReplacements.add(this);
+        } else {
+            sameSizeReplacements.delete(this);
+        }
+        const result = replaceInPlace ? replace.call(this, url, hasSameSize) : reloadImage(instance, replace, url);
+        // Cropper clears data in replace() before the asynchronous load builds the crop box.
+        if (!replaceInPlace && url === initialImage && initialData) instance.options.data = initialData;
+        appliedImage = url;
+        if (image) stopObservingReplacement = observeReplacement(image, cropperOptions.error, element);
         return result;
     };
 
     const destroy = cropper.destroy;
     cropper.destroy = function () {
         pendingReplacement = undefined;
+        stopObservingReplacement?.();
         return cancelSizing(this, () => destroy.call(this));
     };
 
     return {
         cropper,
-        replacementCount: () => replacementCount,
         replaceImage: (image: string | undefined) => {
             if (replacementScheduled) {
                 pendingReplacement = image === undefined ? undefined : () => applyImage(image);
@@ -134,6 +134,30 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
             }
         }
     };
+};
+
+const observeReplacement = (
+    image: HTMLImageElement,
+    onError: EventListener,
+    element: HTMLImageElement
+): (() => void) => {
+    const cleanup = () => {
+        image.removeEventListener("load", loaded);
+        image.removeEventListener("error", failed);
+    };
+    const loaded = () => {
+        if (image.complete && image.currentSrc === image.src) cleanup();
+    };
+    const failed = (event: Event) => {
+        // A queued error from an earlier request can arrive while the new image is loading.
+        if (!image.complete || image.naturalWidth > 0) return;
+        cleanup();
+        element.addEventListener("error", onError, { once: true });
+        element.dispatchEvent(new CustomEvent("error", { detail: event, bubbles: true, cancelable: true }));
+    };
+    image.addEventListener("load", loaded);
+    image.addEventListener("error", failed);
+    return cleanup;
 };
 
 const guardGetData = (cropper: Cropper): void => {
@@ -146,6 +170,13 @@ const guardGetData = (cropper: Cropper): void => {
 };
 
 const reloadImage = (cropper: CropperInstance, replace: Cropper["replace"], url: string): Cropper => {
+    // Cropper.js unbinds pointer listeners during teardown without ending the gesture.
+    cropper.pointers = {};
+    cropper.action = "";
+    cropper.cropping = false;
+    cropper.cropBoxDragStartData = null;
+    cropper.cropBoxDragStartAction = "";
+
     const { checkOrientation } = cropper.options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(url);
     if (skipOrientation) cropper.options.checkOrientation = false;
@@ -198,6 +229,11 @@ type CropperInstance = CropperWithOptions & {
     imageData?: Cropper.ImageData;
     sizingImage?: HTMLImageElement;
     image?: HTMLImageElement | null;
+    pointers: Record<number, unknown>;
+    action: string;
+    cropping: boolean;
+    cropBoxDragStartData: Cropper.CropBoxData | null;
+    cropBoxDragStartAction: string;
     start(): void;
     stop(): void;
     uncreate(): void;
@@ -264,12 +300,12 @@ class ImageCropper extends NativeDOMCropper {
                 boundOrientationRequest(this);
             } catch (error) {
                 this.uncreate();
-                this.reportOriginalError(error);
+                reportCropperError(element, options, error);
             }
         };
         original.onerror = event => {
             this.cancelOriginalLoad();
-            this.reportOriginalError(event);
+            reportCropperError(element, options, event);
         };
         original.src = resolvedUrl;
     }
@@ -286,11 +322,5 @@ class ImageCropper extends NativeDOMCropper {
         original.onload = null;
         original.onerror = null;
         original.removeAttribute("src");
-    }
-
-    private reportOriginalError(detail: unknown): void {
-        const { element, options } = this;
-        if (options.error) element.addEventListener("error", options.error as EventListener, { once: true });
-        element.dispatchEvent(new CustomEvent("error", { detail, bubbles: true, cancelable: true }));
     }
 }

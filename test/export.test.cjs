@@ -172,6 +172,33 @@ test("exports the selected pixels from a rotated PNG crop", async t => {
     assert.deepEqual(Buffer.from(pixels), Buffer.concat([red, green]));
 });
 
+test("exports the selected pixels from a horizontally flipped PNG crop", async t => {
+    const source = createCanvas(8, 6);
+    const context = source.getContext("2d");
+    context.fillStyle = "#ff0000";
+    context.fillRect(4, 1, 2, 3);
+    context.fillStyle = "#00ff00";
+    context.fillRect(6, 1, 1, 3);
+
+    const { window, element, export$, results } = mountExport(t, {
+        imageData: { width: 8, naturalWidth: 8, naturalHeight: 6, aspectRatio: 4 / 3, scaleX: -1 },
+        canvasData: { naturalWidth: 8, naturalHeight: 6, aspectRatio: 4 / 3 },
+        cropBoxData: { left: 1, top: 1, width: 3, height: 3 }
+    });
+    trackExportCanvases(t, window, element, source);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.equal(results.length, 1);
+    assert.equal(results[0].ok, true);
+    const { blob } = results[0];
+    assert.equal(blob.type, "image/png");
+    const pixels = await decodePixels(Buffer.from(await blob.arrayBuffer()), 3, 3);
+    const expectedRow = Buffer.from([0, 255, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255]);
+    assert.deepEqual(Buffer.from(pixels), Buffer.alloc(3 * expectedRow.length, expectedRow));
+});
+
 test("releases slots immediately when a direct crop cannot get a canvas context", async t => {
     const { window, export$, results, cropper } = mountExport(t, {
         imageData: { width: 160, naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3 },
