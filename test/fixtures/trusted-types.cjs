@@ -27,6 +27,7 @@ window.mountCropper = (preview, keyboard = false) => {
                 image$: image$.startWith(image("red")),
                 props$: Stream.of({
                     preview,
+                    checkOrientation: Boolean(preview),
                     aspectRatio: keyboard ? 1 : undefined,
                     autoCrop: !keyboard,
                     ready: () => readyCount++,
@@ -56,6 +57,7 @@ window.mountCropper = (preview, keyboard = false) => {
         },
         result: () => result,
         replace: () => image$.shamefullySendNext(image("blue")),
+        replaceImage: (url, direct) => (direct ? instance.replace(url) : image$.shamefullySendNext(url)),
         replaceSameSize: url => {
             instance.replace(url, true);
         },
