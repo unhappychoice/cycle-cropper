@@ -137,7 +137,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     };
     const cropend = (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e);
     const cropmove = (e: Cropper.CropMoveEvent) => emit(cropMove$, e);
-    const cropstart = (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e);
+    const cropstart = (e: Cropper.CropStartEvent) => emit(cropStart$, e);
     const zoom = (e: ZoomEvent) => emit(zoom$, e);
 
     const cropperOptions = toCropperOptions(props);

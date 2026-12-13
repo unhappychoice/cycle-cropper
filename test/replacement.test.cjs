@@ -703,6 +703,68 @@ const firstDragReplacements = {
     }
 };
 
+["streamed", "imperative"].forEach(entryPoint => {
+    test(`defers ${entryPoint} replacement requested during pointer-down`, async t => {
+        const ready = t.mock.fn();
+        const { window, element, image$, sinks, currentCropper } = setup(t, undefined, {
+            initialImage: "first.png",
+            dragMode: "crop",
+            ready
+        });
+        t.after(() => sinks.dispose());
+        const cropper = currentCropper();
+        finishLoading(window, cropper, 320);
+        const { dragBox } = cropper;
+        const requestReplacement = t.mock.fn(() => firstDragReplacements[entryPoint]({ cropper, image$ }));
+        sinks.cropStart$.take(1).addListener({ next: requestReplacement });
+
+        dragBox.dispatchEvent(cropPointerDown(window));
+
+        assert.equal(requestReplacement.mock.callCount(), 1);
+        assert.equal(dragBox.isConnected, true);
+        assert.equal(dragBox.classList.contains("cropper-modal"), true);
+        assert.equal(element.getAttribute("src"), "first.png");
+        assert.equal(ready.mock.callCount(), 1);
+
+        await setTimeout(0);
+        assert.equal(dragBox.isConnected, false);
+        assert.equal(cropper.image.getAttribute("src"), "second.png");
+        finishLoading(window, cropper, 640);
+        assert.equal(cropper.ready, true);
+        assert.equal(ready.mock.callCount(), 2);
+    });
+});
+
+test("cancels the original cropstart event before pointer-down sets the drag action", t => {
+    const { window, sinks, currentCropper } = setup(t, undefined, { initialImage: "first.png", dragMode: "crop" });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+    const { action, dragBox } = cropper;
+    const cancel = t.mock.fn(event => event.preventDefault());
+    sinks.cropStart$.take(1).addListener({ next: cancel });
+
+    const pointerDown = cropPointerDown(window);
+    dragBox.dispatchEvent(pointerDown);
+
+    assert.equal(cancel.mock.callCount(), 1);
+    const [cropStart] = cancel.mock.calls[0].arguments;
+    assert.equal(cropStart.detail.originalEvent, pointerDown);
+    assert.equal(cropStart.defaultPrevented, true);
+    assert.equal(cropper.action, action);
+    assert.equal(dragBox.classList.contains("cropper-modal"), false);
+});
+
+function cropPointerDown(window) {
+    return new window.PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 20,
+        clientY: 30,
+        buttons: 1
+    });
+}
+
 Object.entries(firstDragReplacements).forEach(([entryPoint, requestReplacement]) => {
     test(`defers replacement via the ${entryPoint} path while drawing the first crop with a preview`, async t => {
         const ready = t.mock.fn();
