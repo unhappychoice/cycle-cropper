@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { setImmediate, setTimeout } = require("node:timers/promises");
 const { mountImage, unmountImage } = require("./image-lifecycle.cjs");
-const Stream = require("xstream").default;
+const { default: Stream, MemoryStream } = require("xstream");
 
 const cropperModule = require.resolve("cropperjs");
 require(cropperModule);
@@ -68,6 +68,45 @@ test("replays the cropper only while its image is mounted", () => {
     assert.deepEqual(croppers, [firstCropper, secondCropper]);
     assert.deepEqual(mounted, [firstCropper, secondCropper]);
     assert.deepEqual(unmounted, [secondCropper]);
+});
+
+test("clears startWith replay after the cropper is unmounted", () => {
+    const { props$, sinks, croppers } = setup();
+    const initial = { cropper: null };
+    const started$ = sinks.cropper$.map(cropper => ({ cropper })).startWith(initial);
+    const listen = () => {
+        const values = [];
+        started$.addListener({ next: value => values.push(value) });
+        return values;
+    };
+
+    assert.ok(started$ instanceof MemoryStream);
+    const first = listen();
+    assert.deepEqual(first, [initial]);
+    assert.deepEqual(listen(), [initial]);
+
+    props$.shamefullySendNext({});
+    mountImage(sinks, {});
+    const firstCropper = croppers[0];
+    assert.deepEqual(first, [initial, { cropper: firstCropper }]);
+    assert.deepEqual(listen(), [{ cropper: firstCropper }]);
+
+    unmountImage(sinks);
+    assert.equal(firstCropper.destroyed, true);
+    const waiting = listen();
+    assert.deepEqual(waiting, []);
+
+    mountImage(sinks, {});
+    const secondCropper = croppers[1];
+    assert.notEqual(secondCropper, firstCropper);
+    assert.deepEqual(first, [initial, { cropper: firstCropper }, { cropper: secondCropper }]);
+    assert.deepEqual(waiting, [{ cropper: secondCropper }]);
+
+    sinks.dispose();
+    assert.deepEqual(listen(), []);
+    const afterDispose = [];
+    sinks.cropper$.startWith(null).addListener({ next: value => afterDispose.push(value) });
+    assert.deepEqual(afterDispose, [null]);
 });
 
 test("clears cropper and remembered map replay after imperative destruction", () => {
