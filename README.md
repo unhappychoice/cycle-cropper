@@ -141,27 +141,35 @@ The current source also converts the deprecated `wheelZoomRation` alias to `whee
 
 The current `Props` type excludes the `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom` callbacks. The component exposes these events as the `crop$`, `cropEnd$`, `cropMove$`, `cropStart$`, and `zoom$` sinks.
 
-`checkOrientation` defaults to `false`. Cropper.js EXIF orientation handling requires
-`checkOrientation: true` in `props$` and at least one of `rotatable` or `scalable`
-to be enabled. If both transforms are `false`, Cropper.js skips EXIF handling
-on mount and on image replacement via `image$`, even with `checkOrientation: true`.
+`checkOrientation` defaults to `false`. Initial loads and full replacements via
+`image$` or `cropper.replace(url)` use Cropper.js EXIF orientation handling when
+`checkOrientation: true` is set in `props$` and at least one of `rotatable` or
+`scalable` is enabled.
 
-With EXIF handling enabled, mounting or replacing a remote image first requires
-loading the original URL under the Content Security Policy `img-src` directive.
-The component then fetches the image for EXIF metadata in a separate request governed by
-`connect-src` and CORS. If the metadata requires an orientation change, Cropper.js
-renders a corrected `data:` URL, which also requires `img-src` to allow `data:`.
+When the cropper is ready and has an image clone, `cropper.replace(url, true)`
+swaps the image sources, preserves the current crop geometry and transforms,
+and skips EXIF processing for the new image. When this shortcut is unavailable,
+the call performs a full replacement. Use `cropper.replace(url)` when the new
+image needs EXIF orientation handling.
 
-On mount and replacement (via `image$` or `cropper.replace()`), inline JPEGs
-with a `data:image/jpeg;base64,` prefix and more than 4,194,304 base64 payload
-characters (4 MiB of encoded ASCII)
-bypass Cropper.js EXIF processing and load through the browser. Subsequent
-images within the limit still receive EXIF processing when enabled.
+With EXIF handling enabled, mounting or fully replacing a remote image first
+requires loading the original URL under the Content Security Policy `img-src`
+directive. The component then fetches the image for EXIF metadata in a separate
+request governed by `connect-src` and CORS. If the metadata requires an
+orientation change, Cropper.js renders a corrected `data:` URL, which also
+requires `img-src` to allow `data:`.
 
-On mount and image replacement, the EXIF request is aborted after three seconds or when
-the decoded response body exceeds 8 MiB (8,388,608 bytes), including responses without
-`Content-Length`. Cropper.js then loads the image normally without EXIF correction.
-Browsers without `AbortController` also load the image without EXIF correction.
+The EXIF request is aborted after three seconds or when the decoded response
+body exceeds 8 MiB (8,388,608 bytes), including responses without
+`Content-Length`. Cropper.js then loads the image normally without EXIF
+correction. Browsers without `AbortController` also load the image without EXIF
+correction.
+
+On initial loads and full replacements, inline JPEGs with a
+`data:image/jpeg;base64,` prefix and more than 4,194,304 base64 payload
+characters (4 MiB of encoded ASCII) bypass Cropper.js EXIF processing and load
+through the browser. Inline JPEGs within the limit still receive EXIF processing
+on those loads when orientation checking is enabled.
 
 ### Switch crop aspect ratios
 

@@ -1936,6 +1936,18 @@ test("skips inline JPEGs above the EXIF limit on mount and replacement", t => {
 
     assert.equal(cropper.replace(atLimit, false), cropper);
     assert.equal(decode.mock.callCount(), 3);
+    finishLoading(window, cropper, 240);
+    assert.equal(cropper.ready, true);
+
+    const clone = cropper.image;
+    const rotation = cropper.imageData.rotate;
+    assert.notEqual(rotation, 90);
+    assert.equal(cropper.replace(rotated, true), cropper);
+    assert.equal(cropper.image, clone);
+    assert.equal(cropper.image.src, rotated);
+    assert.equal(decode.mock.callCount(), 3);
+    assert.equal(cropper.imageData.rotate, rotation);
+
     assert.equal(cropper.replace(rotated), cropper);
     assert.equal(decode.mock.callCount(), 4);
     assert.equal(cropper.imageData.rotate, 90);
