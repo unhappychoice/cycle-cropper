@@ -92,6 +92,68 @@ test("restores a streamed image after an imperative replacement and skips duplic
     assert.equal(ready.mock.callCount(), 3);
 });
 
+[
+    {
+        entryPoint: "image$",
+        replace: ({ image$ }) => image$.shamefullySendNext("second.png"),
+        target: ".cropper-face",
+        action: "all",
+        expectedBox: { left: 40, top: 10, width: 100, height: 80 }
+    },
+    {
+        entryPoint: "cropper.replace()",
+        replace: ({ cropper }) => cropper.replace("second.png"),
+        target: ".point-e",
+        action: "e",
+        expectedBox: { left: 20, top: 10, width: 120, height: 80 }
+    }
+].forEach(({ entryPoint, replace, target, action, expectedBox }) => {
+    test(`starts a fresh single-finger drag after replacement via ${entryPoint}`, t => {
+        const { window, document, image$, sinks, currentCropper } = setup(t, undefined, {
+            initialImage: "first.png",
+            autoCrop: true
+        });
+        t.after(sinks.dispose);
+        const cropper = currentCropper();
+        const initialBox = { left: 20, top: 10, width: 100, height: 80 };
+        const pointer = (target, type, pointerId, clientX) =>
+            target.dispatchEvent(
+                new window.PointerEvent(type, {
+                    bubbles: true,
+                    cancelable: true,
+                    pointerId,
+                    pointerType: "touch",
+                    clientX,
+                    clientY: 70
+                })
+            );
+        const starts = [];
+        sinks.cropStart$.addListener({ next: event => starts.push(event.detail.action) });
+
+        finishLoading(window, cropper, 320);
+        cropper.setCropBoxData(initialBox);
+        pointer(cropper.face, "pointerdown", 1, 50);
+        pointer(document, "pointermove", 1, 60);
+        assert.equal(cropper.getCropBoxData().left, 30);
+
+        replace({ cropper, image$ });
+        assert.equal(cropper.ready, false);
+        pointer(document, "pointerup", 1, 60);
+        finishLoading(window, cropper, 320);
+        cropper.setCropBoxData(initialBox);
+        const moves = [];
+        sinks.cropMove$.addListener({ next: event => moves.push(event.detail.action) });
+        pointer(document, "pointermove", 2, 110);
+        pointer(cropper.cropBox.querySelector(target), "pointerdown", 2, 120);
+        pointer(document, "pointermove", 2, 140);
+        pointer(document, "pointerup", 2, 140);
+
+        assert.deepEqual(starts, ["all", action]);
+        assert.deepEqual(moves, [action]);
+        assert.deepEqual(cropper.getCropBoxData(), expectedBox);
+    });
+});
+
 test("returns empty crop data in the first cropper callback and actual data after loading", t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const image$ = Stream.never();
