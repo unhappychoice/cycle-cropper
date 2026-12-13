@@ -884,11 +884,12 @@ test("readies the initial image and only replaces it with the latest URL emitted
     ]);
 });
 
-test("forwards the original window blur event when it ends a crop handle drag", t => {
+test("forwards the original window blur event when it ends a crop handle drag", async t => {
     const { window, image$, sinks, currentCropper } = setup(t, undefined, { autoCrop: true });
     t.after(() => sinks.dispose());
     const cropper = currentCropper();
     image$.shamefullySendNext("first.png");
+    await Promise.resolve();
     finishLoading(window, cropper, 320);
 
     const starts = t.mock.fn();
@@ -2190,6 +2191,59 @@ test("gates remote EXIF correction on the original image load", async t => {
     requests[1].complete(jpeg());
     await setImmediate();
     assert.equal(cropper.imageData.rotate, 90);
+    finishImageLoad();
+    assert.equal(ready.mock.callCount(), 2);
+});
+
+for (const firstFailure of ["mounted image", "probe"]) {
+    test(`reports a remote replacement failure once when the ${firstFailure} fails first`, async t => {
+        const { cropper, element, error, finishImageLoad, finishOriginalLoad, image$, ready, requests, window } =
+            setupOrientationRequests(t);
+        t.mock.timers.tick(3000);
+        finishImageLoad();
+
+        const url = "https://images.test/retry.jpg";
+        image$.shamefullySendNext(url);
+        await Promise.resolve();
+        const mountedError = new window.Event("error");
+        const failMounted = () => element.dispatchEvent(mountedError);
+        const failProbe = () => finishOriginalLoad("error");
+        const [failFirst, failSecond] =
+            firstFailure === "mounted image" ? [failMounted, failProbe] : [failProbe, failMounted];
+        failFirst();
+        assert.equal(error.mock.callCount(), 1);
+        assert.equal(error.mock.calls[0].this, element);
+        if (firstFailure === "mounted image") assert.equal(error.mock.calls[0].arguments[0], mountedError);
+        failSecond();
+        assert.equal(error.mock.callCount(), 1);
+        assert.equal(requests.length, 1);
+        assert.equal(cropper.ready, false);
+        await Promise.resolve();
+
+        image$.shamefullySendNext(url);
+        await Promise.resolve();
+        assert.equal(finishOriginalLoad("load"), url);
+        t.mock.timers.tick(3000);
+        finishImageLoad();
+        assert.equal(ready.mock.callCount(), 2);
+    });
+}
+
+test("keeps a fallback requested by a mounted image error when the probe also fails", async t => {
+    const { cropper, element, error, finishImageLoad, finishOriginalLoad, ready, window } = setupOrientationRequests(t);
+    t.mock.timers.tick(3000);
+    finishImageLoad();
+
+    const fallback = "https://images.test/fallback.jpg";
+    error.mock.mockImplementationOnce(() => cropper.replace(fallback));
+    cropper.replace("https://images.test/blocked.jpg");
+    element.dispatchEvent(new window.Event("error"));
+    finishOriginalLoad("error");
+    assert.equal(error.mock.callCount(), 1);
+    await Promise.resolve();
+
+    assert.equal(finishOriginalLoad("load"), fallback);
+    t.mock.timers.tick(3000);
     finishImageLoad();
     assert.equal(ready.mock.callCount(), 2);
 });

@@ -28,6 +28,7 @@ export const createCropper = (
     const { error, ready } = options;
     let initialData = options.data;
     let appliedImage = initialImage;
+    let reportedLoadError = false;
     let replacementScheduled = false;
     let handlingLoadError = false;
     let destroyed = false;
@@ -65,6 +66,8 @@ export const createCropper = (
             ready?.call(this, event);
         },
         error(this: HTMLImageElement, event: Event) {
+            if (reportedLoadError) return;
+            reportedLoadError = true;
             appliedImage = undefined;
             // Cropper stops the failed load after dispatching the error event.
             handlingLoadError = true;
@@ -87,6 +90,7 @@ export const createCropper = (
         cancelSizing(partial, () => partial.destroy());
         element.removeAttribute("src");
         appliedImage = undefined;
+        reportedLoadError = false;
         cropper = new ImageCropper(element, cropperOptions);
     }
 
@@ -115,6 +119,7 @@ export const createCropper = (
         stopObservingReplacement?.();
         stopObservingReplacement = undefined;
         appliedImage = undefined;
+        reportedLoadError = false;
         const image = hasSameSize && instance.ready ? instance.image : undefined;
         const replaceInPlace = !!image;
         if (replaceInPlace) {
@@ -139,6 +144,7 @@ export const createCropper = (
         pendingReplacement = undefined;
         try {
             stopObservingReplacement?.();
+            element.removeEventListener?.("error", cropperOptions.error);
             return cancelSizing(this, () => destroy.call(this));
         } finally {
             onDestroy?.();
@@ -333,6 +339,7 @@ class ImageCropper extends NativeDOMCropper {
         }
 
         if (this.image) this.stop();
+        element.addEventListener("error", options.error as EventListener, { once: true });
         // Use a separate image so a pending event from an earlier URL cannot authorize this load.
         const original = ownerDocument.createElement("img");
         original.crossOrigin = element.crossOrigin;
