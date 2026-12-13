@@ -29,6 +29,15 @@ which downloads peer dependencies from the npm registry.
 Run `yarn playwright install --only-shell chromium` once, then use
 `yarn test:browser` to exercise cropping under Trusted Types enforcement.
 
+## Package a release
+
+The package workflow runs when a `v<version>` tag is pushed. It checks that the
+tag matches `package.json`, builds and tests the package, then makes the npm
+tarball and generated release notes available from the workflow run's artifacts.
+The notes list non-merge commits since the previous version tag on the release
+commit's first-parent history. For the first tagged release, they cover the full
+history.
+
 ## Open a pull request
 
 Create a branch in your fork, make the change, and run the checks above.
