@@ -1,4 +1,4 @@
-import { CropperComponent, Props, Sources } from "..";
+import { CropEndEvent, CropperComponent, Props, Sources } from "..";
 import Cropper from "cropperjs";
 import { Stream } from "xstream";
 
@@ -22,6 +22,15 @@ export const undefinedOrientationProps: Props = { checkOrientation: undefined };
 export const cropWidth$: Stream<number> = sinks.crop$.map(event => event.detail.width);
 export const cropHeight$: Stream<number> = sinks.crop$.map(event => event.detail.height);
 export const cropEndAction$: Stream<Cropper.Action> = sinks.cropEnd$.map(event => event.detail.action);
+export const cropEnd$: Stream<CropEndEvent> = sinks.cropEnd$;
+export const cropEndRelatedTarget$: Stream<EventTarget | null | undefined> = cropEnd$.map(
+    ({ detail: { originalEvent } }) => (originalEvent instanceof FocusEvent ? originalEvent.relatedTarget : undefined)
+);
+export const blurOriginalEvent: CropEndEvent["detail"]["originalEvent"] = new FocusEvent("blur");
+
+// @ts-expect-error Touch events do not have a relatedTarget.
+cropEnd$.map(event => event.detail.originalEvent.relatedTarget);
+
 export const cropMoveAction$: Stream<Cropper.Action> = sinks.cropMove$.map(event => event.detail.action);
 export const cropStartAction$: Stream<Cropper.Action> = sinks.cropStart$.map(event => event.detail.action);
 export const zoomRatio$: Stream<number> = sinks.zoom$.map(event => event.detail.ratio);
