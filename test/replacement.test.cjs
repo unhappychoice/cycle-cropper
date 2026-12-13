@@ -1803,6 +1803,57 @@ test("gates remote EXIF correction on the original image load", async t => {
     assert.equal(ready.mock.callCount(), 2);
 });
 
+for (const firstFailure of ["mounted image", "probe"]) {
+    test(`reports a remote replacement failure once when the ${firstFailure} fails first`, async t => {
+        const { cropper, element, error, finishImageLoad, finishOriginalLoad, image$, ready, requests, window } =
+            setupOrientationRequests(t);
+        t.mock.timers.tick(3000);
+        finishImageLoad();
+
+        const url = "https://images.test/retry.jpg";
+        image$.shamefullySendNext(url);
+        const mountedError = new window.Event("error");
+        const failMounted = () => element.dispatchEvent(mountedError);
+        const failProbe = () => finishOriginalLoad("error");
+        const [failFirst, failSecond] =
+            firstFailure === "mounted image" ? [failMounted, failProbe] : [failProbe, failMounted];
+        failFirst();
+        assert.equal(error.mock.callCount(), 1);
+        assert.equal(error.mock.calls[0].this, element);
+        if (firstFailure === "mounted image") assert.equal(error.mock.calls[0].arguments[0], mountedError);
+        failSecond();
+        assert.equal(error.mock.callCount(), 1);
+        assert.equal(requests.length, 1);
+        assert.equal(cropper.ready, false);
+        await Promise.resolve();
+
+        image$.shamefullySendNext(url);
+        assert.equal(finishOriginalLoad("load"), url);
+        t.mock.timers.tick(3000);
+        finishImageLoad();
+        assert.equal(ready.mock.callCount(), 2);
+    });
+}
+
+test("keeps a fallback requested by a mounted image error when the probe also fails", async t => {
+    const { cropper, element, error, finishImageLoad, finishOriginalLoad, ready, window } = setupOrientationRequests(t);
+    t.mock.timers.tick(3000);
+    finishImageLoad();
+
+    const fallback = "https://images.test/fallback.jpg";
+    error.mock.mockImplementationOnce(() => cropper.replace(fallback));
+    cropper.replace("https://images.test/blocked.jpg");
+    element.dispatchEvent(new window.Event("error"));
+    finishOriginalLoad("error");
+    assert.equal(error.mock.callCount(), 1);
+    await Promise.resolve();
+
+    assert.equal(finishOriginalLoad("load"), fallback);
+    t.mock.timers.tick(3000);
+    finishImageLoad();
+    assert.equal(ready.mock.callCount(), 2);
+});
+
 test("keeps the replacement EXIF URL stable when the document base changes during image loading", t => {
     const { cropper, document, finishOriginalLoad, requests } = setupOrientationRequests(t);
     const base = document.createElement("base");

@@ -22,6 +22,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
     let initialData = options.data;
     let appliedImage = initialImage;
+    let reportedLoadError = false;
     let replacementScheduled = false;
     let pendingReplacement: (() => void) | undefined;
 
@@ -44,6 +45,8 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
             ready?.call(this, event);
         },
         error(this: HTMLImageElement, event) {
+            if (reportedLoadError) return;
+            reportedLoadError = true;
             appliedImage = undefined;
             if (!replacementScheduled) {
                 replacementScheduled = true;
@@ -73,6 +76,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         cancelSizing(partial, () => partial.destroy());
         element.removeAttribute("src");
         appliedImage = undefined;
+        reportedLoadError = false;
         cropper = new ImageCropper(element, cropperOptions);
     }
 
@@ -97,6 +101,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         }
 
         appliedImage = undefined;
+        reportedLoadError = false;
         const replaceInPlace = hasSameSize && !!instance.image;
         if (replaceInPlace) sameSizeReplacements.add(this);
         else sameSizeReplacements.delete(this);
@@ -110,6 +115,7 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
     const destroy = cropper.destroy;
     cropper.destroy = function () {
         pendingReplacement = undefined;
+        element.removeEventListener?.("error", cropperOptions.error as EventListener);
         return cancelSizing(this, () => destroy.call(this));
     };
 
@@ -237,6 +243,7 @@ class ImageCropper extends NativeDOMCropper {
         }
 
         if (this.image) this.stop();
+        element.addEventListener("error", options.error as EventListener, { once: true });
         // Use a separate image so a pending event from an earlier URL cannot authorize this load.
         const { ownerDocument } = element;
         const link = ownerDocument.createElement("a");
