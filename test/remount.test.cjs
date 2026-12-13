@@ -616,6 +616,32 @@ test("uses a null first props emission and resets options on a later mount", () 
     assert.equal(croppers.at(-1).options.aspectRatio, undefined);
 });
 
+for (const [description, latestProps] of [
+    ["updated saved crop data", { data: { x: 20 } }],
+    ["defaults after null props", null]
+]) {
+    test(`uses ${description} when a deferred remount receives its first URL`, t => {
+        const { image$, props$, sinks, croppers } = setup();
+        t.after(() => sinks.dispose());
+        props$.shamefullySendNext({});
+        mountImage(sinks, {});
+        unmountImage(sinks);
+
+        const secondImage = {};
+        props$.shamefullySendNext({ data: { x: 10 }, aspectRatio: 2 });
+        mountImage(sinks, secondImage);
+        props$.shamefullySendNext(latestProps);
+        assert.equal(croppers.length, 1);
+
+        image$.shamefullySendNext("/first.png");
+        assert.equal(croppers.length, 2);
+        assert.equal(croppers[1].element, secondImage);
+        assert.equal(secondImage.src, "/first.png");
+        assert.deepEqual(croppers[1].options.data, latestProps?.data);
+        assert.equal(croppers[1].options.aspectRatio, undefined);
+    });
+}
+
 test("exports from the current cropper after remounting", async () => {
     const export$ = Stream.never();
     const { props$, sinks, croppers } = setup(export$);

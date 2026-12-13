@@ -30,18 +30,14 @@ export const model = (actions: Actions) => {
         previous?.cropper?.destroy();
     };
 
-    const props$ = actions.onPropsLoaded$
-        .map(props => props ?? undefined)
-        .fold(
-            (options: { first: Props | undefined; latest: Props | undefined } | undefined, latest) => ({
-                first: options ? options.first : latest,
-                latest
-            }),
-            undefined
-        )
+    // A deferred remount needs props updates even when the mount stream drops them.
+    let latestProps: Props | undefined;
+    const firstProps$ = actions.onPropsLoaded$
+        .map(props => (latestProps = props ?? undefined))
+        .fold((first: { value: Props | undefined } | undefined, props) => first ?? { value: props }, undefined)
         .drop(1);
 
-    const mount$ = Stream.combine(actions.onImageElementLoaded$, props$).compose(
+    const mount$ = Stream.combine(actions.onImageElementLoaded$, firstProps$).compose(
         dropRepeats(([previous], [current]) => previous === current)
     );
     const image$ = actions.onImageChanged$
@@ -58,14 +54,14 @@ export const model = (actions: Actions) => {
         .fold(
             ({ state, element: previousElement, hasMounted }, update) => {
                 if (update === invalidated) return { state: createState(), element: previousElement, hasMounted };
-                const [image, [element, props] = []] = update ?? [];
+                const [image, [element, firstProps] = []] = update ?? [];
                 if (element === previousElement) {
                     state.replaceImage?.(image);
                     return { state, element, hasMounted };
                 }
 
                 destroyMounted();
-                const options = hasMounted ? props?.latest : props?.first;
+                const options = hasMounted ? latestProps : firstProps?.value;
                 if (element && options?.data && image === undefined) {
                     return { state: state.cropper ? createState() : state, element: undefined, hasMounted };
                 }
