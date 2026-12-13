@@ -330,6 +330,7 @@ class ImageCropper extends NativeDOMCropper {
         if (
             options.checkCrossOrigin &&
             element.crossOrigin &&
+            (requestUrl.protocol === "http:" || requestUrl.protocol === "https:") &&
             requestUrl.origin !== element.ownerDocument.location?.origin
         ) {
             requestUrl.search += `${requestUrl.search ? "&" : "?"}timestamp=${Date.now()}`;
@@ -337,7 +338,10 @@ class ImageCropper extends NativeDOMCropper {
 
         this.url = url;
         this.imageData = {} as Cropper.ImageData;
-        this.reloading = true;
+        if (typeof AbortController !== "function") {
+            this.clone();
+            return;
+        }
         this.cancelOrientation = requestOrientation(
             requestUrl.href,
             element.crossOrigin === "use-credentials" ? "include" : "same-origin",
@@ -353,6 +357,7 @@ class ImageCropper extends NativeDOMCropper {
                 }
             }
         );
+        this.reloading = true;
     }
 
     private cancelOriginalLoad(): void {

@@ -161,6 +161,7 @@ images within the limit still receive EXIF processing when enabled.
 On mount and image replacement, the EXIF request is aborted after three seconds or when
 the decoded response body exceeds 8 MiB (8,388,608 bytes), including responses without
 `Content-Length`. Cropper.js then loads the image normally without EXIF correction.
+Browsers without `AbortController` also load the image without EXIF correction.
 
 ### Switch crop aspect ratios
 

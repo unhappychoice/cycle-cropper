@@ -1971,6 +1971,66 @@ test("gates remote EXIF correction on the original image load", async t => {
     assert.equal(ready.mock.callCount(), 2);
 });
 
+for (const { url, status, headers } of [
+    { url: "blob:null/oriented", status: 200, headers: {} },
+    { url: "https://example.test/oriented.jpg", status: 404, headers: { "content-type": "image/jpeg" } }
+]) {
+    test(`corrects EXIF orientation for ${url} with status ${status}`, async t => {
+        const { element, cropper, finishImageLoad, finishOriginalLoad, requests } = setupOrientationRequests(t, {
+            initialImage: url,
+            loadOriginal: false
+        });
+        element.crossOrigin = "anonymous";
+        const jpeg = Buffer.from(
+            "ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9",
+            "hex"
+        );
+        finishOriginalLoad("load");
+        assert.equal(requests[0].url, url);
+        requests[0].respond(
+            new ReadableStream({
+                start(controller) {
+                    controller.enqueue(jpeg);
+                    controller.close();
+                }
+            }),
+            { status, headers }
+        );
+        await setImmediate();
+
+        assert.equal(cropper.imageData.rotate, 90);
+        assert.match(cropper.image.src, /^data:image\/jpeg;base64,/);
+        finishImageLoad();
+    });
+}
+
+test("loads without EXIF and reports clone failures when AbortController is unavailable", t => {
+    const { cropper, error, finishImageLoad, finishOriginalLoad, requests, window } = setupOrientationRequests(t, {
+        loadOriginal: false
+    });
+    const { AbortController } = globalThis;
+    try {
+        globalThis.AbortController = undefined;
+        finishOriginalLoad("load");
+    } finally {
+        globalThis.AbortController = AbortController;
+    }
+
+    assert.equal(requests.length, 0);
+    assert.equal(new URL(cropper.image.src).pathname, "/initial.jpg");
+    finishImageLoad();
+
+    cropper.replace("failed.jpg");
+    try {
+        globalThis.AbortController = undefined;
+        finishOriginalLoad("load");
+    } finally {
+        globalThis.AbortController = AbortController;
+    }
+    cropper.image.dispatchEvent(new window.Event("error"));
+    assert.equal(error.mock.callCount(), 1);
+});
+
 test("keeps the replacement EXIF URL stable when the document base changes during image loading", t => {
     const { cropper, document, finishOriginalLoad, requests } = setupOrientationRequests(t);
     const base = document.createElement("base");
