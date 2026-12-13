@@ -1655,6 +1655,7 @@ test("requests EXIF metadata only when orientation checking and an image transfo
         assert.equal(send.mock.callCount(), 0);
         if (requestsMetadata) finishOriginalLoad("load");
         else finishLoading(window, cropper, 240);
+        assert.equal(send.mock.callCount(), requestsMetadata ? 1 : 0);
         image$.shamefullySendNext(replacement);
         if (requestsMetadata) finishOriginalLoad("load");
         image$.shamefullySendNext(replacement);
