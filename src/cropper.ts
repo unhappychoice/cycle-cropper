@@ -1,5 +1,6 @@
 import Cropper from "cropperjs";
 import { DOMCropper, reportCropperError } from "./dom-cropper";
+import type { CropperInstance as PublicCropperInstance } from "./interfaces";
 import type { CropperOptions } from "./options";
 import { exceedsInlineJpegLimit, requestOrientation } from "./orientation";
 
@@ -159,10 +160,19 @@ const observeReplacement = (
 
 const guardGetData = (cropper: Cropper): void => {
     const getData = cropper.getData;
-    cropper.getData = function (rounded) {
-        return (this as CropperInstance).imageData
-            ? getData.call(this, rounded)
-            : { x: 0, y: 0, width: 0, height: 0, rotate: 0, scaleX: 1, scaleY: 1 };
+    const instance: Pick<PublicCropperInstance, "getData"> = cropper;
+    instance.getData = function (this: CropperInstance, rounded) {
+        const { imageData, options } = this;
+        if (imageData) return getData.call(this, rounded);
+
+        return {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+            ...(options.rotatable ? { rotate: 0 } : {}),
+            ...(options.scalable ? { scaleX: 1, scaleY: 1 } : {})
+        };
     };
 };
 
