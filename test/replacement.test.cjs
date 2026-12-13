@@ -43,14 +43,17 @@ const setup = (t, export$, { initialImage, aspectRatio$, ...props } = {}) => {
     return { window, document, element, image$, sinks, currentCropper: () => cropper, error };
 };
 
-test("emits the cropper before the initial image has a canvas", t => {
+test("emits the cropper before the initial image has a canvas and reports an empty crop box on ready", t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
-    const ready = t.mock.fn();
+    const cropBoxes = [];
+    const ready = t.mock.fn(event => cropBoxes.push(event.currentTarget.cropper.getCropBoxData()));
+    const readyEvent = t.mock.fn();
+    element.addEventListener("ready", readyEvent);
     const sinks = CropperComponent({
         DOM: {},
         image$: Stream.of("/initial.png"),
-        props$: Stream.of({ ready })
+        props$: Stream.of({ autoCrop: false, ready })
     });
     t.after(() => sinks.dispose());
     const canvases = [];
@@ -67,6 +70,42 @@ test("emits the cropper before the initial image has a canvas", t => {
     cropper.sizingImage.height = 240;
     cropper.sizingImage.dispatchEvent(new window.Event("load"));
     assert.equal(ready.mock.callCount(), 1);
+    assert.equal(readyEvent.mock.callCount(), 1);
+    assert.equal(ready.mock.calls[0].arguments[0], readyEvent.mock.calls[0].arguments[0]);
+    assert.deepEqual(cropBoxes, [{}]);
+});
+
+test("reports a malformed preview selector and cleans up the failed build", t => {
+    const ready = t.mock.fn();
+    const { window, document, element, sinks, currentCropper, error } = setup(t, undefined, {
+        initialImage: "/initial.png",
+        preview: "[",
+        ready
+    });
+    t.after(() => sinks.dispose());
+    const uncaught = [];
+    window.addEventListener("error", event => {
+        if (event instanceof window.ErrorEvent) {
+            event.preventDefault();
+            uncaught.push(event.error);
+        }
+    });
+    const cropper = currentCropper();
+    const clone = cropper.image;
+
+    finishLoading(window, cropper, 320);
+
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].this, element);
+    assert.equal(error.mock.calls[0].arguments[0].detail.name, "SyntaxError");
+    assert.equal(ready.mock.callCount(), 0);
+    assert.deepEqual(uncaught, []);
+    assert.equal(clone.isConnected, false);
+
+    sinks.dispose();
+    assert.equal(document.querySelector(".cropper-container"), null);
+    assert.deepEqual(Array.from(document.images), [element]);
+    assert.equal(element.classList.contains("cropper-hidden"), false);
 });
 
 test("restores a streamed image after an imperative replacement and skips duplicates", t => {
@@ -90,6 +129,68 @@ test("restores a streamed image after an imperative replacement and skips duplic
     assert.equal(cropper.image, restoredImage);
     assert.equal(cropper.ready, true);
     assert.equal(ready.mock.callCount(), 3);
+});
+
+[
+    {
+        entryPoint: "image$",
+        replace: ({ image$ }) => image$.shamefullySendNext("second.png"),
+        target: ".cropper-face",
+        action: "all",
+        expectedBox: { left: 40, top: 10, width: 100, height: 80 }
+    },
+    {
+        entryPoint: "cropper.replace()",
+        replace: ({ cropper }) => cropper.replace("second.png"),
+        target: ".point-e",
+        action: "e",
+        expectedBox: { left: 20, top: 10, width: 120, height: 80 }
+    }
+].forEach(({ entryPoint, replace, target, action, expectedBox }) => {
+    test(`starts a fresh single-finger drag after replacement via ${entryPoint}`, t => {
+        const { window, document, image$, sinks, currentCropper } = setup(t, undefined, {
+            initialImage: "first.png",
+            autoCrop: true
+        });
+        t.after(sinks.dispose);
+        const cropper = currentCropper();
+        const initialBox = { left: 20, top: 10, width: 100, height: 80 };
+        const pointer = (target, type, pointerId, clientX) =>
+            target.dispatchEvent(
+                new window.PointerEvent(type, {
+                    bubbles: true,
+                    cancelable: true,
+                    pointerId,
+                    pointerType: "touch",
+                    clientX,
+                    clientY: 70
+                })
+            );
+        const starts = [];
+        sinks.cropStart$.addListener({ next: event => starts.push(event.detail.action) });
+
+        finishLoading(window, cropper, 320);
+        cropper.setCropBoxData(initialBox);
+        pointer(cropper.face, "pointerdown", 1, 50);
+        pointer(document, "pointermove", 1, 60);
+        assert.equal(cropper.getCropBoxData().left, 30);
+
+        replace({ cropper, image$ });
+        assert.equal(cropper.ready, false);
+        pointer(document, "pointerup", 1, 60);
+        finishLoading(window, cropper, 320);
+        cropper.setCropBoxData(initialBox);
+        const moves = [];
+        sinks.cropMove$.addListener({ next: event => moves.push(event.detail.action) });
+        pointer(document, "pointermove", 2, 110);
+        pointer(cropper.cropBox.querySelector(target), "pointerdown", 2, 120);
+        pointer(document, "pointermove", 2, 140);
+        pointer(document, "pointerup", 2, 140);
+
+        assert.deepEqual(starts, ["all", action]);
+        assert.deepEqual(moves, [action]);
+        assert.deepEqual(cropper.getCropBoxData(), expectedBox);
+    });
 });
 
 test("returns empty crop data in the first cropper callback and actual data after loading", t => {
@@ -215,6 +316,40 @@ test("waits for a same-size replacement before exporting the original crop", asy
         Buffer.from(output.getImageData(0, 0, 40, 50).data),
         Buffer.alloc(40 * 50 * 4, Buffer.from([0, 255, 0, 255]))
     );
+});
+
+test("reports only the current same-size failure and retries its URL", async t => {
+    const { window, element, image$, sinks, currentCropper, error } = setup(t, undefined, {
+        initialImage: "first.png"
+    });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+    const clone = cropper.image;
+    let complete = false;
+    Object.defineProperty(clone, "complete", { get: () => complete });
+
+    cropper.replace("superseded.png", true);
+    cropper.replace("retry.png", true);
+    clone.dispatchEvent(new window.Event("error"));
+    assert.equal(error.mock.callCount(), 0);
+
+    complete = true;
+    element.dispatchEvent(new window.Event("error"));
+    assert.equal(error.mock.callCount(), 0);
+    const failure = new window.Event("error");
+    clone.dispatchEvent(failure);
+    clone.dispatchEvent(new window.Event("error"));
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].this, element);
+    assert.equal(error.mock.calls[0].arguments[0].detail, failure);
+
+    image$.shamefullySendNext("retry.png");
+    await Promise.resolve();
+    assert.notEqual(cropper.image, clone);
+    assert.equal(cropper.image.getAttribute("src"), "retry.png");
+    finishLoading(window, cropper, 320);
+    assert.equal(cropper.ready, true);
 });
 
 test("exposes geometry as the image becomes ready and a crop is selected or cleared", t => {
@@ -702,6 +837,68 @@ const firstDragReplacements = {
         return cropper.replace("second.png", true);
     }
 };
+
+["streamed", "imperative"].forEach(entryPoint => {
+    test(`defers ${entryPoint} replacement requested during pointer-down`, async t => {
+        const ready = t.mock.fn();
+        const { window, element, image$, sinks, currentCropper } = setup(t, undefined, {
+            initialImage: "first.png",
+            dragMode: "crop",
+            ready
+        });
+        t.after(() => sinks.dispose());
+        const cropper = currentCropper();
+        finishLoading(window, cropper, 320);
+        const { dragBox } = cropper;
+        const requestReplacement = t.mock.fn(() => firstDragReplacements[entryPoint]({ cropper, image$ }));
+        sinks.cropStart$.take(1).addListener({ next: requestReplacement });
+
+        dragBox.dispatchEvent(cropPointerDown(window));
+
+        assert.equal(requestReplacement.mock.callCount(), 1);
+        assert.equal(dragBox.isConnected, true);
+        assert.equal(dragBox.classList.contains("cropper-modal"), true);
+        assert.equal(element.getAttribute("src"), "first.png");
+        assert.equal(ready.mock.callCount(), 1);
+
+        await setTimeout(0);
+        assert.equal(dragBox.isConnected, false);
+        assert.equal(cropper.image.getAttribute("src"), "second.png");
+        finishLoading(window, cropper, 640);
+        assert.equal(cropper.ready, true);
+        assert.equal(ready.mock.callCount(), 2);
+    });
+});
+
+test("cancels the original cropstart event before pointer-down sets the drag action", t => {
+    const { window, sinks, currentCropper } = setup(t, undefined, { initialImage: "first.png", dragMode: "crop" });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+    const { action, dragBox } = cropper;
+    const cancel = t.mock.fn(event => event.preventDefault());
+    sinks.cropStart$.take(1).addListener({ next: cancel });
+
+    const pointerDown = cropPointerDown(window);
+    dragBox.dispatchEvent(pointerDown);
+
+    assert.equal(cancel.mock.callCount(), 1);
+    const [cropStart] = cancel.mock.calls[0].arguments;
+    assert.equal(cropStart.detail.originalEvent, pointerDown);
+    assert.equal(cropStart.defaultPrevented, true);
+    assert.equal(cropper.action, action);
+    assert.equal(dragBox.classList.contains("cropper-modal"), false);
+});
+
+function cropPointerDown(window) {
+    return new window.PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 20,
+        clientY: 30,
+        buttons: 1
+    });
+}
 
 Object.entries(firstDragReplacements).forEach(([entryPoint, requestReplacement]) => {
     test(`defers replacement via the ${entryPoint} path while drawing the first crop with a preview`, async t => {
@@ -1588,6 +1785,7 @@ test("requests EXIF metadata only when orientation checking and an image transfo
         assert.equal(send.mock.callCount(), 0);
         if (requestsMetadata) finishOriginalLoad("load");
         else finishLoading(window, cropper, 240);
+        assert.equal(send.mock.callCount(), requestsMetadata ? 1 : 0);
         image$.shamefullySendNext(replacement);
         if (requestsMetadata) finishOriginalLoad("load");
         image$.shamefullySendNext(replacement);
