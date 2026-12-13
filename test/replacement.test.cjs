@@ -69,6 +69,39 @@ test("emits the cropper before the initial image has a canvas", t => {
     assert.equal(ready.mock.callCount(), 1);
 });
 
+test("reports a malformed preview selector and cleans up the failed build", t => {
+    const ready = t.mock.fn();
+    const { window, document, element, sinks, currentCropper, error } = setup(t, undefined, {
+        initialImage: "/initial.png",
+        preview: "[",
+        ready
+    });
+    t.after(() => sinks.dispose());
+    const uncaught = [];
+    window.addEventListener("error", event => {
+        if (event instanceof window.ErrorEvent) {
+            event.preventDefault();
+            uncaught.push(event.error);
+        }
+    });
+    const cropper = currentCropper();
+    const clone = cropper.image;
+
+    finishLoading(window, cropper, 320);
+
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].this, element);
+    assert.equal(error.mock.calls[0].arguments[0].detail.name, "SyntaxError");
+    assert.equal(ready.mock.callCount(), 0);
+    assert.deepEqual(uncaught, []);
+    assert.equal(clone.isConnected, false);
+
+    sinks.dispose();
+    assert.equal(document.querySelector(".cropper-container"), null);
+    assert.deepEqual(Array.from(document.images), [element]);
+    assert.equal(element.classList.contains("cropper-hidden"), false);
+});
+
 test("restores a streamed image after an imperative replacement and skips duplicates", t => {
     const { window, element, image$, currentCropper } = setup(t);
     const cropper = currentCropper();
