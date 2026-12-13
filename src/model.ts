@@ -30,18 +30,14 @@ export const model = (actions: Actions) => {
         previous?.cropper?.destroy();
     };
 
-    const props$ = actions.onPropsLoaded$
-        .map(props => props ?? undefined)
-        .fold(
-            (options: { first: Props | undefined; latest: Props | undefined } | undefined, latest) => ({
-                first: options ? options.first : latest,
-                latest
-            }),
-            undefined
-        )
+    // A deferred remount needs props updates even when the mount stream drops them.
+    let latestProps: Props | undefined;
+    const firstProps$ = actions.onPropsLoaded$
+        .map(props => (latestProps = props ?? undefined))
+        .fold((first: { value: Props | undefined } | undefined, props) => first ?? { value: props }, undefined)
         .drop(1);
 
-    const mount$ = Stream.combine(actions.onImageElementLoaded$, props$).compose(
+    const mount$ = Stream.combine(actions.onImageElementLoaded$, firstProps$).compose(
         dropRepeats(([previous], [current]) => previous === current)
     );
     const image$ = actions.onImageChanged$
@@ -58,14 +54,14 @@ export const model = (actions: Actions) => {
         .fold(
             ({ state, element: previousElement, hasMounted }, update) => {
                 if (update === invalidated) return { state: createState(), element: previousElement, hasMounted };
-                const [image, [element, props] = []] = update ?? [];
+                const [image, [element, firstProps] = []] = update ?? [];
                 if (element === previousElement) {
                     state.replaceImage?.(image);
                     return { state, element, hasMounted };
                 }
 
                 destroyMounted();
-                const options = hasMounted ? props?.latest : props?.first;
+                const options = hasMounted ? latestProps : firstProps?.value;
                 if (element && options?.data && image === undefined) {
                     return { state: state.cropper ? createState() : state, element: undefined, hasMounted };
                 }
@@ -137,7 +133,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     };
     const cropend = (e: Cropper.CropEndEvent) => cropEnd$.shamefullySendNext(e);
     const cropmove = (e: Cropper.CropMoveEvent) => emit(cropMove$, e);
-    const cropstart = (e: Cropper.CropStartEvent) => cropStart$.shamefullySendNext(e);
+    const cropstart = (e: Cropper.CropStartEvent) => emit(cropStart$, e);
     const zoom = (e: ZoomEvent) => emit(zoom$, e);
 
     const cropperOptions = toCropperOptions(props);
@@ -174,7 +170,8 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         applyPendingRatio();
     };
 
-    const replaceImage = mounted && deferImageReplacements(mounted, () => eventDepth > 0, onDestroy);
+    const replaceImage =
+        mounted && cropper && deferImageReplacements(cropper, mounted.replaceImage, () => eventDepth > 0, onDestroy);
     const onCropKey = (event: KeyboardEvent) => {
         if (cropper?.ready && !cropper.disabled && isReplacementReady(cropper)) handleCropKey(cropper, event);
     };
@@ -192,16 +189,17 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
 };
 
 const deferImageReplacements = (
-    { cropper, replaceImage }: ReturnType<typeof createCropper>,
+    cropper: Cropper & { disabled: boolean },
+    replaceImage: (image: string | undefined) => void,
     isEmittingEvent: () => boolean,
     onDestroy?: () => void
 ): ((image: string | undefined) => void) => {
-    let pendingImage: string | undefined;
+    let pendingReplacement: (() => void) | undefined;
     let task: ReturnType<typeof setTimeout> | undefined;
     let destroyed = false;
     const clearPending = () => {
         clearTimeout(task);
-        pendingImage = undefined;
+        pendingReplacement = undefined;
         task = undefined;
     };
     const destroy = cropper.destroy;
@@ -217,22 +215,30 @@ const deferImageReplacements = (
         }
     };
     const flush = () => {
-        const image = pendingImage;
-        pendingImage = undefined;
+        const replace = pendingReplacement;
+        pendingReplacement = undefined;
         task = undefined;
-        replaceImage(image);
+        replace?.();
+    };
+    const defer = (replace: () => void): boolean => {
+        if (!isEmittingEvent() && task === undefined) return false;
+        pendingReplacement = replace;
+        // Let Cropper.js finish handling the event before replacing the image.
+        task ??= setTimeout(flush, 0);
+        return true;
+    };
+    const replace = cropper.replace;
+    cropper.replace = function (url, hasSameSize) {
+        if (destroyed) return this;
+        if (url && !cropper.disabled && defer(() => replace.call(this, url, hasSameSize))) return this;
+        return replace.call(this, url, hasSameSize);
     };
 
     return image => {
         if (destroyed) return;
         if (image === undefined) {
             clearPending();
-        } else if (isEmittingEvent() || task !== undefined) {
-            pendingImage = image;
-            // Let Cropper.js finish handling the event before replacing the image.
-            task ??= setTimeout(flush, 0);
-            return;
-        }
+        } else if (defer(() => replaceImage(image))) return;
         replaceImage(image);
     };
 };
