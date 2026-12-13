@@ -170,6 +170,13 @@ const guardGetData = (cropper: Cropper): void => {
 };
 
 const reloadImage = (cropper: CropperInstance, replace: Cropper["replace"], url: string): Cropper => {
+    // Cropper.js unbinds pointer listeners during teardown without ending the gesture.
+    cropper.pointers = {};
+    cropper.action = "";
+    cropper.cropping = false;
+    cropper.cropBoxDragStartData = null;
+    cropper.cropBoxDragStartAction = "";
+
     const { checkOrientation } = cropper.options;
     const skipOrientation = checkOrientation && exceedsInlineJpegLimit(url);
     if (skipOrientation) cropper.options.checkOrientation = false;
@@ -222,6 +229,11 @@ type CropperInstance = CropperWithOptions & {
     imageData?: Cropper.ImageData;
     sizingImage?: HTMLImageElement;
     image?: HTMLImageElement | null;
+    pointers: Record<number, unknown>;
+    action: string;
+    cropping: boolean;
+    cropBoxDragStartData: Cropper.CropBoxData | null;
+    cropBoxDragStartAction: string;
     start(): void;
     stop(): void;
     uncreate(): void;
