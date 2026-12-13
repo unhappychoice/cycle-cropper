@@ -33,7 +33,10 @@ Run `yarn playwright install --only-shell chromium` once, then use
 
 The package workflow runs when a `v<version>` tag is pushed. It checks that the
 tag matches `package.json`, builds and tests the package, then makes the npm
-tarball available from the workflow run's artifacts.
+tarball and generated release notes available from the workflow run's artifacts.
+The notes list non-merge commits since the previous version tag on the release
+commit's first-parent history. For the first tagged release, they cover the full
+history.
 
 ## Open a pull request
 

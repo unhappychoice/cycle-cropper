@@ -1,6 +1,7 @@
 import Cropper from "cropperjs";
 import Stream from "xstream";
 import { InternalListener, MemoryStream } from "xstream";
+import dropRepeats from "xstream/extra/dropRepeats";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
 import { isReplacementReady } from "./cropper";
@@ -161,6 +162,24 @@ function createMountedStream<T>(
     // Replay the mount state so an unmount clears the remembered value.
     stream.remember = () =>
         stream instanceof MemoryStream ? stream : createMountedStream(mounted$.remember(), isDisposed, MemoryStream);
+    stream.startWith = value => {
+        const initial = { value };
+        const started$ = mounted$
+            .map(mounted =>
+                mounted === undefined
+                    ? undefined
+                    : { value: mounted.value, isCurrent: () => !isDisposed() && isCurrentMount(mounted) }
+            )
+            // Keep the seed until the source delivers its first value.
+            .fold<MountedValue<T>>(
+                (latest, mounted) => (latest === initial && !isCurrentMount(mounted) ? initial : mounted),
+                initial
+            )
+            .compose(dropRepeats((previous, current) => previous === initial && current === initial))
+            .remember();
+        // The seed is independent of the component lifecycle.
+        return createMountedStream(started$, () => false, MemoryStream);
+    };
     stream[mountedValues] = mounted$;
     stream.replaceError = replace =>
         createMountedStream(
@@ -172,6 +191,7 @@ function createMountedStream<T>(
             isDisposed
         );
     stream.take = amount => createMountedStream(takeMounted(mounted$, amount), isDisposed);
+    stream.drop = amount => createMountedStream(dropMounted(mounted$, amount), isDisposed);
     stream.endWhen = other => createMountedStream(mounted$.endWhen(other), isDisposed);
     stream.debug = (labelOrSpy?: string | ((value: T) => void)) =>
         createMountedStream(
@@ -213,6 +233,25 @@ const takeMounted = <T>(mounted$: Stream<MountedValue<T>>, amount: number): Stre
                     const count = mounted === undefined ? taken : ++taken;
                     if (mounted === undefined || count <= amount) out.next(mounted);
                     if (mounted !== undefined && count === amount) out.complete();
+                },
+                _e: out.error.bind(out),
+                _c: out.complete.bind(out)
+            };
+            mounted$._add(listener);
+        },
+        stop: () => mounted$._remove(listener)
+    });
+};
+
+const dropMounted = <T>(mounted$: Stream<MountedValue<T>>, amount: number): Stream<MountedValue<T>> => {
+    let listener: InternalListener<MountedValue<T>>;
+    return Stream.create<MountedValue<T>>({
+        start: out => {
+            let dropped = 0;
+            listener = {
+                _n: mounted => {
+                    if (isCurrentNotification(mounted) && (mounted === undefined || dropped++ >= amount))
+                        out.next(mounted);
                 },
                 _e: out.error.bind(out),
                 _c: out.complete.bind(out)
