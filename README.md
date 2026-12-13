@@ -148,7 +148,7 @@ on mount and on image replacement via `image$`, even with `checkOrientation: tru
 
 With EXIF handling enabled, mounting or replacing a remote image first requires
 loading the original URL under the Content Security Policy `img-src` directive.
-Cropper.js then reads EXIF metadata through a separate XMLHttpRequest governed by
+The component then fetches the image for EXIF metadata in a separate request governed by
 `connect-src` and CORS. If the metadata requires an orientation change, Cropper.js
 renders a corrected `data:` URL, which also requires `img-src` to allow `data:`.
 
@@ -159,8 +159,9 @@ bypass Cropper.js EXIF processing and load through the browser. Subsequent
 images within the limit still receive EXIF processing when enabled.
 
 On mount and image replacement, the EXIF request is aborted after three seconds or when
-download progress exceeds 8 MiB (8,388,608 bytes), including responses without
+the decoded response body exceeds 8 MiB (8,388,608 bytes), including responses without
 `Content-Length`. Cropper.js then loads the image normally without EXIF correction.
+Browsers without `AbortController` also load the image without EXIF correction.
 
 ### Switch crop aspect ratios
 

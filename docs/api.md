@@ -35,7 +35,7 @@ only while focused and the current image is ready and enabled.
 | Output | Type | Behavior |
 | --- | --- | --- |
 | `DOM` | `Stream<VNode>` | Place this node in your app's DOM sink to render the cropper. |
-| `cropper$` | `Stream<CropperInstance>` | Emits the Cropper.js instance when it is created. Image loading can still be in progress. Before the first image URL arrives, `getData()` returns `{ x: 0, y: 0, width: 0, height: 0, rotate: 0, scaleX: 1, scaleY: 1 }`. Once the image loads, it returns the actual crop data. |
+| `cropper$` | `Stream<CropperInstance>` | Emits the Cropper.js instance when it is created. Image loading can still be in progress. Before the first image URL arrives, `getData()` with default options returns `{ x: 0, y: 0, width: 0, height: 0, rotate: 0, scaleX: 1, scaleY: 1 }`. Once the image loads, it returns the actual crop data. |
 | `crop$` | `Stream<CropEvent>` | Crop updates. The `rotate`, `scaleX`, and `scaleY` detail fields depend on whether rotation and scaling are enabled. |
 | `cropStart$` | `Stream<Cropper.CropStartEvent>` | Start of a crop interaction. |
 | `cropMove$` | `Stream<Cropper.CropMoveEvent>` | Movement during a crop interaction. |
@@ -57,8 +57,9 @@ have optional fields. Check the fields before using them as numbers, for
 example with `cropper.getImageData().naturalWidth?.toFixed()`.
 
 `getData(rounded?)` always returns numeric `x`, `y`, `width`, and `height`.
-It omits `rotate` when `rotatable: false` and omits `scaleX` and `scaleY` when
-`scalable: false`. Passing `true` rounds the coordinates and dimensions.
+Before and after image loading, it omits `rotate` when `rotatable: false` and
+omits `scaleX` and `scaleY` when `scalable: false`. Passing `true` rounds the
+coordinates and dimensions.
 
 `setCanvasData()` ignores calls made before the image is ready and returns the
 same cropper instance. Call it once the image is ready to update the canvas

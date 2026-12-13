@@ -70,6 +70,47 @@ test("replays the cropper only while its image is mounted", () => {
     assert.deepEqual(unmounted, [secondCropper]);
 });
 
+const memoryOperators = {
+    map: stream => stream.map(cropper => cropper),
+    mapTo: stream => stream.mapTo("mounted"),
+    take: stream => stream.take(3),
+    endWhen: stream => stream.endWhen(Stream.never()),
+    replaceError: stream => stream.replaceError(() => Stream.never()),
+    debug: stream => stream.debug(() => {})
+};
+
+Object.entries(memoryOperators).forEach(([name, apply]) => {
+    test(`preserves remembered mount replay through ${name}`, t => {
+        const { props$, sinks, croppers } = setup();
+        t.after(sinks.dispose);
+        const stream = apply(sinks.cropper$.remember());
+        assert.ok(stream instanceof MemoryStream);
+        assert.equal(stream.remember(), stream);
+
+        const listen = () => {
+            const values = [];
+            stream.addListener({ next: value => values.push(value) });
+            return values;
+        };
+        const active = listen();
+        props$.shamefullySendNext({});
+        mountImage(sinks, {});
+        const first = name === "mapTo" ? "mounted" : croppers[0];
+        assert.deepEqual(active, [first]);
+        assert.deepEqual(listen(), [first]);
+
+        unmountImage(sinks);
+        const waiting = listen();
+        assert.deepEqual(waiting, []);
+
+        mountImage(sinks, {});
+        const current = name === "mapTo" ? "mounted" : croppers[1];
+        assert.deepEqual(active, [first, current]);
+        assert.deepEqual(waiting, [current]);
+        assert.deepEqual(listen(), [current]);
+    });
+});
+
 test("clears startWith replay after the cropper is unmounted", () => {
     const { props$, sinks, croppers } = setup();
     const initial = { cropper: null };
