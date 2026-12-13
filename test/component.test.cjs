@@ -54,7 +54,7 @@ function mockExportGeometry(t, cropper) {
     t.mock.method(cropper, "getCropBoxData", () => ({ width: 80, height: 60 }));
 }
 
-test("renders the image and applies URL changes to the mounted cropper", t => {
+test("renders the image and applies URL changes to the mounted cropper", async t => {
     const { cropper, element, image$, sinks } = mount({ aspectRatio: 2 });
     const [view] = capture(sinks.DOM);
     assert.equal(view.sel, "div.cropper-container");
@@ -65,6 +65,7 @@ test("renders the image and applies URL changes to the mounted cropper", t => {
     const load = t.mock.method(cropper, "load", () => {});
     const url = "https://example.test/image.png";
     image$.shamefullySendNext(url);
+    await Promise.resolve();
     assert.equal(element.src, url);
     assert.deepEqual(
         load.mock.calls.map(call => call.arguments),
@@ -72,19 +73,21 @@ test("renders the image and applies URL changes to the mounted cropper", t => {
     );
 });
 
-test("leaves the mounted image unchanged when an empty URL is emitted", t => {
+test("leaves the mounted image unchanged when an empty URL is emitted", async t => {
     const { cropper, element, image$ } = mount();
     const load = t.mock.method(cropper, "load", () => {});
     image$.shamefullySendNext("https://example.test/image.png");
+    await Promise.resolve();
     const currentImage = element.src;
 
     image$.shamefullySendNext("");
+    await Promise.resolve();
 
     assert.equal(element.src, currentImage);
     assert.equal(load.mock.callCount(), 1);
 });
 
-test("keeps accepting images after a malformed JPEG data URL with orientation checking enabled", t => {
+test("keeps accepting images after a malformed JPEG data URL with orientation checking enabled", async t => {
     const { cropper, element, image$ } = mount({ checkOrientation: true });
     globalThis.window = { ArrayBuffer };
     t.after(() => {
@@ -96,15 +99,17 @@ test("keeps accepting images after a malformed JPEG data URL with orientation ch
         "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
 
     assert.doesNotThrow(() => image$.shamefullySendNext("data:image/jpeg;base64,A"));
+    await Promise.resolve();
     assert.equal(clone.mock.callCount(), 0);
 
     image$.shamefullySendNext(validUrl);
+    await Promise.resolve();
     assert.equal(element.src, validUrl);
     assert.equal(cropper.url, validUrl);
     assert.equal(clone.mock.callCount(), 1);
 });
 
-test("shares the mounted cropper and its events with late subscribers", t => {
+test("shares the mounted cropper and its events with late subscribers", async t => {
     const element = { tagName: "IMG", getAttribute: () => null };
     const image$ = Stream.never();
     const init = t.mock.method(Cropper.prototype, "init");
@@ -125,6 +130,7 @@ test("shares the mounted cropper and its events with late subscribers", t => {
     const load = t.mock.method(mountedCropper, "load", () => {});
     const url = "https://example.test/late.png";
     image$.shamefullySendNext(url);
+    await Promise.resolve();
     assert.deepEqual(
         load.mock.calls.map(call => call.arguments),
         [[url]]
@@ -159,10 +165,13 @@ test("applies the latest queued image update after the error callback", async t 
     assert.equal(element.src, next);
 });
 
-test("rebuilds only when the URL changes and tracks each cropper separately", t => {
+test("rebuilds only when the URL changes and tracks each cropper separately", async t => {
     const { cropper, image$ } = mount();
     const load = t.mock.method(cropper, "load", () => {});
-    ["A", "A", "B", "B", "A"].forEach(url => image$.shamefullySendNext(url));
+    for (const url of ["A", "A", "B", "B", "A"]) {
+        image$.shamefullySendNext(url);
+        await Promise.resolve();
+    }
     assert.deepEqual(
         load.mock.calls.map(call => call.arguments),
         [["A"], ["B"], ["A"]]
@@ -171,6 +180,7 @@ test("rebuilds only when the URL changes and tracks each cropper separately", t 
     const second = mount(undefined, undefined, image$);
     const secondLoad = t.mock.method(second.cropper, "load", () => {});
     image$.shamefullySendNext("A");
+    await Promise.resolve();
     assert.equal(load.mock.callCount(), 3);
     assert.deepEqual(
         secondLoad.mock.calls.map(call => call.arguments),
@@ -178,10 +188,11 @@ test("rebuilds only when the URL changes and tracks each cropper separately", t 
     );
 });
 
-test("retries a URL emitted while the cropper was disabled", t => {
+test("retries a URL emitted while the cropper was disabled", async t => {
     const { cropper, element, image$ } = mount();
     const load = t.mock.method(cropper, "load", () => {});
     image$.shamefullySendNext("A");
+    await Promise.resolve();
 
     cropper.ready = true;
     cropper.cropper = { classList: { add() {}, remove() {} } };
@@ -190,11 +201,13 @@ test("retries a URL emitted while the cropper was disabled", t => {
     assert.equal(element.src, "A");
 
     cropper.enable();
+    await Promise.resolve();
     assert.equal(element.src, "A");
     assert.equal(load.mock.callCount(), 1);
     t.mock.method(cropper, "uncreate", () => {});
     image$.shamefullySendNext("B");
     image$.shamefullySendNext("B");
+    await Promise.resolve();
     assert.equal(element.src, "B");
     assert.deepEqual(
         load.mock.calls.map(call => call.arguments),
@@ -682,10 +695,12 @@ test("disposing a cropper releases its shared image subscription", async t => {
 
     assert.equal(starts, 1);
     image$.shamefullySendNext("initial.png");
+    await Promise.resolve();
     previous.sinks.dispose();
     previous.sinks.dispose();
     const disposedImage = previous.element.src;
     image$.shamefullySendNext("replacement.png");
+    await Promise.resolve();
     assert.equal(previous.element.src, disposedImage);
     assert.equal(active.element.src, "replacement.png");
     assert.equal(stops, 0);

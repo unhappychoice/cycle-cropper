@@ -637,7 +637,7 @@ test("replays a cropper before the stop signal only while mounted", () => {
     assert.deepEqual(unmounted, [secondCropper]);
 });
 
-test("rebinds the cropper and its events when the image is remounted", () => {
+test("rebinds the cropper and its events when the image is remounted", async () => {
     const { image$, props$, sinks, croppers } = setup();
     const events = [];
     sinks.crop$.addListener({ next: event => events.push(event) });
@@ -648,6 +648,7 @@ test("rebinds the cropper and its events when the image is remounted", () => {
     mountImage(sinks, firstImage);
     const firstCropper = croppers.at(-1);
     image$.shamefullySendNext("/first.png");
+    await Promise.resolve();
 
     unmountImage(sinks);
     assert.equal(firstCropper.destroyed, true);
@@ -660,8 +661,10 @@ test("rebinds the cropper and its events when the image is remounted", () => {
     assert.deepEqual(croppers, [firstCropper, secondCropper]);
     assert.equal(secondImage.src, "/hidden.png");
     image$.shamefullySendNext("/hidden.png");
+    await Promise.resolve();
     assert.deepEqual(secondCropper.replacements, []);
     image$.shamefullySendNext("/second.png");
+    await Promise.resolve();
     assert.equal(firstImage.src, "/first.png");
     assert.equal(secondImage.src, "/second.png");
 
