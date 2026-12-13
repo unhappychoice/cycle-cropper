@@ -1,7 +1,8 @@
 import Cropper from "cropperjs";
 import { DOMCropper, reportCropperError } from "./dom-cropper";
+import type { CropperInstance as PublicCropperInstance } from "./interfaces";
 import type { CropperOptions } from "./options";
-import { boundOrientationRequest, exceedsInlineJpegLimit } from "./orientation";
+import { exceedsInlineJpegLimit, requestOrientation } from "./orientation";
 
 type CropperElement = HTMLImageElement & { cropper?: Cropper };
 
@@ -18,8 +19,7 @@ export const isReplacementReady = (cropper: Cropper): boolean => {
 };
 
 export const createCropper = (element: HTMLImageElement, options: CropperOptions, initialImage?: string) => {
-    const { checkOrientation, error, ready } = options;
-    const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
+    const { error, ready } = options;
     let initialData = options.data;
     let appliedImage = initialImage;
     let reportedLoadError = false;
@@ -40,7 +40,6 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
 
     const cropperOptions = {
         ...options,
-        checkOrientation: skipOrientation ? false : checkOrientation,
         ready(this: HTMLImageElement, event) {
             if (appliedImage === initialImage) initialData = undefined;
             ready?.call(this, event);
@@ -81,7 +80,6 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         cropper = new ImageCropper(element, cropperOptions);
     }
 
-    if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
     const setCanvasData = cropper.setCanvasData;
     cropper.setCanvasData = function (data) {
         // Cropper.js reads canvas data before checking readiness.
@@ -168,10 +166,19 @@ const observeReplacement = (
 
 const guardGetData = (cropper: Cropper): void => {
     const getData = cropper.getData;
-    cropper.getData = function (rounded) {
-        return (this as CropperInstance).imageData
-            ? getData.call(this, rounded)
-            : { x: 0, y: 0, width: 0, height: 0, rotate: 0, scaleX: 1, scaleY: 1 };
+    const instance: Pick<PublicCropperInstance, "getData"> = cropper;
+    instance.getData = function (this: CropperInstance, rounded) {
+        const { imageData, options } = this;
+        if (imageData) return getData.call(this, rounded);
+
+        return {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+            ...(options.rotatable ? { rotate: 0 } : {}),
+            ...(options.scalable ? { scaleX: 1, scaleY: 1 } : {})
+        };
     };
 };
 
@@ -183,15 +190,7 @@ const reloadImage = (cropper: CropperInstance, replace: Cropper["replace"], url:
     cropper.cropBoxDragStartData = null;
     cropper.cropBoxDragStartAction = "";
 
-    const { checkOrientation } = cropper.options;
-    const skipOrientation = checkOrientation && exceedsInlineJpegLimit(url);
-    if (skipOrientation) cropper.options.checkOrientation = false;
-
-    try {
-        return cancelSizing(cropper, () => replace.call(cropper, url));
-    } finally {
-        if (skipOrientation) cropper.options.checkOrientation = checkOrientation;
-    }
+    return cancelSizing(cropper, () => replace.call(cropper, url));
 };
 
 const makeStopIdempotent = (instance: CropperInstance): void => {
@@ -271,31 +270,56 @@ const cancelSizing = <T>(cropper: Cropper, cancel: () => T): T => {
     }
 };
 
+const resolveImageUrl = (document: Document, url: string): string => {
+    const link = document.createElement("a");
+    link.href = url;
+    return link.href;
+};
+
 const NativeDOMCropper = DOMCropper as unknown as new (
     element: HTMLImageElement,
     options: Cropper.Options
 ) => CropperInstance & {
+    url: string;
+    reloading?: boolean;
+    clone(): void;
+    read(buffer: ArrayBuffer): void;
     load(url: string): void;
 };
 
 class ImageCropper extends NativeDOMCropper {
     // Cropper calls load() from its constructor.
     declare private originalLoad: HTMLImageElement | undefined;
+    declare private cancelOrientation: (() => void) | undefined;
 
     load(url: string): void {
         const { element, options } = this;
-        if (!options.checkOrientation || url.startsWith("data:") || (!options.rotatable && !options.scalable)) {
+        const { checkOrientation } = options;
+        if (!checkOrientation || (!options.rotatable && !options.scalable)) {
             super.load(url);
+            return;
+        }
+
+        const { ownerDocument } = element;
+        const resolvedUrl = url.startsWith("data:") ? url : resolveImageUrl(ownerDocument, url);
+        if (exceedsInlineJpegLimit(resolvedUrl)) {
+            options.checkOrientation = false;
+            try {
+                super.load(resolvedUrl);
+            } finally {
+                options.checkOrientation = checkOrientation;
+            }
+            return;
+        }
+
+        if (resolvedUrl.startsWith("data:")) {
+            super.load(resolvedUrl);
             return;
         }
 
         if (this.image) this.stop();
         element.addEventListener("error", options.error as EventListener, { once: true });
         // Use a separate image so a pending event from an earlier URL cannot authorize this load.
-        const { ownerDocument } = element;
-        const link = ownerDocument.createElement("a");
-        link.href = url;
-        const resolvedUrl = link.href;
         const original = ownerDocument.createElement("img");
         original.crossOrigin = element.crossOrigin;
         original.referrerPolicy = element.referrerPolicy;
@@ -303,8 +327,7 @@ class ImageCropper extends NativeDOMCropper {
         original.onload = () => {
             this.cancelOriginalLoad();
             try {
-                super.load(resolvedUrl);
-                boundOrientationRequest(this);
+                this.loadOrientation(resolvedUrl);
             } catch (error) {
                 this.uncreate();
                 reportCropperError(element, options, error);
@@ -319,7 +342,48 @@ class ImageCropper extends NativeDOMCropper {
 
     uncreate(): void {
         this.cancelOriginalLoad();
+        if (this.cancelOrientation) {
+            this.cancelOrientation();
+            this.cancelOrientation = undefined;
+            this.reloading = false;
+        }
         super.uncreate();
+    }
+
+    private loadOrientation(url: string): void {
+        const { element, options } = this;
+        const requestUrl = new URL(url);
+        if (
+            options.checkCrossOrigin &&
+            element.crossOrigin &&
+            (requestUrl.protocol === "http:" || requestUrl.protocol === "https:") &&
+            requestUrl.origin !== element.ownerDocument.location?.origin
+        ) {
+            requestUrl.search += `${requestUrl.search ? "&" : "?"}timestamp=${Date.now()}`;
+        }
+
+        this.url = url;
+        this.imageData = {} as Cropper.ImageData;
+        if (typeof AbortController !== "function") {
+            this.clone();
+            return;
+        }
+        this.cancelOrientation = requestOrientation(
+            requestUrl.href,
+            element.crossOrigin === "use-credentials" ? "include" : "same-origin",
+            buffer => {
+                this.cancelOrientation = undefined;
+                this.reloading = false;
+                try {
+                    if (buffer) this.read(buffer);
+                    else this.clone();
+                } catch (error) {
+                    this.uncreate();
+                    reportCropperError(element, options, error);
+                }
+            }
+        );
+        this.reloading = true;
     }
 
     private cancelOriginalLoad(): void {
