@@ -29,7 +29,7 @@ addressing the reported condition.
 
 | Reason | What to do |
 | --- | --- |
-| `not-ready` | Wait until the image has loaded and the cropper has a canvas, then retry. |
+| `not-ready` | Wait for the current image to load and the cropper to have a canvas, then retry. After `cropper.replace(url, true)`, wait until the new image appears even if the previous crop box is still visible. |
 | `no-crop` | Select a region with positive width and height. This can occur with `autoCrop: false` or after clearing the crop. |
 | `pixel-budget-exceeded` | Use a smaller source image or reduce the transform or selection dimensions. The original image, transformed source canvas, and selected crop each have a limit of 8,388,608 pixels. |
 | `busy` | Wait for one of the two active exports on this component to finish before retrying. |

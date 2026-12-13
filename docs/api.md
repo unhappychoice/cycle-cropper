@@ -79,5 +79,8 @@ Disposal stops new export requests. Pending PNG results can still reach an activ
 except for `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom`. Subscribe to
 the corresponding sinks to handle those events.
 
-- `checkOrientation` defaults to `false`. Set it to `true` to enable EXIF orientation handling.
+- `checkOrientation` defaults to `false`. Cropper.js EXIF orientation handling requires
+  `checkOrientation: true` and at least one of `rotatable` or `scalable` to be enabled.
+  If both transforms are `false`, Cropper.js skips EXIF handling on mount and on
+  image replacement via `image$`, even with `checkOrientation: true`.
 - `wheelZoomRation` is a deprecated alias for `wheelZoomRatio`. The alias applies when `wheelZoomRatio` is omitted or `undefined`.

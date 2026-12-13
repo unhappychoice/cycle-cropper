@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { setImmediate, setTimeout } = require("node:timers/promises");
 const { mountImage, unmountImage } = require("./image-lifecycle.cjs");
-const Stream = require("xstream").default;
+const { default: Stream, MemoryStream } = require("xstream");
 
 const cropperModule = require.resolve("cropperjs");
 require(cropperModule);
@@ -68,6 +68,45 @@ test("replays the cropper only while its image is mounted", () => {
     assert.deepEqual(croppers, [firstCropper, secondCropper]);
     assert.deepEqual(mounted, [firstCropper, secondCropper]);
     assert.deepEqual(unmounted, [secondCropper]);
+});
+
+test("clears startWith replay after the cropper is unmounted", () => {
+    const { props$, sinks, croppers } = setup();
+    const initial = { cropper: null };
+    const started$ = sinks.cropper$.map(cropper => ({ cropper })).startWith(initial);
+    const listen = () => {
+        const values = [];
+        started$.addListener({ next: value => values.push(value) });
+        return values;
+    };
+
+    assert.ok(started$ instanceof MemoryStream);
+    const first = listen();
+    assert.deepEqual(first, [initial]);
+    assert.deepEqual(listen(), [initial]);
+
+    props$.shamefullySendNext({});
+    mountImage(sinks, {});
+    const firstCropper = croppers[0];
+    assert.deepEqual(first, [initial, { cropper: firstCropper }]);
+    assert.deepEqual(listen(), [{ cropper: firstCropper }]);
+
+    unmountImage(sinks);
+    assert.equal(firstCropper.destroyed, true);
+    const waiting = listen();
+    assert.deepEqual(waiting, []);
+
+    mountImage(sinks, {});
+    const secondCropper = croppers[1];
+    assert.notEqual(secondCropper, firstCropper);
+    assert.deepEqual(first, [initial, { cropper: firstCropper }, { cropper: secondCropper }]);
+    assert.deepEqual(waiting, [{ cropper: secondCropper }]);
+
+    sinks.dispose();
+    assert.deepEqual(listen(), []);
+    const afterDispose = [];
+    sinks.cropper$.startWith(null).addListener({ next: value => afterDispose.push(value) });
+    assert.deepEqual(afterDispose, [null]);
 });
 
 test("clears cropper and remembered map replay after imperative destruction", () => {
@@ -486,6 +525,38 @@ test("replays a taken cropper only while mounted and completes after two mounts"
     assert.equal(completions, 3);
 });
 
+test("drops only live croppers and clears remembered replay on unmount", () => {
+    const { props$, sinks, croppers } = setup();
+    const remembered$ = sinks.cropper$.drop(1).remember();
+    const listen = () => {
+        const values = [];
+        remembered$.addListener({ next: cropper => values.push(cropper) });
+        return values;
+    };
+
+    const first = listen();
+    props$.shamefullySendNext({});
+    mountImage(sinks, {});
+    assert.deepEqual(first, []);
+    unmountImage(sinks);
+
+    mountImage(sinks, {});
+    const secondCropper = croppers[1];
+    assert.deepEqual(first, [secondCropper]);
+    assert.deepEqual(listen(), [secondCropper]);
+
+    unmountImage(sinks);
+    assert.equal(secondCropper.destroyed, true);
+    const unmounted = listen();
+    assert.deepEqual(unmounted, []);
+
+    mountImage(sinks, {});
+    const thirdCropper = croppers[2];
+    assert.deepEqual(first, [secondCropper, thirdCropper]);
+    assert.deepEqual(unmounted, [thirdCropper]);
+    sinks.dispose();
+});
+
 test("replays a cropper before the stop signal only while mounted", () => {
     const { props$, sinks, croppers } = setup();
     const stop$ = Stream.create();
@@ -618,6 +689,32 @@ test("uses a null first props emission and resets options on a later mount", () 
     mountImage(sinks, {});
     assert.equal(croppers.at(-1).options.aspectRatio, undefined);
 });
+
+for (const [description, latestProps] of [
+    ["updated saved crop data", { data: { x: 20 } }],
+    ["defaults after null props", null]
+]) {
+    test(`uses ${description} when a deferred remount receives its first URL`, t => {
+        const { image$, props$, sinks, croppers } = setup();
+        t.after(() => sinks.dispose());
+        props$.shamefullySendNext({});
+        mountImage(sinks, {});
+        unmountImage(sinks);
+
+        const secondImage = {};
+        props$.shamefullySendNext({ data: { x: 10 }, aspectRatio: 2 });
+        mountImage(sinks, secondImage);
+        props$.shamefullySendNext(latestProps);
+        assert.equal(croppers.length, 1);
+
+        image$.shamefullySendNext("/first.png");
+        assert.equal(croppers.length, 2);
+        assert.equal(croppers[1].element, secondImage);
+        assert.equal(secondImage.src, "/first.png");
+        assert.deepEqual(croppers[1].options.data, latestProps?.data);
+        assert.equal(croppers[1].options.aspectRatio, undefined);
+    });
+}
 
 test("exports from the current cropper after remounting", async () => {
     const export$ = Stream.never();
