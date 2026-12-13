@@ -18,8 +18,7 @@ export const isReplacementReady = (cropper: Cropper): boolean => {
 };
 
 export const createCropper = (element: HTMLImageElement, options: CropperOptions, initialImage?: string) => {
-    const { checkOrientation, error, ready } = options;
-    const skipOrientation = checkOrientation && exceedsInlineJpegLimit(element.src || "");
+    const { error, ready } = options;
     let initialData = options.data;
     let appliedImage = initialImage;
     let replacementScheduled = false;
@@ -38,7 +37,6 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
 
     const cropperOptions: Cropper.Options = {
         ...options,
-        checkOrientation: skipOrientation ? false : checkOrientation,
         ready(this: HTMLImageElement, event) {
             if (appliedImage === initialImage) initialData = undefined;
             ready?.call(this, event);
@@ -76,7 +74,6 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         cropper = new ImageCropper(element, cropperOptions);
     }
 
-    if (skipOrientation) (cropper as CropperWithOptions).options.checkOrientation = checkOrientation;
     const setCanvasData = cropper.setCanvasData;
     cropper.setCanvasData = function (data) {
         // Cropper.js reads canvas data before checking readiness.
@@ -100,7 +97,9 @@ export const createCropper = (element: HTMLImageElement, options: CropperOptions
         const replaceInPlace = hasSameSize && !!instance.image;
         if (replaceInPlace) sameSizeReplacements.add(this);
         else sameSizeReplacements.delete(this);
-        const result = replaceInPlace ? replace.call(this, url, hasSameSize) : reloadImage(instance, replace, url);
+        const result = replaceInPlace
+            ? replace.call(this, url, hasSameSize)
+            : cancelSizing(instance, () => replace.call(this, url));
         // Cropper clears data in replace() before the asynchronous load builds the crop box.
         if (!replaceInPlace && url === initialImage && initialData) instance.options.data = initialData;
         appliedImage = url;
@@ -132,18 +131,6 @@ const guardGetData = (cropper: Cropper): void => {
             ? getData.call(this, rounded)
             : { x: 0, y: 0, width: 0, height: 0, rotate: 0, scaleX: 1, scaleY: 1 };
     };
-};
-
-const reloadImage = (cropper: CropperInstance, replace: Cropper["replace"], url: string): Cropper => {
-    const { checkOrientation } = cropper.options;
-    const skipOrientation = checkOrientation && exceedsInlineJpegLimit(url);
-    if (skipOrientation) cropper.options.checkOrientation = false;
-
-    try {
-        return cancelSizing(cropper, () => replace.call(cropper, url));
-    } finally {
-        if (skipOrientation) cropper.options.checkOrientation = checkOrientation;
-    }
 };
 
 const makeStopIdempotent = (instance: CropperInstance): void => {
@@ -218,6 +205,12 @@ const cancelSizing = <T>(cropper: Cropper, cancel: () => T): T => {
     }
 };
 
+const resolveImageUrl = (document: Document, url: string): string => {
+    const link = document.createElement("a");
+    link.href = url;
+    return link.href;
+};
+
 const NativeDOMCropper = DOMCropper as unknown as new (
     element: HTMLImageElement,
     options: Cropper.Options
@@ -231,17 +224,31 @@ class ImageCropper extends NativeDOMCropper {
 
     load(url: string): void {
         const { element, options } = this;
-        if (!options.checkOrientation || url.startsWith("data:") || (!options.rotatable && !options.scalable)) {
+        const { checkOrientation } = options;
+        if (!checkOrientation || (!options.rotatable && !options.scalable)) {
             super.load(url);
+            return;
+        }
+
+        const { ownerDocument } = element;
+        const resolvedUrl = url.startsWith("data:") ? url : resolveImageUrl(ownerDocument, url);
+        if (exceedsInlineJpegLimit(resolvedUrl)) {
+            options.checkOrientation = false;
+            try {
+                super.load(resolvedUrl);
+            } finally {
+                options.checkOrientation = checkOrientation;
+            }
+            return;
+        }
+
+        if (resolvedUrl.startsWith("data:")) {
+            super.load(resolvedUrl);
             return;
         }
 
         if (this.image) this.stop();
         // Use a separate image so a pending event from an earlier URL cannot authorize this load.
-        const { ownerDocument } = element;
-        const link = ownerDocument.createElement("a");
-        link.href = url;
-        const resolvedUrl = link.href;
         const original = ownerDocument.createElement("img");
         original.crossOrigin = element.crossOrigin;
         original.referrerPolicy = element.referrerPolicy;
