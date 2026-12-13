@@ -16,6 +16,7 @@ window.mountCropper = (preview, keyboard = false) => {
     let clicks = 0;
     original.addEventListener("click", () => clicks++);
     let readyCount = 0;
+    let errorCount = 0;
     let result;
     let sinks;
     let instance;
@@ -29,7 +30,8 @@ window.mountCropper = (preview, keyboard = false) => {
                     checkOrientation: Boolean(preview),
                     aspectRatio: keyboard ? 1 : undefined,
                     autoCrop: !keyboard,
-                    ready: () => readyCount++
+                    ready: () => readyCount++,
+                    error: () => errorCount++
                 }),
                 keyboard,
                 export$: keyboard ? DOM.select(".save").events("click") : export$
@@ -47,11 +49,19 @@ window.mountCropper = (preview, keyboard = false) => {
 
     window.cropperTest = {
         readyCount: () => readyCount,
+        errorCount: () => errorCount,
         crop: () => instance.getData(true),
-        exportPNG: () => export$.shamefullySendNext(null),
+        exportPNG: () => {
+            result = undefined;
+            export$.shamefullySendNext(null);
+        },
         result: () => result,
         replace: () => image$.shamefullySendNext(image("blue")),
         replaceImage: (url, direct) => (direct ? instance.replace(url) : image$.shamefullySendNext(url)),
+        replaceSameSize: url => {
+            instance.replace(url, true);
+        },
+        retry: url => image$.shamefullySendNext(url),
         replacementVisible: () => document.querySelector("#preview img")?.src === image("blue"),
         dispose: () => {
             sinks.dispose();

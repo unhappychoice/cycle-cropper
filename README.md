@@ -141,10 +141,14 @@ The current source also converts the deprecated `wheelZoomRation` alias to `whee
 
 The current `Props` type excludes the `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom` callbacks. The component exposes these events as the `crop$`, `cropEnd$`, `cropMove$`, `cropStart$`, and `zoom$` sinks.
 
-`checkOrientation` defaults to `false`. Set `checkOrientation: true` in `props$` to enable
-Cropper.js EXIF orientation handling. On mount and replacement of a remote image,
-the original URL must first load as an image under the Content Security Policy
-`img-src` directive. Cropper.js then reads EXIF metadata through a separate XMLHttpRequest governed by
+`checkOrientation` defaults to `false`. Cropper.js EXIF orientation handling requires
+`checkOrientation: true` in `props$` and at least one of `rotatable` or `scalable`
+to be enabled. If both transforms are `false`, Cropper.js skips EXIF handling
+on mount and on image replacement via `image$`, even with `checkOrientation: true`.
+
+With EXIF handling enabled, mounting or replacing a remote image first requires
+loading the original URL under the Content Security Policy `img-src` directive.
+Cropper.js then reads EXIF metadata through a separate XMLHttpRequest governed by
 `connect-src` and CORS. If the metadata requires an orientation change, Cropper.js
 renders a corrected `data:` URL, which also requires `img-src` to allow `data:`.
 
