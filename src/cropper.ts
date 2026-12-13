@@ -1,7 +1,7 @@
 import Cropper from "cropperjs";
 import { DOMCropper, reportCropperError } from "./dom-cropper";
 import type { CropperOptions } from "./options";
-import { boundOrientationRequest, exceedsInlineJpegLimit } from "./orientation";
+import { exceedsInlineJpegLimit, requestOrientation } from "./orientation";
 
 type CropperElement = HTMLImageElement & { cropper?: Cropper };
 
@@ -269,12 +269,17 @@ const NativeDOMCropper = DOMCropper as unknown as new (
     element: HTMLImageElement,
     options: Cropper.Options
 ) => CropperInstance & {
+    url: string;
+    reloading?: boolean;
+    clone(): void;
+    read(buffer: ArrayBuffer): void;
     load(url: string): void;
 };
 
 class ImageCropper extends NativeDOMCropper {
     // Cropper calls load() from its constructor.
     declare private originalLoad: HTMLImageElement | undefined;
+    declare private cancelOrientation: (() => void) | undefined;
 
     load(url: string): void {
         const { element, options } = this;
@@ -296,8 +301,7 @@ class ImageCropper extends NativeDOMCropper {
         original.onload = () => {
             this.cancelOriginalLoad();
             try {
-                super.load(resolvedUrl);
-                boundOrientationRequest(this);
+                this.loadOrientation(resolvedUrl);
             } catch (error) {
                 this.uncreate();
                 reportCropperError(element, options, error);
@@ -312,7 +316,48 @@ class ImageCropper extends NativeDOMCropper {
 
     uncreate(): void {
         this.cancelOriginalLoad();
+        if (this.cancelOrientation) {
+            this.cancelOrientation();
+            this.cancelOrientation = undefined;
+            this.reloading = false;
+        }
         super.uncreate();
+    }
+
+    private loadOrientation(url: string): void {
+        const { element, options } = this;
+        const requestUrl = new URL(url);
+        if (
+            options.checkCrossOrigin &&
+            element.crossOrigin &&
+            (requestUrl.protocol === "http:" || requestUrl.protocol === "https:") &&
+            requestUrl.origin !== element.ownerDocument.location?.origin
+        ) {
+            requestUrl.search += `${requestUrl.search ? "&" : "?"}timestamp=${Date.now()}`;
+        }
+
+        this.url = url;
+        this.imageData = {} as Cropper.ImageData;
+        if (typeof AbortController !== "function") {
+            this.clone();
+            return;
+        }
+        this.cancelOrientation = requestOrientation(
+            requestUrl.href,
+            element.crossOrigin === "use-credentials" ? "include" : "same-origin",
+            buffer => {
+                this.cancelOrientation = undefined;
+                this.reloading = false;
+                try {
+                    if (buffer) this.read(buffer);
+                    else this.clone();
+                } catch (error) {
+                    this.uncreate();
+                    reportCropperError(element, options, error);
+                }
+            }
+        );
+        this.reloading = true;
     }
 
     private cancelOriginalLoad(): void {
