@@ -22,6 +22,7 @@ export const model = (actions: Actions) => {
     const disposal$ = Stream.never<void>();
     const disposed$ = disposal$.take(1);
     const invalidated$ = Stream.never<typeof invalidated>();
+    let disposed = false;
     // Keep the mounted instance available even if an input error resets the fold.
     let mounted: State | undefined;
     const destroyMounted = () => {
@@ -44,8 +45,13 @@ export const model = (actions: Actions) => {
         .filter(image => !!image)
         .map<string | undefined>(image => image)
         .startWith(undefined);
+    const inputs$ = Stream.combine(image$, mount$);
+    const activeInputs$ = Stream.of(inputs$)
+        .map(inputs => (disposed ? Stream.empty() : inputs))
+        .flatten()
+        .endWhen(disposed$);
     const updates$ = Stream.merge(
-        Stream.combine(image$, mount$).endWhen(disposed$),
+        activeInputs$,
         disposed$.map(() => undefined),
         invalidated$
     );
@@ -54,7 +60,7 @@ export const model = (actions: Actions) => {
         .fold(
             ({ state, element: previousElement, hasMounted }, update) => {
                 if (update === invalidated) return { state: createState(), element: previousElement, hasMounted };
-                const [image, [element, firstProps] = []] = update ?? [];
+                const [image, [element, firstProps] = []] = (disposed ? undefined : update) ?? [];
                 if (element === previousElement) {
                     state.replaceImage?.(image);
                     return { state, element, hasMounted };
@@ -83,9 +89,12 @@ export const model = (actions: Actions) => {
 
     return {
         state$,
+        isDisposed: () => disposed,
         handleCropKey: (event: KeyboardEvent) => mounted?.handleCropKey(event),
         isMounted: (cropper: Cropper) => mounted?.cropper === cropper,
         dispose() {
+            if (disposed) return;
+            disposed = true;
             disposal$.shamefullySendNext();
             destroyMounted();
         }
