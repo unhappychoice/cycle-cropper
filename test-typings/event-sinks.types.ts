@@ -45,6 +45,30 @@ sinks.crop$.map(event => {
     return event.currentTarget?.cropper.getCropBoxData().width?.toFixed();
 });
 
+sinks.cropStart$.map(event => {
+    // @ts-expect-error The current target is only available during event dispatch.
+    event.currentTarget.cropper.getCropBoxData();
+    // @ts-expect-error Crop box geometry can be missing without a selection.
+    event.currentTarget?.cropper.getCropBoxData().width.toFixed();
+    return event.currentTarget?.cropper.getCropBoxData().width?.toFixed();
+});
+
+sinks.cropMove$.map(event => {
+    // @ts-expect-error The current target is only available during event dispatch.
+    event.currentTarget.cropper.getCropBoxData();
+    // @ts-expect-error Crop box geometry can be missing without a selection.
+    event.currentTarget?.cropper.getCropBoxData().width.toFixed();
+    return event.currentTarget?.cropper.getCropBoxData().width?.toFixed();
+});
+
+sinks.cropEnd$.map(event => {
+    // @ts-expect-error The current target is only available during event dispatch.
+    event.currentTarget.cropper.getCropBoxData();
+    // @ts-expect-error Crop box geometry can be missing without a selection.
+    event.currentTarget?.cropper.getCropBoxData().width.toFixed();
+    return event.currentTarget?.cropper.getCropBoxData().width?.toFixed();
+});
+
 sinks.zoom$.map(event => {
     // @ts-expect-error The current target is only available during event dispatch.
     event.currentTarget.cropper.getCropBoxData();

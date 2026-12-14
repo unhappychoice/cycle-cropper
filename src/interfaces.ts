@@ -16,8 +16,8 @@ export interface Sinks {
     cropper$: Stream<CropperInstance>;
     crop$: Stream<CropEvent>;
     cropEnd$: Stream<CropEndEvent>;
-    cropMove$: Stream<Cropper.CropMoveEvent>;
-    cropStart$: Stream<Cropper.CropStartEvent>;
+    cropMove$: Stream<CropMoveEvent>;
+    cropStart$: Stream<CropStartEvent>;
     zoom$: Stream<ZoomEvent>;
     exportResult$: Stream<ExportResult>;
 }
@@ -47,7 +47,16 @@ export interface CropEvent extends Omit<Cropper.CropEvent, "currentTarget" | "de
     detail: CropData;
 }
 
-export interface CropEndEvent extends Omit<Cropper.CropEndEvent, "detail"> {
+export interface CropStartEvent extends Omit<Cropper.CropStartEvent, "currentTarget"> {
+    currentTarget: CropperEventTarget;
+}
+
+export interface CropMoveEvent extends Omit<Cropper.CropMoveEvent, "currentTarget"> {
+    currentTarget: CropperEventTarget;
+}
+
+export interface CropEndEvent extends Omit<Cropper.CropEndEvent, "currentTarget" | "detail"> {
+    currentTarget: CropperEventTarget;
     detail: Omit<Cropper.CropEndEvent["detail"], "originalEvent"> & {
         originalEvent: Cropper.CropEndEvent["detail"]["originalEvent"] | FocusEvent;
     };

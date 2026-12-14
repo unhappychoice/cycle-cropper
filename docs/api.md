@@ -18,10 +18,16 @@ See the [public types](../src/interfaces.ts) for the TypeScript declarations.
 | `export$` | `Stream<unknown>` (optional) | Requests a PNG of the current crop. The emitted value is ignored. |
 | `keyboard` | `boolean` (optional) | Set to `true` to render a focusable, labeled crop control with instructions. |
 
-The first mount waits for the DOM driver to insert the image element and for the
-first `props$` emission.
-Later props emissions are saved for the next mount. Use `aspectRatio$` to change
-the aspect ratio while the image stays mounted.
+The first mount waits for the DOM driver to insert the image element and uses
+the first `props$` emission, even if more props arrive before the cropper is
+created. If the options include `data` to restore a saved crop, the component
+also waits for a nonempty URL on `image$` before creating the cropper and
+emitting it on `cropper$`. The saved crop applies to the initial image on that
+mount. A full replacement with a different URL starts without that saved crop.
+
+Subsequent mounts use the latest `props$` emission available when the cropper
+is created. Use `aspectRatio$` to change the aspect ratio while the image stays
+mounted.
 
 With keyboard controls enabled, Enter creates a selection if none exists.
 Arrow keys move it by 10 CSS pixels. Shift+Right or Shift+Down increases
@@ -37,11 +43,16 @@ only while focused and the current image is ready and enabled.
 | `DOM` | `Stream<VNode>` | Place this node in your app's DOM sink to render the cropper. |
 | `cropper$` | `Stream<CropperInstance>` | Emits the Cropper.js instance when it is created. Image loading can still be in progress. Before the first image URL arrives, `getData()` with default options returns `{ x: 0, y: 0, width: 0, height: 0, rotate: 0, scaleX: 1, scaleY: 1 }`. Once the image loads, it returns the actual crop data. |
 | `crop$` | `Stream<CropEvent>` | Crop updates. The `rotate`, `scaleX`, and `scaleY` detail fields depend on whether rotation and scaling are enabled. |
-| `cropStart$` | `Stream<Cropper.CropStartEvent>` | Start of a crop interaction. |
-| `cropMove$` | `Stream<Cropper.CropMoveEvent>` | Movement during a crop interaction. |
+| `cropStart$` | `Stream<CropStartEvent>` | Start of a crop interaction. |
+| `cropMove$` | `Stream<CropMoveEvent>` | Movement during a crop interaction. |
 | `cropEnd$` | `Stream<CropEndEvent>` | End of a crop interaction, including when the window loses focus during a drag. |
 | `zoom$` | `Stream<ZoomEvent>` | Zoom events. Programmatic zoom can emit a detail with `originalEvent` set to `undefined`. |
 | `exportResult$` | `Stream<ExportResult>` | Consume this stream to process export requests and receive results as they finish. |
+
+`cropStart$`, `cropMove$`, and `cropEnd$` forward the original DOM events.
+Their `currentTarget` exposes a `CropperInstance` during dispatch and can be
+`null` outside dispatch. Guard the target and any optional geometry fields,
+for example with `event.currentTarget?.cropper.getCropBoxData().width?.toFixed()`.
 
 When window blur ends a drag, `detail.originalEvent` is the original
 `FocusEvent`. Use `originalEvent instanceof FocusEvent` to narrow the type
