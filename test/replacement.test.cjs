@@ -2248,11 +2248,14 @@ test("keeps a fallback requested by a mounted image error when the probe also fa
     assert.equal(ready.mock.callCount(), 2);
 });
 
-for (const { url, status, headers } of [
-    { url: "blob:null/oriented", status: 200, headers: {} },
-    { url: "https://example.test/oriented.jpg", status: 404, headers: { "content-type": "image/jpeg" } }
+for (const { url, status, contentType, rotation } of [
+    { url: "blob:null/oriented", status: 200, rotation: 90 },
+    { url: "https://example.test/oriented.jpg", status: 404, contentType: "image/jpeg", rotation: 90 },
+    { url: "https://example.test/oriented.jpg", status: 200, contentType: "Image/JPEG", rotation: 90 },
+    { url: "https://example.test/oriented.jpg", status: 200, contentType: "image/jpeg; profile=test", rotation: 90 },
+    { url: "https://example.test/oriented.jpg", status: 200, contentType: "image/png", rotation: undefined }
 ]) {
-    test(`corrects EXIF orientation for ${url} with status ${status}`, async t => {
+    test(`applies EXIF rotation ${rotation ?? "fallback"} for ${url} with status ${status} and type ${contentType}`, async t => {
         const { element, cropper, finishImageLoad, finishOriginalLoad, requests } = setupOrientationRequests(t, {
             initialImage: url,
             loadOriginal: false
@@ -2271,12 +2274,16 @@ for (const { url, status, headers } of [
                     controller.close();
                 }
             }),
-            { status, headers }
+            { status, headers: contentType ? { "content-type": contentType } : {} }
         );
         await setImmediate();
 
-        assert.equal(cropper.imageData.rotate, 90);
-        assert.match(cropper.image.src, /^data:image\/jpeg;base64,/);
+        assert.equal(cropper.imageData.rotate, rotation);
+        if (rotation === undefined) {
+            assert.equal(cropper.image.src.replace(/\?timestamp=\d+$/, ""), url);
+        } else {
+            assert.match(cropper.image.src, /^data:image\/jpeg;base64,/);
+        }
         finishImageLoad();
     });
 }
