@@ -4,6 +4,7 @@ const { createServer } = require("node:http");
 const { once } = require("node:events");
 const { join } = require("node:path");
 const { test } = require("node:test");
+const { createCanvas } = require("@napi-rs/canvas");
 const { build } = require("esbuild");
 const { chromium } = require("playwright");
 
@@ -76,6 +77,7 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
             assert.equal(await page.evaluate(() => window.cropperTest.replacementVisible()), true);
             await verifySameSizeRecovery(page);
             await verifyInlineJpegReplacements(page);
+            await verifyFailedExifRequest(page);
         }
         assert.equal(await page.evaluate(() => window.cropperTest.dispose()), true);
         assert.deepEqual(await page.evaluate(() => window.violations), []);
@@ -83,6 +85,31 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
         await page.close();
     }
 });
+
+async function verifyFailedExifRequest(page) {
+    const path = "/photo.jpg";
+    const original = createCanvas(160, 120).toBuffer("image/jpeg");
+    const placeholder = createCanvas(32, 24).toBuffer("image/jpeg");
+    const exif = Buffer.from("ffe100224578696600004d4d002a00000008000101120003000000010006000000000000", "hex");
+    const oriented = Buffer.concat([placeholder.subarray(0, 2), exif, placeholder.subarray(2)]);
+    await page.route(`**${path}`, route => {
+        const metadata = route.request().resourceType() === "fetch";
+        return route.fulfill({
+            status: metadata ? 403 : 200,
+            contentType: "image/jpeg",
+            body: metadata ? oriented : original
+        });
+    });
+    const readyCount = await page.evaluate(() => window.cropperTest.readyCount());
+    const metadataResponse = page.waitForResponse(
+        response => response.url().endsWith(path) && response.status() === 403
+    );
+    await page.evaluate(url => window.cropperTest.replaceImage(url, false), path);
+    await metadataResponse;
+    await page.waitForFunction(count => window.cropperTest.readyCount() === count, readyCount + 1);
+    const image = page.locator("#preview img");
+    assert.equal(await image.getAttribute("src"), new URL(path, page.url()).href);
+}
 
 async function verifySameSizeRecovery(page) {
     const path = "/retry.svg";

@@ -32,6 +32,7 @@ const readOrientation = async (
     signal: AbortSignal
 ): Promise<ArrayBuffer | undefined> => {
     const response = await fetch(url, { credentials, signal });
+    if (!response.ok) return;
     if (!response.body || (!url.startsWith("blob:") && response.headers.get("content-type") !== "image/jpeg")) return;
 
     const reader = response.body.getReader();

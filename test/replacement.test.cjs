@@ -2250,9 +2250,10 @@ test("keeps a fallback requested by a mounted image error when the probe also fa
 
 for (const { url, status, headers } of [
     { url: "blob:null/oriented", status: 200, headers: {} },
-    { url: "https://example.test/oriented.jpg", status: 404, headers: { "content-type": "image/jpeg" } }
+    { url: "https://example.test/oriented.jpg", status: 200, headers: { "content-type": "image/jpeg" } },
+    { url: "https://example.test/oriented.jpg", status: 403, headers: { "content-type": "image/jpeg" } }
 ]) {
-    test(`corrects EXIF orientation for ${url} with status ${status}`, async t => {
+    test(`loads ${url} after an EXIF response with status ${status}`, async t => {
         const { element, cropper, finishImageLoad, finishOriginalLoad, requests } = setupOrientationRequests(t, {
             initialImage: url,
             loadOriginal: false
@@ -2275,9 +2276,15 @@ for (const { url, status, headers } of [
         );
         await setImmediate();
 
-        assert.equal(cropper.imageData.rotate, 90);
-        assert.match(cropper.image.src, /^data:image\/jpeg;base64,/);
         finishImageLoad();
+        if (status === 403) {
+            const original = new URL(cropper.image.src);
+            original.searchParams.delete("timestamp");
+            assert.equal(original.href, url);
+        } else {
+            assert.equal(cropper.imageData.rotate, 90);
+            assert.match(cropper.image.src, /^data:image\/jpeg;base64,/);
+        }
     });
 }
 
