@@ -34,10 +34,7 @@ jobs:
       - run: npm pack --pack-destination "$RUNNER_TEMP"
       - name: Generate release notes
         run: |
-          range=HEAD
-          if previous_tag=$(git describe --tags --first-parent --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null); then
-            range="$previous_tag..HEAD"
-          fi
+          range=$(node .github/scripts/release-range.cjs)
 
           {
             printf '# %s\n\n' "$GITHUB_REF_NAME"

@@ -20,6 +20,7 @@ window.mountCropper = (preview, keyboard = false, checkOrientation = Boolean(pre
     let result;
     let sinks;
     let instance;
+    let renderCount = 0;
     const dispose = run(
         ({ DOM }) => {
             sinks = CropperComponent({
@@ -50,6 +51,14 @@ window.mountCropper = (preview, keyboard = false, checkOrientation = Boolean(pre
     window.cropperTest = {
         readyCount: () => readyCount,
         errorCount: () => errorCount,
+        renderCount: () => renderCount,
+        trackRenders: () => {
+            const render = instance.render.bind(instance);
+            instance.render = () => {
+                renderCount++;
+                render();
+            };
+        },
         crop: () => instance.getData(true),
         exportPNG: () => {
             result = undefined;

@@ -20,8 +20,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const imageElement$ = Stream.never<HTMLImageElement | undefined>();
     const actions = intent(sources, imageElement$.startWith(undefined));
     const disposed$ = Stream.never<void>();
-    let disposed = false;
-    const { state$, isMounted, handleCropKey, dispose: disposeModel } = model(actions);
+    const { state$, isDisposed, isMounted, handleCropKey, dispose: disposeModel } = model(actions);
     const vdom$ = view(
         imageSelector,
         element => imageElement$.shamefullySendNext(element),
@@ -37,7 +36,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
                 cropper === undefined ? undefined : { value: cropper, isCurrent: () => isMounted(cropper) }
             )
             .remember(),
-        () => disposed
+        isDisposed
     );
     const crop$ = state$
         .filter(currentState)
@@ -63,11 +62,11 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const exports$ = (sources.export$ || Stream.empty())
         .endWhen(disposed$)
         .compose(sampleCombine(state$.filter(currentState)))
-        .filter(() => !disposed)
+        .filter(() => !isDisposed())
         .map(([, state]) => exportCrop(state.cropper));
     // Deliver results only to the subscription cycle that accepted each request.
     const exportResult$ = Stream.of(exports$)
-        .map(requests$ => (disposed ? Stream.empty<ExportResult>() : flattenConcurrently(requests$)))
+        .map(requests$ => (isDisposed() ? Stream.empty<ExportResult>() : flattenConcurrently(requests$)))
         .flatten();
 
     const disconnectAspectRatio =
@@ -75,9 +74,9 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     state$.addListener({});
 
     const dispose = () => {
-        disposed = true;
-        disconnectAspectRatio?.();
+        if (isDisposed()) return;
         disposeModel();
+        disconnectAspectRatio?.();
         disposed$.shamefullySendNext();
     };
 

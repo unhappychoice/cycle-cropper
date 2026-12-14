@@ -2263,11 +2263,14 @@ test("keeps a fallback requested by a mounted image error when the probe also fa
     assert.equal(ready.mock.callCount(), 2);
 });
 
-for (const { url, status, headers } of [
-    { url: "blob:null/oriented", status: 200, headers: {} },
-    { url: "https://example.test/oriented.jpg", status: 404, headers: { "content-type": "image/jpeg" } }
+for (const { url, status, contentType, rotation } of [
+    { url: "blob:null/oriented", status: 200, rotation: 90 },
+    { url: "https://example.test/oriented.jpg", status: 404, contentType: "image/jpeg", rotation: 90 },
+    { url: "https://example.test/oriented.jpg", status: 200, contentType: "Image/JPEG", rotation: 90 },
+    { url: "https://example.test/oriented.jpg", status: 200, contentType: "image/jpeg; profile=test", rotation: 90 },
+    { url: "https://example.test/oriented.jpg", status: 200, contentType: "image/png", rotation: undefined }
 ]) {
-    test(`corrects EXIF orientation for ${url} with status ${status}`, async t => {
+    test(`applies EXIF rotation ${rotation ?? "fallback"} for ${url} with status ${status} and type ${contentType}`, async t => {
         const { element, cropper, finishImageLoad, finishOriginalLoad, requests } = setupOrientationRequests(t, {
             initialImage: url,
             loadOriginal: false
@@ -2286,12 +2289,16 @@ for (const { url, status, headers } of [
                     controller.close();
                 }
             }),
-            { status, headers }
+            { status, headers: contentType ? { "content-type": contentType } : {} }
         );
         await setImmediate();
 
-        assert.equal(cropper.imageData.rotate, 90);
-        assert.match(cropper.image.src, /^data:image\/jpeg;base64,/);
+        assert.equal(cropper.imageData.rotate, rotation);
+        if (rotation === undefined) {
+            assert.equal(cropper.image.src.replace(/\?timestamp=\d+$/, ""), url);
+        } else {
+            assert.match(cropper.image.src, /^data:image\/jpeg;base64,/);
+        }
         finishImageLoad();
     });
 }
@@ -2414,6 +2421,32 @@ test("times out stalled orientation requests and cancels superseded requests", a
         [...document.images].map(image => new URL(image.src).pathname),
         ["/recovered.jpg", "/recovered.jpg", "/recovered.jpg"]
     );
+});
+
+test("loads the original JPEG when reading its EXIF response body fails", async t => {
+    const { cropper, error, finishImageLoad, ready, requests } = setupOrientationRequests(t);
+    const jpegHeader = Buffer.from(
+        "ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000",
+        "hex"
+    );
+    let bodyController;
+    const body = new ReadableStream({
+        start(controller) {
+            bodyController = controller;
+            controller.enqueue(jpegHeader);
+        }
+    });
+    requests[0].respond(body, { headers: { "content-type": "image/jpeg" } });
+    await setImmediate();
+    assert.equal(ready.mock.callCount(), 0);
+
+    bodyController.error(new TypeError("Response body interrupted"));
+    await setImmediate();
+
+    assert.equal(new URL(cropper.image.src).pathname, "/initial.jpg");
+    finishImageLoad();
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(error.mock.callCount(), 0);
 });
 
 test("bounds decoded EXIF bytes even when the encoded Content-Length is smaller", async t => {

@@ -719,6 +719,47 @@ test("disposing a cropper releases its shared image subscription", async t => {
     );
 });
 
+for (const failedInput of ["image$", "props$"]) {
+    for (const sink of ["cropper$", "crop$"]) {
+        test(`disposal after an error from ${failedInput} prevents restart through ${sink}`, async t => {
+            const startImage = t.mock.fn();
+            const startProps = t.mock.fn();
+            const image$ = Stream.create({ start: startImage, stop() {} });
+            const props$ = Stream.create({ start: startProps, stop() {} });
+            const { element, sinks } = setup(props$, undefined, image$);
+            const errors = [];
+            sinks[sink].addListener({ error: error => errors.push(error) });
+            props$.shamefullySendNext({});
+            mountImage(sinks, element);
+            image$.shamefullySendNext("initial.png");
+            assert.ok(element.cropper instanceof Cropper);
+            const destroy = t.mock.method(element.cropper, "destroy");
+            const init = t.mock.method(Cropper.prototype, "init");
+
+            const error = new Error("Input failed");
+            (failedInput === "image$" ? image$ : props$).shamefullySendError(error);
+            assert.deepEqual(errors, [error]);
+            await setTimeout(0);
+
+            sinks.dispose();
+            sinks.dispose();
+            const values = capture(sinks[sink]);
+            const newElement = { tagName: "IMG", getAttribute: () => null };
+            mountImage(sinks, newElement);
+            props$.shamefullySendNext({ aspectRatio: 2 });
+            image$.shamefullySendNext("replacement.png");
+
+            assert.equal(destroy.mock.callCount(), 1);
+            assert.equal(element.cropper, undefined);
+            assert.equal(init.mock.callCount(), 0);
+            assert.equal(newElement.cropper, undefined);
+            assert.deepEqual(values, []);
+            assert.equal(startImage.mock.callCount(), 1);
+            assert.equal(startProps.mock.callCount(), 1);
+        });
+    }
+}
+
 test("initializes the current image when props arrive after the image mounts", () => {
     const props$ = Stream.never();
     const image$ = Stream.never();

@@ -31,10 +31,8 @@ test("replacement image requests inherit the mounted image referrer policy", { t
             })
             .end(jpeg);
     });
-    const appOrigin = await serveApp(t, { "Referrer-Policy": "unsafe-url" });
-    const appUrl = appOrigin + "/cropper";
-    const browser = await chromium.launch();
-    t.after(() => browser.close());
+    const { browser, url } = await startBrowser(t, { "Referrer-Policy": "unsafe-url" });
+    const appUrl = url + "/cropper";
     for (const checkOrientation of [true, false]) {
         for (const policy of ["no-referrer", undefined]) {
             const page = await browser.newPage();
@@ -89,14 +87,19 @@ test("replacement image requests inherit the mounted image referrer policy", { t
     }
 });
 
-async function serveApp(t, headers) {
+async function startBrowser(
+    t,
+    headers = {
+        "Content-Security-Policy": "require-trusted-types-for 'script'; trusted-types 'none'"
+    }
+) {
     const { outputFiles } = await build({
         entryPoints: [join(__dirname, "fixtures/trusted-types.cjs")],
         bundle: true,
         write: false
     });
     const css = readFileSync(require.resolve("cropperjs/dist/cropper.css"));
-    return listen(t, (request, response) => {
+    const url = await listen(t, (request, response) => {
         if (request.url === "/app.js") {
             response.writeHead(200, { "Content-Type": "application/javascript" }).end(outputFiles[0].contents);
         } else if (request.url === "/cropper.css") {
@@ -105,6 +108,9 @@ async function serveApp(t, headers) {
             response.writeHead(200, { "Content-Type": "text/html", ...headers }).end(html);
         }
     });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    return { browser, url };
 }
 
 async function listen(t, handler) {
@@ -116,11 +122,7 @@ async function listen(t, handler) {
 }
 
 test("mounts, exports, replaces and restores previews with Trusted Types enforced", { timeout: 30000 }, async t => {
-    const url = await serveApp(t, {
-        "Content-Security-Policy": "require-trusted-types-for 'script'; trusted-types 'none'"
-    });
-    const browser = await chromium.launch();
-    t.after(() => browser.close());
+    const { browser, url } = await startBrowser(t);
     for (const [preview, keyboard] of [
         [undefined, false],
         ["#preview", false],
@@ -164,6 +166,48 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
         await page.close();
     }
 });
+
+test(
+    "resizes an auto-height wrapper when a media query changes the source image height",
+    { timeout: 30000 },
+    async t => {
+        const { browser, url } = await startBrowser(t);
+        const page = await browser.newPage({ viewport: { width: 600, height: 480 } });
+        await page.goto(url);
+        await page.addStyleTag({
+            content: `
+            #app .cropper-container:has(> img) { width: 320px; }
+            #app .cropper-container > img { display: block; width: 320px; height: 200px; }
+            @media (min-width: 800px) {
+                #app .cropper-container > img { height: 300px; }
+            }
+        `
+        });
+        const generated = page.locator(".cropper-container .cropper-container");
+        const dimensions = () => generated.evaluate(element => [element.offsetWidth, element.offsetHeight]);
+        await page.evaluate(() => window.mountCropper());
+        await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+        assert.deepEqual(await dimensions(), [320, 200]);
+
+        await page.evaluate(() => {
+            window.cropperTest.trackRenders();
+            window.resized = new Promise(resolve => window.addEventListener("resize", resolve, { once: true }));
+        });
+        await page.setViewportSize({ width: 900, height: 480 });
+        await page.evaluate(async () => {
+            await window.resized;
+        });
+        assert.deepEqual(await dimensions(), [320, 300]);
+        assert.equal(await page.evaluate(() => window.cropperTest.renderCount()), 1);
+
+        const renderCount = await page.evaluate(() => {
+            window.dispatchEvent(new Event("resize"));
+            window.dispatchEvent(new Event("resize"));
+            return window.cropperTest.renderCount();
+        });
+        assert.equal(renderCount, 1);
+    }
+);
 
 async function verifySameSizeRecovery(page) {
     const path = "/retry.svg";
