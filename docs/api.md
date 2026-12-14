@@ -18,10 +18,16 @@ See the [public types](../src/interfaces.ts) for the TypeScript declarations.
 | `export$` | `Stream<unknown>` (optional) | Requests a PNG of the current crop. The emitted value is ignored. |
 | `keyboard` | `boolean` (optional) | Set to `true` to render a focusable, labeled crop control with instructions. |
 
-The first mount waits for the DOM driver to insert the image element and for the
-first `props$` emission.
-Later props emissions are saved for the next mount. Use `aspectRatio$` to change
-the aspect ratio while the image stays mounted.
+The first mount waits for the DOM driver to insert the image element and uses
+the first `props$` emission, even if more props arrive before the cropper is
+created. If the options include `data` to restore a saved crop, the component
+also waits for a nonempty URL on `image$` before creating the cropper and
+emitting it on `cropper$`. The saved crop applies to the initial image on that
+mount. A full replacement with a different URL starts without that saved crop.
+
+Subsequent mounts use the latest `props$` emission available when the cropper
+is created. Use `aspectRatio$` to change the aspect ratio while the image stays
+mounted.
 
 With keyboard controls enabled, Enter creates a selection if none exists.
 Arrow keys move it by 10 CSS pixels. Shift+Right or Shift+Down increases
