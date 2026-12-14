@@ -3,7 +3,7 @@ import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, isReplacementReady } from "./cropper";
 import { Actions } from "./intent";
-import { CropEndEvent, CropEvent, Props, Sinks, ZoomEvent } from "./interfaces";
+import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, Props, Sinks, ZoomEvent } from "./interfaces";
 import { handleCropKey, KeyboardCropper } from "./keyboard";
 import { CropperOptions, toCropperOptions } from "./options";
 
@@ -95,8 +95,8 @@ export const model = (actions: Actions) => {
 const createState = (element?: HTMLImageElement, props?: Props, image?: string, onDestroy?: () => void): State => {
     const crop$ = Stream.never<CropEvent>();
     const cropEnd$ = Stream.never<CropEndEvent>();
-    const cropMove$ = Stream.never<Cropper.CropMoveEvent>();
-    const cropStart$ = Stream.never<Cropper.CropStartEvent>();
+    const cropMove$ = Stream.never<CropMoveEvent>();
+    const cropStart$ = Stream.never<CropStartEvent>();
     const zoom$ = Stream.never<ZoomEvent>();
 
     let cropper: (KeyboardCropper & { ready: boolean; disabled: boolean }) | undefined;
@@ -131,8 +131,8 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         emit(crop$, e);
     };
     const cropend = (e: CropEndEvent) => cropEnd$.shamefullySendNext(e);
-    const cropmove = (e: Cropper.CropMoveEvent) => emit(cropMove$, e);
-    const cropstart = (e: Cropper.CropStartEvent) => emit(cropStart$, e);
+    const cropmove = (e: CropMoveEvent) => emit(cropMove$, e);
+    const cropstart = (e: CropStartEvent) => emit(cropStart$, e);
     const zoom = (e: ZoomEvent) => emit(zoom$, e);
 
     const cropperOptions = toCropperOptions(props);
