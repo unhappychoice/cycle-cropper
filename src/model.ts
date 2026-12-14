@@ -3,7 +3,7 @@ import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, isReplacementReady } from "./cropper";
 import { Actions } from "./intent";
-import { CropEndEvent, CropEvent, Props, Sinks, ZoomEvent } from "./interfaces";
+import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, Props, Sinks, ZoomEvent } from "./interfaces";
 import { handleCropKey, KeyboardCropper } from "./keyboard";
 import { CropperOptions, toCropperOptions } from "./options";
 
@@ -22,6 +22,7 @@ export const model = (actions: Actions) => {
     const disposal$ = Stream.never<void>();
     const disposed$ = disposal$.take(1);
     const invalidated$ = Stream.never<typeof invalidated>();
+    let disposed = false;
     // Keep the mounted instance available even if an input error resets the fold.
     let mounted: State | undefined;
     const destroyMounted = () => {
@@ -44,8 +45,13 @@ export const model = (actions: Actions) => {
         .filter(image => !!image)
         .map<string | undefined>(image => image)
         .startWith(undefined);
+    const inputs$ = Stream.combine(image$, mount$);
+    const activeInputs$ = Stream.of(inputs$)
+        .map(inputs => (disposed ? Stream.empty() : inputs))
+        .flatten()
+        .endWhen(disposed$);
     const updates$ = Stream.merge(
-        Stream.combine(image$, mount$).endWhen(disposed$),
+        activeInputs$,
         disposed$.map(() => undefined),
         invalidated$
     );
@@ -54,7 +60,7 @@ export const model = (actions: Actions) => {
         .fold(
             ({ state, element: previousElement, hasMounted }, update) => {
                 if (update === invalidated) return { state: createState(), element: previousElement, hasMounted };
-                const [image, [element, firstProps] = []] = update ?? [];
+                const [image, [element, firstProps] = []] = (disposed ? undefined : update) ?? [];
                 if (element === previousElement) {
                     state.replaceImage?.(image);
                     return { state, element, hasMounted };
@@ -83,9 +89,12 @@ export const model = (actions: Actions) => {
 
     return {
         state$,
+        isDisposed: () => disposed,
         handleCropKey: (event: KeyboardEvent) => mounted?.handleCropKey(event),
         isMounted: (cropper: Cropper) => mounted?.cropper === cropper,
         dispose() {
+            if (disposed) return;
+            disposed = true;
             disposal$.shamefullySendNext();
             destroyMounted();
         }
@@ -95,8 +104,8 @@ export const model = (actions: Actions) => {
 const createState = (element?: HTMLImageElement, props?: Props, image?: string, onDestroy?: () => void): State => {
     const crop$ = Stream.never<CropEvent>();
     const cropEnd$ = Stream.never<CropEndEvent>();
-    const cropMove$ = Stream.never<Cropper.CropMoveEvent>();
-    const cropStart$ = Stream.never<Cropper.CropStartEvent>();
+    const cropMove$ = Stream.never<CropMoveEvent>();
+    const cropStart$ = Stream.never<CropStartEvent>();
     const zoom$ = Stream.never<ZoomEvent>();
 
     let cropper: (KeyboardCropper & { ready: boolean; disabled: boolean }) | undefined;
@@ -131,8 +140,8 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         emit(crop$, e);
     };
     const cropend = (e: CropEndEvent) => emit(cropEnd$, e);
-    const cropmove = (e: Cropper.CropMoveEvent) => emit(cropMove$, e);
-    const cropstart = (e: Cropper.CropStartEvent) => emit(cropStart$, e);
+    const cropmove = (e: CropMoveEvent) => emit(cropMove$, e);
+    const cropstart = (e: CropStartEvent) => emit(cropStart$, e);
     const zoom = (e: ZoomEvent) => emit(zoom$, e);
 
     const cropperOptions = toCropperOptions(props);
