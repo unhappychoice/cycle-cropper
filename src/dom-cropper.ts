@@ -62,17 +62,10 @@ export class DOMCropper extends Cropper {
     }
 
     initContainer(): void {
-        const { cropper, element } = this;
-        cropper.classList.add("cropper-hidden");
-        element.classList.remove("cropper-hidden");
-
         this.containerData = this.measureContainer();
         const { width, height } = this.containerData;
-        cropper.style.width = `${width}px`;
-        cropper.style.height = `${height}px`;
-
-        element.classList.add("cropper-hidden");
-        cropper.classList.remove("cropper-hidden");
+        this.cropper.style.width = `${width}px`;
+        this.cropper.style.height = `${height}px`;
     }
 
     resize(): void {
@@ -115,11 +108,18 @@ export class DOMCropper extends Cropper {
     }
 
     private measureContainer(): Cropper.ContainerData {
-        const { container, options } = this;
-        return {
-            width: effectiveSize(container.offsetWidth, options.minContainerWidth, 200),
-            height: effectiveSize(container.offsetHeight, options.minContainerHeight, 100)
-        };
+        const { container, cropper, element, options } = this;
+        cropper.classList.add("cropper-hidden");
+        element.classList.remove("cropper-hidden");
+        try {
+            return {
+                width: effectiveSize(container.offsetWidth, options.minContainerWidth, 200),
+                height: effectiveSize(container.offsetHeight, options.minContainerHeight, 100)
+            };
+        } finally {
+            element.classList.add("cropper-hidden");
+            cropper.classList.remove("cropper-hidden");
+        }
     }
 
     private finishBuild(): void {
