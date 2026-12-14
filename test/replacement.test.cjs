@@ -896,9 +896,7 @@ test("forwards the original window blur event when it ends a crop handle drag", 
     const ends = t.mock.fn();
     sinks.cropStart$.addListener({ next: starts });
     sinks.cropEnd$.addListener({ next: ends });
-    const handle = cropper.cropBox.querySelector('[data-cropper-action="se"]');
-    assert.ok(handle);
-    handle.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true, cancelable: true, buttons: 1 }));
+    startCropHandleDrag(window, cropper);
     assert.equal(starts.mock.callCount(), 1);
     assert.equal(ends.mock.callCount(), 0);
 
@@ -906,6 +904,77 @@ test("forwards the original window blur event when it ends a crop handle drag", 
     window.dispatchEvent(blur);
     assert.equal(ends.mock.callCount(), 1);
     assert.strictEqual(ends.mock.calls[0].arguments[0].detail.originalEvent, blur);
+});
+
+function startCropHandleDrag(window, cropper) {
+    const handle = cropper.cropBox.querySelector('[data-cropper-action="se"]');
+    assert.ok(handle);
+    handle.dispatchEvent(cropPointerDown(window));
+}
+
+const endCropHandleDrag = {
+    "pointer release": window => window.document.dispatchEvent(new window.PointerEvent("pointerup")),
+    "window blur": window => window.dispatchEvent(new window.FocusEvent("blur"))
+};
+
+Object.entries(endCropHandleDrag).forEach(([gestureEnd, endDrag]) => {
+    test(`defers a crop-end ratio selection on ${gestureEnd} until all listeners see the ending crop`, t => {
+        const aspectRatio$ = Stream.never();
+        const { window, sinks, currentCropper } = setup(t, undefined, {
+            initialImage: "first.png",
+            autoCrop: true,
+            aspectRatio: 1,
+            aspectRatio$
+        });
+        t.after(() => sinks.dispose());
+        const cropper = currentCropper();
+        finishLoading(window, cropper, 320);
+        startCropHandleDrag(window, cropper);
+
+        const liveRatio = () => {
+            const { width, height } = cropper.getCropBoxData();
+            return width / height;
+        };
+        const notifications = [];
+        sinks.crop$.addListener({ next: () => notifications.push(["crop", liveRatio()]) });
+        sinks.cropEnd$.addListener({ next: () => aspectRatio$.shamefullySendNext(2) });
+        sinks.cropEnd$.addListener({ next: () => notifications.push(["cropend", liveRatio()]) });
+
+        endDrag(window);
+
+        assert.deepEqual(notifications, [
+            ["cropend", 1],
+            ["crop", 2]
+        ]);
+        assert.equal(liveRatio(), 2);
+    });
+
+    test(`defers a crop-end replacement on ${gestureEnd} until all listeners see the ending crop`, async t => {
+        const { window, element, sinks, currentCropper } = setup(t, undefined, {
+            initialImage: "first.png",
+            autoCrop: true
+        });
+        t.after(() => sinks.dispose());
+        const cropper = currentCropper();
+        finishLoading(window, cropper, 320);
+        startCropHandleDrag(window, cropper);
+
+        const endingBox = cropper.getCropBoxData();
+        assert.ok(endingBox.width > 0);
+        const observedBoxes = [];
+        sinks.cropEnd$.addListener({ next: () => cropper.replace("second.png") });
+        sinks.cropEnd$.addListener({ next: () => observedBoxes.push(cropper.getCropBoxData()) });
+
+        endDrag(window);
+
+        assert.deepEqual(observedBoxes, [endingBox]);
+        assert.equal(element.getAttribute("src"), "first.png");
+        await setTimeout(0);
+        assert.equal(element.getAttribute("src"), "second.png");
+        finishLoading(window, cropper, 640);
+        assert.equal(cropper.ready, true);
+        assert.equal(cropper.getImageData().naturalWidth, 640);
+    });
 });
 
 const firstDragReplacements = {
