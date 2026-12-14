@@ -12,6 +12,10 @@ export class DOMCropper extends Cropper {
     declare options: Required<Pick<Cropper.Options, "viewMode" | "dragMode" | "aspectRatio" | "initialAspectRatio">> &
         Cropper.Options;
     declare image: HTMLImageElement;
+    declare sizingImage: HTMLImageElement;
+    declare sizing: boolean;
+    declare imageData: Cropper.ImageData;
+    declare initialImageData: Cropper.ImageData;
     declare sized: boolean;
     declare ready: boolean;
     declare container: HTMLElement;
@@ -35,6 +39,64 @@ export class DOMCropper extends Cropper {
 
     get previews(): PreviewElement[] {
         return this.attachedPreviews?.filter(element => ownsPreview(element, this)) ?? [];
+    }
+
+    // These Cropper.js 1.7.0 hooks set the policy before each image starts loading.
+    clone(): void {
+        const { element, options, url } = this;
+        const location = element.ownerDocument.location;
+        const origin = url.match(/^(\w+:)\/\/([^:/?#]*):?(\d*)/i);
+        const crossOriginRequest =
+            options.checkCrossOrigin &&
+            origin &&
+            (origin[1] !== location.protocol || origin[2] !== location.hostname || origin[3] !== location.port);
+        this.crossOrigin = element.crossOrigin || (crossOriginRequest ? "anonymous" : "");
+        this.crossOriginUrl = crossOriginRequest ? timestampUrl(url) : url;
+
+        const image = this.createDerivedImage(element.alt || "The image to crop", this.crossOrigin);
+        this.image = image;
+        image.onload = this.start.bind(this);
+        if (typeof options.error === "function")
+            element.addEventListener("error", options.error as EventListener, { once: true });
+        image.onerror = error => {
+            element.dispatchEvent(new CustomEvent("error", { detail: error, bubbles: true, cancelable: true }));
+            this.stop();
+        };
+        image.classList.add("cropper-hide");
+        image.src = this.crossOriginUrl;
+        element.parentNode!.insertBefore(image, element.nextSibling);
+    }
+
+    start(): void {
+        const { image, element } = this;
+        image.onload = null;
+        image.onerror = null;
+        this.sizing = true;
+
+        const document = element.ownerDocument;
+        const isIOSWebKit = /(?:iPad|iPhone|iPod).*?AppleWebKit/i.test(document.defaultView?.navigator.userAgent ?? "");
+        const sizingImage = this.createDerivedImage("");
+        this.sizingImage = sizingImage;
+        sizingImage.onload = () => {
+            this.finishSizing(sizingImage.width, sizingImage.height);
+            if (!isIOSWebKit) sizingImage.remove();
+        };
+        sizingImage.src = image.src;
+        if (!isIOSWebKit) {
+            sizingImage.style.cssText =
+                "left:0;max-height:none!important;max-width:none!important;min-height:0!important;" +
+                "min-width:0!important;opacity:0;image-orientation:0deg;position:absolute;top:0;z-index:-1";
+            (document.body || document.documentElement).appendChild(sizingImage);
+        }
+    }
+
+    updateReplacementReferrerPolicy(): void {
+        const { referrerPolicy } = this.element;
+        this.image.referrerPolicy = referrerPolicy;
+        this.viewBoxImage.referrerPolicy = referrerPolicy;
+        this.previews.forEach(preview => {
+            preview.getElementsByTagName("img")[0]!.referrerPolicy = referrerPolicy;
+        });
     }
 
     build(): void {
@@ -97,10 +159,8 @@ export class DOMCropper extends Cropper {
 
     initPreview(previews: PreviewElement[]): void {
         const createImage = () => {
-            const image = this.element.ownerDocument.createElement("img");
-            if (this.crossOrigin) image.crossOrigin = this.crossOrigin;
+            const image = this.createDerivedImage(this.element.alt || "The image to preview", this.crossOrigin);
             image.src = this.crossOrigin ? this.crossOriginUrl : this.url;
-            image.alt = this.element.alt || "The image to preview";
             return image;
         };
         this.viewBoxImage = createImage();
@@ -112,6 +172,22 @@ export class DOMCropper extends Cropper {
         const elements = this.attachedPreviews ?? [];
         this.attachedPreviews = [];
         restorePreviews(elements, this);
+    }
+
+    private createDerivedImage(alt: string, crossOrigin?: string): HTMLImageElement {
+        const image = this.element.ownerDocument.createElement("img");
+        image.referrerPolicy = this.element.referrerPolicy;
+        if (crossOrigin) image.crossOrigin = crossOrigin;
+        image.alt = alt;
+        return image;
+    }
+
+    private finishSizing(naturalWidth: number, naturalHeight: number): void {
+        Object.assign(this.imageData, { naturalWidth, naturalHeight, aspectRatio: naturalWidth / naturalHeight });
+        this.initialImageData = { ...this.imageData };
+        this.sizing = false;
+        this.sized = true;
+        this.build();
     }
 
     private measureContainer(): Cropper.ContainerData {
@@ -139,6 +215,13 @@ export class DOMCropper extends Cropper {
         element.dispatchEvent(new CustomEvent("ready", { bubbles: true, cancelable: true }));
     }
 }
+
+const timestampUrl = (url: string): string => {
+    const hashIndex = url.indexOf("#");
+    const base = hashIndex === -1 ? url : url.slice(0, hashIndex);
+    const hash = hashIndex === -1 ? "" : url.slice(hashIndex);
+    return `${base}${base.includes("?") ? "&" : "?"}timestamp=${Date.now()}${hash}`;
+};
 
 const effectiveSize = (size: number, minimum: number | undefined, fallback: number) => {
     const configured = Number(minimum);

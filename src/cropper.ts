@@ -123,6 +123,7 @@ export const createCropper = (
         const image = hasSameSize && instance.ready ? instance.image : undefined;
         const replaceInPlace = !!image;
         if (replaceInPlace) {
+            (this as DOMCropper).updateReplacementReferrerPolicy();
             // Cropper leaves this listener behind after a successful load.
             element.removeEventListener("error", cropperOptions.error);
             sameSizeReplacements.add(this);
@@ -391,7 +392,10 @@ class ImageCropper extends NativeDOMCropper {
         }
         this.cancelOrientation = requestOrientation(
             requestUrl.href,
-            element.crossOrigin === "use-credentials" ? "include" : "same-origin",
+            {
+                credentials: element.crossOrigin === "use-credentials" ? "include" : "same-origin",
+                referrerPolicy: (element.referrerPolicy || "") as ReferrerPolicy
+            },
             buffer => {
                 this.cancelOrientation = undefined;
                 this.reloading = false;

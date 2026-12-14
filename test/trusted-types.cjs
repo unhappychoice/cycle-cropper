@@ -6,6 +6,7 @@ const { join } = require("node:path");
 const { test } = require("node:test");
 const { build } = require("esbuild");
 const { chromium } = require("playwright");
+const { createCanvas } = require("@napi-rs/canvas");
 
 const html = `<!doctype html>
 <link rel="stylesheet" href="/cropper.css">
@@ -13,33 +14,113 @@ const html = `<!doctype html>
 <div id="preview" style="width:100px;height:100px;overflow:hidden">Original <button>Preview</button></div>
 <script src="/app.js"></script>`;
 
-test("mounts, exports, replaces and restores previews with Trusted Types enforced", { timeout: 30000 }, async t => {
+test("replacement image requests inherit the mounted image referrer policy", { timeout: 30000 }, async t => {
+    const jpeg = createCanvas(32, 24).toBuffer("image/jpeg");
+    const requests = [];
+    const imageOrigin = await listen(t, (request, response) => {
+        requests.push({
+            url: request.url,
+            referrer: request.headers.referer,
+            destination: request.headers["sec-fetch-dest"]
+        });
+        response
+            .writeHead(200, {
+                "Content-Type": "image/jpeg",
+                "Access-Control-Allow-Origin": "*",
+                "Cache-Control": "no-store"
+            })
+            .end(jpeg);
+    });
+    const appOrigin = await serveApp(t, { "Referrer-Policy": "unsafe-url" });
+    const appUrl = appOrigin + "/cropper";
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    for (const checkOrientation of [true, false]) {
+        for (const policy of ["no-referrer", undefined]) {
+            const page = await browser.newPage();
+            await page.goto(appUrl);
+            await page.evaluate(check => window.mountCropper("#preview", false, check), checkOrientation);
+            await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+            const path = `/${checkOrientation}-${policy}.jpg`;
+            const imageAssignments = [
+                "source",
+                ...(checkOrientation ? ["preload"] : []),
+                "display",
+                "sizing",
+                "view-box",
+                "preview"
+            ];
+            await page.evaluate(
+                ({ url, policy, imageAssignments }) => {
+                    const source = document.querySelector("#app img.cropper-hidden");
+                    if (policy) source.referrerPolicy = policy;
+                    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+                    // Give each assignment its own URL so image caching cannot hide a request.
+                    Object.defineProperty(HTMLImageElement.prototype, "src", {
+                        ...src,
+                        set(value) {
+                            if (String(value).startsWith(url)) {
+                                const request = new URL(value);
+                                request.searchParams.set("assignment", imageAssignments.shift());
+                                value = request.href;
+                            }
+                            src.set.call(this, value);
+                        }
+                    });
+                    window.cropperTest.replaceImage(url, false);
+                },
+                { url: imageOrigin + path, policy, imageAssignments }
+            );
+            await page.waitForFunction(() => window.cropperTest.readyCount() === 2);
+            await page.waitForFunction(() =>
+                [...document.querySelectorAll(".cropper-canvas img, .cropper-view-box img, #preview img")].every(
+                    image => image.complete && image.naturalWidth > 0
+                )
+            );
+            const received = requests.filter(request => request.url.startsWith(path));
+            const assignmentIds = received
+                .filter(request => request.destination === "image")
+                .map(request => new URL(request.url, imageOrigin).searchParams.get("assignment"));
+            assert.deepEqual([...new Set(assignmentIds)].sort(), imageAssignments.sort());
+            assert.equal(received.filter(request => request.destination === "empty").length, Number(checkOrientation));
+            received.forEach(({ url, referrer }) => assert.equal(referrer, policy ? undefined : appUrl, url));
+            await page.close();
+        }
+    }
+});
+
+async function serveApp(t, headers) {
     const { outputFiles } = await build({
         entryPoints: [join(__dirname, "fixtures/trusted-types.cjs")],
         bundle: true,
         write: false
     });
     const css = readFileSync(require.resolve("cropperjs/dist/cropper.css"));
-    const server = createServer((request, response) => {
+    return listen(t, (request, response) => {
         if (request.url === "/app.js") {
             response.writeHead(200, { "Content-Type": "application/javascript" }).end(outputFiles[0].contents);
         } else if (request.url === "/cropper.css") {
             response.writeHead(200, { "Content-Type": "text/css" }).end(css);
         } else {
-            response
-                .writeHead(200, {
-                    "Content-Type": "text/html",
-                    "Content-Security-Policy": "require-trusted-types-for 'script'; trusted-types 'none'"
-                })
-                .end(html);
+            response.writeHead(200, { "Content-Type": "text/html", ...headers }).end(html);
         }
     });
+}
+
+async function listen(t, handler) {
+    const server = createServer(handler);
     server.listen(0, "127.0.0.1");
     t.after(() => server.close());
     await once(server, "listening");
+    return `http://127.0.0.1:${server.address().port}`;
+}
+
+test("mounts, exports, replaces and restores previews with Trusted Types enforced", { timeout: 30000 }, async t => {
+    const url = await serveApp(t, {
+        "Content-Security-Policy": "require-trusted-types-for 'script'; trusted-types 'none'"
+    });
     const browser = await chromium.launch();
     t.after(() => browser.close());
-    const url = `http://127.0.0.1:${server.address().port}`;
     for (const [preview, keyboard] of [
         [undefined, false],
         ["#preview", false],

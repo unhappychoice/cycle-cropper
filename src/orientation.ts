@@ -8,7 +8,7 @@ export const exceedsInlineJpegLimit = (url: string): boolean =>
 
 export const requestOrientation = (
     url: string,
-    credentials: RequestCredentials,
+    options: Pick<RequestInit, "credentials" | "referrerPolicy">,
     complete: (buffer?: ArrayBuffer) => void
 ): (() => void) => {
     const controller = new AbortController();
@@ -22,16 +22,16 @@ export const requestOrientation = (
         complete(buffer);
     };
     const deadline = setTimeout(() => finish(), orientationTimeoutMs);
-    readOrientation(url, credentials, controller.signal).then(finish, () => finish());
+    readOrientation(url, options, controller.signal).then(finish, () => finish());
     return cancel;
 };
 
 const readOrientation = async (
     url: string,
-    credentials: RequestCredentials,
+    options: Pick<RequestInit, "credentials" | "referrerPolicy">,
     signal: AbortSignal
 ): Promise<ArrayBuffer | undefined> => {
-    const response = await fetch(url, { credentials, signal });
+    const response = await fetch(url, { ...options, signal });
     if (!response.body || (!url.startsWith("blob:") && response.headers.get("content-type") !== "image/jpeg")) return;
 
     const reader = response.body.getReader();
