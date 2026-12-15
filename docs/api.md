@@ -90,9 +90,29 @@ coordinates and dimensions.
 same cropper instance. Call it once the image is ready to update the canvas
 position or size.
 
-An export result is `{ ok: true, blob }` for a PNG or `{ ok: false, reason }`
-for a failure. See [Export a PNG on demand](../README.md#export-a-png-on-demand)
-for the failure reasons, limits, and a usage example.
+### PNG export results
+
+Subscribe to `exportResult$` before triggering `export$`. Without an `export$`
+source, the result stream completes immediately. Results arrive in completion
+order as `{ ok: true, blob }` for a PNG or `{ ok: false, reason }` for a failure.
+
+| Reason | When it occurs |
+| --- | --- |
+| `busy` | The component already has two exports in progress. It rejects the request immediately. |
+| `not-ready` | The cropper or its canvas is unavailable, or a replacement image is still loading. |
+| `no-crop` | The crop box is missing or its width or height is not positive. |
+| `pixel-budget-exceeded` | The original image, transformed source canvas, or crop has invalid dimensions or exceeds 8,388,608 pixels after rounding each dimension up. |
+| `encoding-failed` | Capturing or encoding the crop throws an exception, or `toBlob()` returns no blob through its callback. |
+
+If the result stream stops and you subscribe again, pending exports still count
+toward the two-export limit until they finish. The new subscription receives
+only results from new requests.
+
+See [Export a PNG on demand](../README.md#export-a-png-on-demand) for an example
+and [PNG export troubleshooting](troubleshooting.md#why-did-saving-a-png-fail)
+for how to retry each failure.
+
+### Disposal
 
 Call `dispose()` when removing or replacing a component instance to release its
 subscriptions to `image$`, `props$`, and any supplied `aspectRatio$` or `export$`.
