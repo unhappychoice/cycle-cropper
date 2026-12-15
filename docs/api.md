@@ -22,8 +22,16 @@ The first mount waits for the DOM driver to insert the image element and uses
 the first `props$` emission, even if more props arrive before the cropper is
 created. If the options include `data` to restore a saved crop, the component
 also waits for a nonempty URL on `image$` before creating the cropper and
-emitting it on `cropper$`. The saved crop applies to the initial image on that
-mount. A full replacement with a different URL starts without that saved crop.
+emitting it on `cropper$`.
+
+The component automatically restores the saved rectangle on the initial image
+only with `autoCrop: true` (the default). With `autoCrop: false`, the image
+starts without a selection.
+Creating one later with Enter or `crop()` uses the default crop box. To restore
+the rectangle manually, wait for the initial image's `ready` event, then call
+`cropper.crop().setData(savedCrop)` to create a selection and apply the saved
+coordinates and dimensions. A full replacement with a different URL starts
+without the saved crop.
 
 Subsequent mounts use the latest `props$` emission available when the cropper
 is created. Use `aspectRatio$` to change the aspect ratio while the image stays
