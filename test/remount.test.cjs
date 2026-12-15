@@ -598,6 +598,42 @@ test("drops only live croppers and clears remembered replay on unmount", () => {
     sinks.dispose();
 });
 
+test("replays the current cropper to operators added to an active drop stream", () => {
+    const { props$, sinks, croppers } = setup();
+    const dropped$ = sinks.cropper$.drop(1);
+    const listen = stream => {
+        const values = [];
+        stream.addListener({ next: cropper => values.push(cropper) });
+        return values;
+    };
+    const listenLate = () =>
+        [dropped$, dropped$.map(cropper => cropper), dropped$.filter(() => true), dropped$.remember()].map(listen);
+
+    assert.equal(dropped$.constructor, Stream);
+    const first = listen(dropped$);
+    props$.shamefullySendNext({});
+    mountImage(sinks, {});
+    unmountImage(sinks);
+    assert.deepEqual(first, []);
+
+    mountImage(sinks, {});
+    const mounted = [first, ...listenLate()];
+    mounted.forEach(values => {
+        assert.equal(values.length, 1);
+        assert.equal(values[0], croppers[1]);
+    });
+
+    unmountImage(sinks);
+    assert.equal(croppers[1].destroyed, true);
+    const unmounted = listenLate();
+    unmounted.forEach(values => assert.deepEqual(values, []));
+
+    mountImage(sinks, {});
+    mounted.forEach(values => assert.deepEqual(values, [croppers[1], croppers[2]]));
+    unmounted.forEach(values => assert.deepEqual(values, [croppers[2]]));
+    sinks.dispose();
+});
+
 test("replays a cropper before the stop signal only while mounted", () => {
     const { props$, sinks, croppers } = setup();
     const stop$ = Stream.create();

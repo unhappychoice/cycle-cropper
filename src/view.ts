@@ -19,7 +19,8 @@ export const view = (
     const instructionsId = `${imageSelector.slice(1)}-keyboard-instructions`;
     const handleKey = (event: KeyboardEvent) => {
         const control = event.currentTarget as HTMLElement;
-        if (event.target === control && control.ownerDocument.activeElement === control) onCropKey(event);
+        const root = control.getRootNode();
+        if (event.target === control && "activeElement" in root && root.activeElement === control) onCropKey(event);
     };
     return Stream.of(
         div(".cropper-with-keyboard", { key: imageSelector }, [
