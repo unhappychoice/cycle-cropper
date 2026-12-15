@@ -43,6 +43,9 @@ export class DOMCropper extends Cropper {
         let previews: PreviewElement[];
         try {
             previews = resolvePreviews(this.element.ownerDocument, this.options.preview);
+            if (previews.some(target => target.contains(this.element))) {
+                throw new Error("Preview targets must not contain the cropper source element.");
+            }
         } catch (error) {
             this.stop();
             reportCropperError(this.element, this.options, error);
