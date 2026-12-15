@@ -1104,6 +1104,29 @@ const firstDragReplacements = {
     });
 });
 
+test("destroy clears the cropper while cropstart still targets the image", t => {
+    const { window, element, sinks, currentCropper } = setup(t, undefined, {
+        initialImage: "first.png",
+        dragMode: "crop"
+    });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+    const destroy = t.mock.fn(event => {
+        event.preventDefault();
+        event.currentTarget.cropper.destroy();
+        return [event.currentTarget, event.currentTarget.cropper];
+    });
+    sinks.cropStart$.take(1).addListener({ next: destroy });
+
+    cropper.dragBox.dispatchEvent(cropPointerDown(window));
+
+    assert.equal(destroy.mock.callCount(), 1);
+    const [target, instance] = destroy.mock.calls[0].result;
+    assert.equal(target, element);
+    assert.equal(instance, undefined);
+});
+
 test("cancels the original cropstart event before pointer-down sets the drag action", t => {
     const { window, sinks, currentCropper } = setup(t, undefined, { initialImage: "first.png", dragMode: "crop" });
     t.after(() => sinks.dispose());
