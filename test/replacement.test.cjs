@@ -115,32 +115,40 @@ for (const target of ["selector", "element"]) {
             initialImage: "/initial.png",
             ready
         });
-        const app = element.parentElement;
+        const container = element.parentElement;
+        const app = document.createElement("main");
         app.id = "app";
+        container.before(app);
+        app.append(container);
         const button = document.createElement("button");
-        app.prepend(button);
+        container.prepend(button);
         const preview = document.createElement("div");
         preview.id = "preview";
         preview.textContent = "Original";
         app.before(preview);
         const cropper = currentCropper();
-        cropper.options.preview = target === "selector" ? "#preview, #app" : app;
+        cropper.options.preview = target === "selector" ? "#preview, #app" : container;
 
         finishLoading(window, cropper, 320);
 
         assert.equal(error.mock.callCount(), 1);
         assert.equal(error.mock.calls[0].this, element);
+        assert.match(error.mock.calls[0].arguments[0].detail.message, /contain the cropper source/);
         assert.equal(ready.mock.callCount(), 0);
-        assert.equal(preview.textContent, "Original");
-        assert.equal(app.firstChild, button);
-        assert.equal(button.nextSibling, element);
-        assert.equal(element.classList.contains("cropper-hidden"), false);
-        assert.equal(document.querySelector(".cropper-container"), null);
+        assertIntact();
 
         sinks.dispose();
         assert.equal(element.cropper, undefined);
-        assert.equal(document.querySelector("#cropper-image"), element);
-        assert.equal(app.firstChild, button);
+        assertIntact();
+
+        function assertIntact() {
+            assert.equal(preview.textContent, "Original");
+            assert.deepEqual(Array.from(app.childNodes), [container]);
+            assert.deepEqual(Array.from(container.childNodes), [button, element]);
+            assert.equal(document.querySelector("#cropper-image"), element);
+            assert.equal(element.classList.contains("cropper-hidden"), false);
+            assert.equal(document.querySelector(".cropper-container"), null);
+        }
     });
 }
 
