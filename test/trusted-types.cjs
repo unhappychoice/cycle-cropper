@@ -88,6 +88,38 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
     }
 });
 
+test("keyboard cropping follows focus inside a shadow root", { timeout: 30000 }, async t => {
+    const { browser, url } = await startBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 176, height: 480 } });
+    await page.goto(url);
+    await page.evaluate(async () => {
+        const root = document.querySelector("#app").attachShadow({ mode: "open" });
+        const stylesheet = document.querySelector("link").cloneNode();
+        const loaded = new Promise(resolve => stylesheet.addEventListener("load", resolve));
+        const container = document.createElement("div");
+        root.append(stylesheet, container);
+        await loaded;
+        window.mountCropper(undefined, true, container);
+    });
+    await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+    const control = page.locator(".cropper-keyboard-control");
+    const crop = () => page.evaluate(() => window.cropperTest.crop());
+    await page.locator(".save").focus();
+    await control.dispatchEvent("keydown", { key: "Enter" });
+    assert.equal((await crop()).width, 0);
+
+    await control.focus();
+    await page.keyboard.press("Enter");
+    const initial = await crop();
+    assert.ok(initial.width > 0);
+    await page.keyboard.press("ArrowRight");
+    const moved = await crop();
+    assert.ok(moved.x > initial.x);
+    assert.equal(moved.width, initial.width);
+    await page.keyboard.press("Shift+ArrowLeft");
+    assert.ok((await crop()).width < moved.width);
+});
+
 test(
     "resizes an auto-height wrapper when a media query changes the source image height",
     { timeout: 30000 },
