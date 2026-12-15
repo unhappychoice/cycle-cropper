@@ -4,9 +4,9 @@ const { createServer } = require("node:http");
 const { once } = require("node:events");
 const { join } = require("node:path");
 const { test } = require("node:test");
+const { createCanvas } = require("@napi-rs/canvas");
 const { build } = require("esbuild");
 const { chromium } = require("playwright");
-const { createCanvas } = require("@napi-rs/canvas");
 
 const html = `<!doctype html>
 <link rel="stylesheet" href="/cropper.css">
@@ -37,7 +37,7 @@ test("replacement image requests inherit the mounted image referrer policy", { t
         for (const policy of ["no-referrer", undefined]) {
             const page = await browser.newPage();
             await page.goto(appUrl);
-            await page.evaluate(check => window.mountCropper("#preview", false, check), checkOrientation);
+            await page.evaluate(check => window.mountCropper("#preview", false, undefined, check), checkOrientation);
             await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
             const path = `/${checkOrientation}-${policy}.jpg`;
             const imageAssignments = [
@@ -159,12 +159,45 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
             assert.equal(await page.evaluate(() => window.cropperTest.replacementVisible()), true);
             await verifySameSizeRecovery(page);
             await verifyInlineJpegReplacements(page);
+            await verifyFailedExifRequest(page);
         }
         assert.equal(await page.evaluate(() => window.cropperTest.dispose()), true);
         assert.deepEqual(await page.evaluate(() => window.violations), []);
         assert.deepEqual(errors, []);
         await page.close();
     }
+});
+
+test("keyboard cropping follows focus inside a shadow root", { timeout: 30000 }, async t => {
+    const { browser, url } = await startBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 176, height: 480 } });
+    await page.goto(url);
+    await page.evaluate(async () => {
+        const root = document.querySelector("#app").attachShadow({ mode: "open" });
+        const stylesheet = document.querySelector("link").cloneNode();
+        const loaded = new Promise(resolve => stylesheet.addEventListener("load", resolve));
+        const container = document.createElement("div");
+        root.append(stylesheet, container);
+        await loaded;
+        window.mountCropper(undefined, true, container);
+    });
+    await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+    const control = page.locator(".cropper-keyboard-control");
+    const crop = () => page.evaluate(() => window.cropperTest.crop());
+    await page.locator(".save").focus();
+    await control.dispatchEvent("keydown", { key: "Enter" });
+    assert.equal((await crop()).width, 0);
+
+    await control.focus();
+    await page.keyboard.press("Enter");
+    const initial = await crop();
+    assert.ok(initial.width > 0);
+    await page.keyboard.press("ArrowRight");
+    const moved = await crop();
+    assert.ok(moved.x > initial.x);
+    assert.equal(moved.width, initial.width);
+    await page.keyboard.press("Shift+ArrowLeft");
+    assert.ok((await crop()).width < moved.width);
 });
 
 test(
@@ -208,6 +241,31 @@ test(
         assert.equal(renderCount, 1);
     }
 );
+
+async function verifyFailedExifRequest(page) {
+    const path = "/photo.jpg";
+    const original = createCanvas(160, 120).toBuffer("image/jpeg");
+    const placeholder = createCanvas(32, 24).toBuffer("image/jpeg");
+    const exif = Buffer.from("ffe100224578696600004d4d002a00000008000101120003000000010006000000000000", "hex");
+    const oriented = Buffer.concat([placeholder.subarray(0, 2), exif, placeholder.subarray(2)]);
+    await page.route(`**${path}`, route => {
+        const metadata = route.request().resourceType() === "fetch";
+        return route.fulfill({
+            status: metadata ? 403 : 200,
+            contentType: "image/jpeg",
+            body: metadata ? oriented : original
+        });
+    });
+    const readyCount = await page.evaluate(() => window.cropperTest.readyCount());
+    const metadataResponse = page.waitForResponse(
+        response => response.url().endsWith(path) && response.status() === 403
+    );
+    await page.evaluate(url => window.cropperTest.replaceImage(url, false), path);
+    await metadataResponse;
+    await page.waitForFunction(count => window.cropperTest.readyCount() === count, readyCount + 1);
+    const image = page.locator("#preview img");
+    assert.equal(await image.getAttribute("src"), new URL(path, page.url()).href);
+}
 
 async function verifySameSizeRecovery(page) {
     const path = "/retry.svg";

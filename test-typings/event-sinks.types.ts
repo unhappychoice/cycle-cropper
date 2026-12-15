@@ -39,42 +39,52 @@ export const zoomEventType$: Stream<string | undefined> = sinks.zoom$.map(event 
 
 sinks.crop$.map(event => {
     // @ts-expect-error The current target is only available during event dispatch.
-    event.currentTarget.cropper.getCropBoxData();
+    event.currentTarget.cropper?.getCropBoxData();
+    // @ts-expect-error Destroying the cropper clears it during dispatch.
+    event.currentTarget?.cropper.getCropBoxData();
     // @ts-expect-error Crop box geometry can be missing without a selection.
-    event.currentTarget?.cropper.getCropBoxData().width.toFixed();
-    return event.currentTarget?.cropper.getCropBoxData().width?.toFixed();
+    event.currentTarget?.cropper?.getCropBoxData().width.toFixed();
+    return event.currentTarget?.cropper?.getCropBoxData().width?.toFixed();
 });
 
 sinks.cropStart$.map(event => {
     // @ts-expect-error The current target is only available during event dispatch.
-    event.currentTarget.cropper.getCropBoxData();
+    event.currentTarget.cropper?.getCropBoxData();
+    // @ts-expect-error Destroying the cropper clears it during dispatch.
+    event.currentTarget?.cropper.getCropBoxData();
     // @ts-expect-error Crop box geometry can be missing without a selection.
-    event.currentTarget?.cropper.getCropBoxData().width.toFixed();
-    return event.currentTarget?.cropper.getCropBoxData().width?.toFixed();
+    event.currentTarget?.cropper?.getCropBoxData().width.toFixed();
+    return event.currentTarget?.cropper?.getCropBoxData().width?.toFixed();
 });
 
 sinks.cropMove$.map(event => {
     // @ts-expect-error The current target is only available during event dispatch.
-    event.currentTarget.cropper.getCropBoxData();
+    event.currentTarget.cropper?.getCropBoxData();
+    // @ts-expect-error Destroying the cropper clears it during dispatch.
+    event.currentTarget?.cropper.getCropBoxData();
     // @ts-expect-error Crop box geometry can be missing without a selection.
-    event.currentTarget?.cropper.getCropBoxData().width.toFixed();
-    return event.currentTarget?.cropper.getCropBoxData().width?.toFixed();
+    event.currentTarget?.cropper?.getCropBoxData().width.toFixed();
+    return event.currentTarget?.cropper?.getCropBoxData().width?.toFixed();
 });
 
 sinks.cropEnd$.map(event => {
     // @ts-expect-error The current target is only available during event dispatch.
-    event.currentTarget.cropper.getCropBoxData();
+    event.currentTarget.cropper?.getCropBoxData();
+    // @ts-expect-error Destroying the cropper clears it during dispatch.
+    event.currentTarget?.cropper.getCropBoxData();
     // @ts-expect-error Crop box geometry can be missing without a selection.
-    event.currentTarget?.cropper.getCropBoxData().width.toFixed();
-    return event.currentTarget?.cropper.getCropBoxData().width?.toFixed();
+    event.currentTarget?.cropper?.getCropBoxData().width.toFixed();
+    return event.currentTarget?.cropper?.getCropBoxData().width?.toFixed();
 });
 
 sinks.zoom$.map(event => {
     // @ts-expect-error The current target is only available during event dispatch.
-    event.currentTarget.cropper.getCropBoxData();
+    event.currentTarget.cropper?.getCropBoxData();
+    // @ts-expect-error Destroying the cropper clears it during dispatch.
+    event.currentTarget?.cropper.getCropBoxData();
     // @ts-expect-error Crop box geometry can be missing without a selection.
-    event.currentTarget?.cropper.getCropBoxData().width.toFixed();
-    return event.currentTarget?.cropper.getCropBoxData().width?.toFixed();
+    event.currentTarget?.cropper?.getCropBoxData().width.toFixed();
+    return event.currentTarget?.cropper?.getCropBoxData().width?.toFixed();
 });
 
 sinks.cropper$.map(cropper => {
@@ -133,26 +143,30 @@ sinks.zoom$.map(event => event.detail.width);
 export const lifecycleProps: Props = {
     ready(event) {
         // @ts-expect-error The current target is only available during event dispatch.
-        event.currentTarget.cropper.getCropBoxData();
+        event.currentTarget.cropper?.getCropBoxData();
+        // @ts-expect-error Destroying the cropper clears it during dispatch.
+        event.currentTarget?.cropper.getCropBoxData();
         // @ts-expect-error Crop box geometry can be missing without a selection.
-        event.currentTarget?.cropper.getCropBoxData().width.toFixed();
+        event.currentTarget?.cropper?.getCropBoxData().width.toFixed();
         // @ts-expect-error The cropped canvas can be unavailable.
-        event.currentTarget?.cropper.getCroppedCanvas().width.toFixed();
+        event.currentTarget?.cropper?.getCroppedCanvas().width.toFixed();
         return [
-            event.currentTarget?.cropper.getCropBoxData().width?.toFixed(),
-            event.currentTarget?.cropper.getCroppedCanvas()?.width
+            event.currentTarget?.cropper?.getCropBoxData().width?.toFixed(),
+            event.currentTarget?.cropper?.getCroppedCanvas()?.width
         ];
     },
     error(event) {
         // @ts-expect-error The current target is only available during event dispatch.
-        event.currentTarget.cropper.getCropBoxData();
+        event.currentTarget.cropper?.getCropBoxData();
+        // @ts-expect-error Destroying the cropper clears it during dispatch.
+        event.currentTarget?.cropper.getCropBoxData();
         // @ts-expect-error Crop box geometry can be missing after a load error.
-        event.currentTarget?.cropper.getCropBoxData().width.toFixed();
+        event.currentTarget?.cropper?.getCropBoxData().width.toFixed();
         // @ts-expect-error The cropped canvas can be unavailable.
-        event.currentTarget?.cropper.getCroppedCanvas().width.toFixed();
+        event.currentTarget?.cropper?.getCroppedCanvas().width.toFixed();
         return [
-            event.currentTarget?.cropper.getCropBoxData().width?.toFixed(),
-            event.currentTarget?.cropper.getCroppedCanvas()?.width
+            event.currentTarget?.cropper?.getCropBoxData().width?.toFixed(),
+            event.currentTarget?.cropper?.getCroppedCanvas()?.width
         ];
     }
 };

@@ -8,7 +8,7 @@ const image = color =>
         `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${color}"/></svg>`
     )}`;
 
-window.mountCropper = (preview, keyboard = false, checkOrientation = Boolean(preview)) => {
+window.mountCropper = (preview, keyboard = false, container = "#app", checkOrientation = Boolean(preview)) => {
     const image$ = Stream.never();
     const export$ = Stream.never();
     const original = document.querySelector("#preview button");
@@ -44,7 +44,7 @@ window.mountCropper = (preview, keyboard = false, checkOrientation = Boolean(pre
                 )
             };
         },
-        { DOM: makeDOMDriver("#app") }
+        { DOM: makeDOMDriver(container) }
     );
     const subscription = sinks.exportResult$.subscribe({ next: value => (result = value) });
 

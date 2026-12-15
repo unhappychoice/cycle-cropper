@@ -11,8 +11,8 @@ function mountCropper(t, size, options) {
     const { DOMCropper } = require("../dist/dom-cropper");
     const element = document.querySelector("img");
     Object.defineProperties(element.parentNode, {
-        offsetWidth: { get: () => size.width },
-        offsetHeight: { get: () => size.height }
+        offsetWidth: { configurable: true, get: () => size.width },
+        offsetHeight: { configurable: true, get: () => size.height }
     });
 
     const cropper = new DOMCropper(element, {
@@ -34,6 +34,25 @@ function mountCropper(t, size, options) {
     cropper.sizingImage.dispatchEvent(new window.Event("load"));
     assert.equal(cropper.ready, true);
     return { cropper, resize: () => window.dispatchEvent(new window.Event("resize")) };
+}
+
+for (const restore of [true, false]) {
+    test(`measures each dimension once per resize with restore: ${restore}`, t => {
+        const size = { width: 320, height: 240 };
+        const { cropper, resize } = mountCropper(t, size, { restore });
+        const width = t.mock.getter(cropper.container, "offsetWidth");
+        const height = t.mock.getter(cropper.container, "offsetHeight");
+
+        size.width = 400;
+        resize();
+        assert.deepEqual(cropper.getContainerData(), size);
+        assert.equal(width.mock.callCount(), 1);
+        assert.equal(height.mock.callCount(), 1);
+
+        size.height = 300;
+        cropper.render();
+        assert.deepEqual(cropper.getContainerData(), size);
+    });
 }
 
 test("renders on window resize only when the effective container size changes", t => {

@@ -42,19 +42,29 @@ for (const [first, last] of [
             cropper.sizingImage.height = 240;
             cropper.sizingImage.dispatchEvent(new window.Event("load"));
             assert.equal(cropper.ready, true);
-            return { cropper, sinks, image: preview.firstElementChild };
+            assert.deepEqual(cropper.previews, [preview]);
+            return { cropper, sinks, image: preview.firstElementChild, previews: cropper.previews };
         });
 
         const visibleImage = mounted[1].image;
         assert.equal(visibleImage.src, "https://example.test/image-1.png");
         const visibleTransform = visibleImage.style.transform;
-        moveCropBox(mounted[0].cropper);
+        const covered = mounted[0].cropper;
+        const hiddenPreviews = covered.previews;
+        assert.deepEqual(hiddenPreviews, []);
+        moveCropBox(covered);
+        moveCropBox(covered);
+        assert.equal(covered.previews, hiddenPreviews);
         mounted[0].cropper.replace("/updated.png", true);
         assert.equal(visibleImage.style.transform, visibleTransform);
         assert.equal(visibleImage.src, "https://example.test/image-1.png");
 
         assert.doesNotThrow(() => mounted[first].sinks.dispose());
+        assert.deepEqual(mounted[first].cropper.previews, []);
         const remaining = mounted[last];
+        const previews = remaining.cropper.previews;
+        assert.deepEqual(previews, [preview]);
+        if (last === 1) assert.equal(previews, remaining.previews);
         assert.equal(preview.firstElementChild, remaining.image);
         assert.equal(
             remaining.image.src,
@@ -62,6 +72,7 @@ for (const [first, last] of [
         );
         const remainingTransform = remaining.image.style.transform;
         moveCropBox(remaining.cropper);
+        assert.equal(remaining.cropper.previews, previews);
         assert.notEqual(remaining.image.style.transform, remainingTransform);
 
         assert.doesNotThrow(() => remaining.sinks.dispose());
