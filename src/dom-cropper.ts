@@ -1,4 +1,5 @@
 import Cropper from "cropperjs";
+import type { CropperOptions } from "./options";
 import { attachPreviews, ownsPreview, resolvePreviews, restorePreviews, PreviewElement } from "./cropper-preview";
 
 export const reportCropperError = (element: HTMLImageElement, options: Cropper.Options, detail: unknown): void => {
@@ -10,7 +11,7 @@ export const reportCropperError = (element: HTMLImageElement, options: Cropper.O
 export class DOMCropper extends Cropper {
     declare element: HTMLImageElement;
     declare options: Required<Pick<Cropper.Options, "viewMode" | "dragMode" | "aspectRatio" | "initialAspectRatio">> &
-        Cropper.Options;
+        CropperOptions;
     declare image: HTMLImageElement;
     declare sized: boolean;
     declare ready: boolean;
@@ -23,6 +24,7 @@ export class DOMCropper extends Cropper {
     declare face: HTMLElement;
     declare viewBoxImage: HTMLImageElement;
     declare private attachedPreviews?: PreviewElement[];
+    declare private activePreviews?: readonly PreviewElement[];
     declare crossOrigin?: string;
     declare crossOriginUrl: string;
     declare url: string;
@@ -33,9 +35,16 @@ export class DOMCropper extends Cropper {
     declare preview: () => void;
     declare disabled: boolean;
     declare containerData: Cropper.ContainerData;
+    private resizeMeasurement: Cropper.ContainerData | undefined;
 
-    get previews(): PreviewElement[] {
-        return this.attachedPreviews?.filter(element => ownsPreview(element, this)) ?? [];
+    get previews(): readonly PreviewElement[] {
+        return (this.activePreviews ??= Object.freeze(
+            this.attachedPreviews?.filter(element => ownsPreview(element, this)) ?? []
+        ));
+    }
+
+    invalidatePreviews(): void {
+        delete this.activePreviews;
     }
 
     build(): void {
@@ -44,6 +53,9 @@ export class DOMCropper extends Cropper {
         let previews: PreviewElement[];
         try {
             previews = resolvePreviews(this.element.ownerDocument, this.options.preview);
+            if (previews.some(preview => preview.contains(this.element))) {
+                throw new Error("A preview target cannot contain the cropper source element.");
+            }
         } catch (error) {
             this.stop();
             reportCropperError(this.element, this.options, error);
@@ -58,12 +70,12 @@ export class DOMCropper extends Cropper {
         this.image.classList.remove("cropper-hide");
 
         this.initPreview(previews);
-        this.bind();
         this.finishBuild();
     }
 
     initContainer(): void {
-        this.containerData = this.measureContainer();
+        this.containerData = this.resizeMeasurement ?? this.measureContainer();
+        this.resizeMeasurement = undefined;
         const { width, height } = this.containerData;
         this.cropper.style.width = `${width}px`;
         this.cropper.style.height = `${height}px`;
@@ -73,17 +85,17 @@ export class DOMCropper extends Cropper {
         if (this.disabled) return;
 
         const previous = this.containerData;
-        const { width, height } = this.measureContainer();
-        if (width === previous.width && height === previous.height) return;
+        const current = this.measureContainer();
+        if (current.width === previous.width && current.height === previous.height) return;
 
         if (!this.options.restore || previous.width === 0 || previous.height === 0) {
-            this.render();
+            this.renderResize(current);
             return;
         }
 
         const canvasData = this.getCanvasData();
         const cropBoxData = this.getCropBoxData();
-        this.render();
+        this.renderResize(current);
         const ratio = resizeRatio(previous, this.containerData);
         this.setCanvasData(scaleBox(canvasData, ratio));
         this.setCropBoxData(scaleBox(cropBoxData, ratio));
@@ -100,12 +112,19 @@ export class DOMCropper extends Cropper {
         this.viewBoxImage = createImage();
         this.viewBox.appendChild(this.viewBoxImage);
         this.attachedPreviews = attachPreviews(previews, this, createImage);
+        this.invalidatePreviews();
     }
 
     resetPreview(): void {
         const elements = this.attachedPreviews ?? [];
         this.attachedPreviews = [];
+        this.invalidatePreviews();
         restorePreviews(elements, this);
+    }
+
+    private renderResize(measurement: Cropper.ContainerData): void {
+        this.resizeMeasurement = measurement;
+        this.render();
     }
 
     private measureContainer(): Cropper.ContainerData {
@@ -129,9 +148,12 @@ export class DOMCropper extends Cropper {
         options.aspectRatio = Math.max(0, options.aspectRatio) || NaN;
         options.viewMode = (Math.max(0, Math.min(3, Math.round(options.viewMode))) || 0) as Cropper.ViewMode;
 
+        const queuedRatio = options.data ? options.getPendingRatio?.() : undefined;
+        if (queuedRatio !== undefined) options.aspectRatio = queuedRatio;
         this.render();
         this.ready = true;
         this.setDragMode(options.dragMode);
+        this.bind();
         this.initializeCrop();
 
         if (typeof options.ready === "function")

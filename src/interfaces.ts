@@ -37,7 +37,7 @@ export type CropperInstance = {
 
 type CropTransform = "rotate" | "scaleX" | "scaleY";
 type CropData = Omit<Cropper.Data, CropTransform> & Partial<Pick<Cropper.Data, CropTransform>>;
-type CropperEventTarget = (EventTarget & { cropper: CropperInstance }) | null;
+type CropperEventTarget = (EventTarget & { cropper: CropperInstance | undefined }) | null;
 type CropperLifecycleEvent = Omit<Cropper.CropperEvent, "currentTarget"> & {
     currentTarget: CropperEventTarget;
 };

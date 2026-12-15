@@ -94,11 +94,12 @@ export const createCropper = (
         cropper = new ImageCropper(element, cropperOptions);
     }
 
-    const setCanvasData = cropper.setCanvasData;
-    cropper.setCanvasData = function (data) {
-        // Cropper.js reads canvas data before checking readiness.
-        return (this as CropperInstance).ready ? setCanvasData.call(this, data) : this;
-    };
+    cropper.setCanvasData = whenReady(cropper.setCanvasData);
+    cropper.move = whenReady(cropper.move);
+    cropper.zoom = whenReady(cropper.zoom);
+    cropper.rotate = whenReady(cropper.rotate);
+    cropper.scaleX = whenReady(cropper.scaleX);
+    cropper.scaleY = whenReady(cropper.scaleY);
     makeStopIdempotent(cropper as CropperInstance);
     observeSizingErrors(cropper, () => {
         appliedImage = undefined;
@@ -184,6 +185,12 @@ const observeReplacement = (
     image.addEventListener("error", failed);
     return cleanup;
 };
+
+// Cropper.js reads canvas or image data before checking readiness in these methods.
+const whenReady = <Args extends unknown[]>(method: (...args: Args) => Cropper) =>
+    function (this: CropperInstance, ...args: Args): Cropper {
+        return this.ready ? method.apply(this, args) : this;
+    };
 
 const guardGetData = (cropper: Cropper): void => {
     const getData = cropper.getData;
@@ -384,7 +391,8 @@ class ImageCropper extends NativeDOMCropper {
         }
 
         this.url = url;
-        this.imageData = {} as Cropper.ImageData;
+        const imageData = {} as Cropper.ImageData;
+        this.imageData = imageData;
         if (typeof AbortController !== "function") {
             this.clone();
             return;
@@ -397,7 +405,13 @@ class ImageCropper extends NativeDOMCropper {
                 this.reloading = false;
                 try {
                     if (buffer) this.read(buffer);
-                    else this.clone();
+                    else {
+                        if (buffer === null) {
+                            if (options.rotatable) imageData.rotate = 0;
+                            if (options.scalable) Object.assign(imageData, { scaleX: 1, scaleY: 1 });
+                        }
+                        this.clone();
+                    }
                 } catch (error) {
                     this.uncreate();
                     reportCropperError(element, options, error);
