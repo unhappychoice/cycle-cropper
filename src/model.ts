@@ -139,7 +139,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         if (pendingRatio !== undefined && !Object.is(pendingRatio, cropper?.options.aspectRatio)) return;
         emit(crop$, e);
     };
-    const cropend = (e: CropEndEvent) => cropEnd$.shamefullySendNext(e);
+    const cropend = (e: CropEndEvent) => emit(cropEnd$, e);
     const cropmove = (e: CropMoveEvent) => emit(cropMove$, e);
     const cropstart = (e: CropStartEvent) => emit(cropStart$, e);
     const zoom = (e: ZoomEvent) => emit(zoom$, e);
