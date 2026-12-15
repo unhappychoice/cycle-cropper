@@ -49,10 +49,11 @@ only while focused and the current image is ready and enabled.
 | `zoom$` | `Stream<ZoomEvent>` | Zoom events. Programmatic zoom can emit a detail with `originalEvent` set to `undefined`. |
 | `exportResult$` | `Stream<ExportResult>` | Consume this stream to process export requests and receive results as they finish. |
 
-`cropStart$`, `cropMove$`, and `cropEnd$` forward the original DOM events.
-Their `currentTarget` exposes a `CropperInstance` during dispatch and can be
-`null` outside dispatch. Guard the target and any optional geometry fields,
-for example with `event.currentTarget?.cropper.getCropBoxData().width?.toFixed()`.
+The crop and zoom sinks forward the original DOM events. For these events and
+the `ready` and `error` callbacks, `currentTarget` is `null` after dispatch.
+Calling `destroy()` sets the target's `cropper` property to `undefined` even
+during dispatch. Guard both the target and the instance, as well as optional
+geometry fields, with `event.currentTarget?.cropper?.getCropBoxData().width?.toFixed()`.
 
 When window blur ends a drag, `detail.originalEvent` is the original
 `FocusEvent`. Use `originalEvent instanceof FocusEvent` to narrow the type
