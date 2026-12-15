@@ -29,6 +29,7 @@ export class DOMCropper extends Cropper {
     declare bind: () => void;
     declare stop: () => void;
     declare render: () => void;
+    declare output: () => void;
     declare preview: () => void;
     declare disabled: boolean;
     declare containerData: Cropper.ContainerData;
@@ -131,12 +132,31 @@ export class DOMCropper extends Cropper {
         this.render();
         this.ready = true;
         this.setDragMode(options.dragMode);
-        if (options.autoCrop) this.crop();
-        this.setData(options.data!);
+        this.initializeCrop();
 
         if (typeof options.ready === "function")
             element.addEventListener("ready", options.ready as EventListener, { once: true });
         element.dispatchEvent(new CustomEvent("ready", { bubbles: true, cancelable: true }));
+    }
+
+    private initializeCrop(): void {
+        const { autoCrop, data } = this.options;
+        if (!autoCrop || !data) {
+            if (autoCrop) this.crop();
+            if (data) this.setData(data);
+            return;
+        }
+
+        // Both crop() and setData() can output intermediate selections, including during transforms.
+        const output = this.output;
+        this.output = () => {};
+        try {
+            this.crop();
+            this.setData(data);
+        } finally {
+            this.output = output;
+        }
+        this.output();
     }
 }
 

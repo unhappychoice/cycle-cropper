@@ -313,21 +313,7 @@ test("waits for a same-size replacement before exporting the original crop", asy
         complete: { get: () => complete },
         naturalWidth: { value: 320 }
     });
-    const canvases = new WeakMap();
-    const prototype = window.HTMLCanvasElement.prototype;
-    t.mock.method(prototype, "getContext", function () {
-        const canvas = createCanvas(this.width, this.height);
-        canvases.set(this, canvas);
-        return {
-            drawImage(image, ...rectangle) {
-                assert.equal(image, clone);
-                canvas.getContext("2d").drawImage(currentSrc === firstURL ? first : second, ...rectangle);
-            }
-        };
-    });
-    t.mock.method(prototype, "toBlob", function (callback, type) {
-        callback(new Blob([canvases.get(this).toBuffer(type)], { type }));
-    });
+    mockExportCanvas(t, window, clone, () => (currentSrc === firstURL ? first : second));
     const results = [];
     sinks.exportResult$.addListener({ next: result => results.push(result) });
     const requestExport = async () => {
@@ -665,21 +651,65 @@ test("removes both sizing images and their callbacks on teardown", async t => {
     }
 });
 
-test("applies saved crop data when the first image becomes ready", t => {
+function mockExportCanvas(t, window, clone, source) {
+    const canvases = new WeakMap();
+    const prototype = window.HTMLCanvasElement.prototype;
+    t.mock.method(prototype, "getContext", function () {
+        const canvas = createCanvas(this.width, this.height);
+        canvases.set(this, canvas);
+        return {
+            drawImage(image, ...rectangle) {
+                assert.equal(image, clone);
+                canvas.getContext("2d").drawImage(source(), ...rectangle);
+            }
+        };
+    });
+    t.mock.method(prototype, "toBlob", function (callback, type) {
+        callback(new Blob([canvases.get(this).toBuffer(type)], { type }));
+    });
+}
+
+test("exports the restored selection from the first crop notification", async t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
-    const { window, image$, currentCropper } = setup(t, undefined, { data: savedCrop, autoCrop: true });
+    const export$ = Stream.never();
+    const { window, image$, sinks, currentCropper } = setup(t, export$, { data: savedCrop, autoCrop: true });
+    t.after(() => sinks.dispose());
     assert.equal(currentCropper(), undefined);
 
+    const results = [];
+    sinks.exportResult$.addListener({ next: result => results.push(result) });
+    const crops = [];
+    sinks.crop$.addListener({
+        next: ({ detail: { x, y, width, height } }) => {
+            crops.push({ x, y, width, height });
+            if (crops.length === 1) export$.shamefullySendNext(null);
+        }
+    });
     image$.shamefullySendNext("first.png");
     const cropper = currentCropper();
-    cropper.image.dispatchEvent(new window.Event("load"));
-    cropper.sizingImage.width = 320;
-    cropper.sizingImage.height = 240;
-    cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    mockExportCanvas(t, window, cropper.image, () => createCanvas(320, 240));
+    finishLoading(window, cropper, 320);
 
     assert.equal(cropper.ready, true);
     const { x, y, width, height } = cropper.getData(true);
     assert.deepEqual({ x, y, width, height }, savedCrop);
+    await setImmediate();
+    assert.equal(results[0].ok, true);
+    const png = await loadImage(Buffer.from(await results[0].blob.arrayBuffer()));
+    assert.deepEqual([png.width, png.height], [100, 80]);
+    assert.deepEqual(crops, [savedCrop]);
+});
+
+test("emits a single initial crop after applying saved rotation and scaling", t => {
+    const data = { x: 20, y: 60, width: 100, height: 80, rotate: 90, scaleX: -1, scaleY: 1 };
+    const { window, sinks, currentCropper } = setup(t, undefined, { initialImage: "first.png", autoCrop: true, data });
+    t.after(() => sinks.dispose());
+    const crops = [];
+    sinks.crop$.addListener({ next: ({ detail }) => crops.push(detail) });
+
+    finishLoading(window, currentCropper(), 320);
+
+    assert.deepEqual(crops, [data]);
 });
 
 test("omits crop data transforms when rotation and scaling are disabled", t => {
