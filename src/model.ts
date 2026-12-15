@@ -147,6 +147,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     const cropperOptions = toCropperOptions(props);
     const options: CropperOptions = {
         ...cropperOptions,
+        getPendingRatio: () => pendingRatio,
         ready(event) {
             applyPendingRatio();
             // A crop listener can tear down the instance before ready is dispatched or during ratio application.
