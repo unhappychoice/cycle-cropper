@@ -57,18 +57,28 @@ only while focused and the current image is ready and enabled.
 | `zoom$` | `Stream<ZoomEvent>` | Zoom events. Programmatic zoom can emit a detail with `originalEvent` set to `undefined`. |
 | `exportResult$` | `Stream<ExportResult>` | Consume this stream to process export requests and receive results as they finish. |
 
-`cropStart$`, `cropMove$`, and `cropEnd$` forward the original DOM events.
-Their `currentTarget` exposes a `CropperInstance` during dispatch and can be
-`null` outside dispatch. Guard the target and any optional geometry fields,
-for example with `event.currentTarget?.cropper.getCropBoxData().width?.toFixed()`.
+The crop and zoom sinks forward the original DOM events. For these events and
+the `ready` and `error` callbacks, `currentTarget` is `null` after dispatch.
+Calling `destroy()` sets the target's `cropper` property to `undefined` even
+during dispatch. Guard both the target and the instance, as well as optional
+geometry fields, with `event.currentTarget?.cropper?.getCropBoxData().width?.toFixed()`.
 
 When window blur ends a drag, `detail.originalEvent` is the original
 `FocusEvent`. Use `originalEvent instanceof FocusEvent` to narrow the type
 before reading focus-specific fields such as `relatedTarget`.
 
-`getCroppedCanvas()` can return `null` while the image is loading. Check its
-return value before reading canvas properties, or wait for the current image's
-`ready` callback in `props$` before requesting the canvas.
+On initial loads and full replacements via `image$` or `cropper.replace(url)`,
+`getCroppedCanvas()` can return `null` while the image loads. Check the return
+value before reading canvas properties, or wait for the `ready` callback in
+`props$` before requesting the canvas.
+
+When the cropper is ready and has an image clone, `cropper.replace(url, true)`
+swaps same-size images in place. Cropper.js stays ready, so a non-null canvas
+can still show the previous image while the new one loads. The earlier `ready`
+callback applies to the previous image and does not fire again when the swap
+finishes. Use `cropper.replace(url)` for a fresh `ready` callback. If you only
+need a PNG, request it through `export$`. While the swap is pending,
+`exportResult$` reports `{ ok: false, reason: "not-ready" }` so you can retry.
 
 `getImageData()` can return an empty object before Cropper.js determines the
 image dimensions. `getContainerData()` and `getCanvasData()` return empty
@@ -88,9 +98,29 @@ coordinates and dimensions.
 same cropper instance. Call it once the image is ready to update the canvas
 position or size.
 
-An export result is `{ ok: true, blob }` for a PNG or `{ ok: false, reason }`
-for a failure. See [Export a PNG on demand](../README.md#export-a-png-on-demand)
-for the failure reasons, limits, and a usage example.
+### PNG export results
+
+Subscribe to `exportResult$` before triggering `export$`. Without an `export$`
+source, the result stream completes immediately. Results arrive in completion
+order as `{ ok: true, blob }` for a PNG or `{ ok: false, reason }` for a failure.
+
+| Reason | When it occurs |
+| --- | --- |
+| `busy` | The component already has two exports in progress. It rejects the request immediately. |
+| `not-ready` | The cropper or its canvas is unavailable, or a replacement image is still loading. |
+| `no-crop` | The crop box is missing or its width or height is not positive. |
+| `pixel-budget-exceeded` | The original image, transformed source canvas, or crop has invalid dimensions or exceeds 8,388,608 pixels after rounding each dimension up. |
+| `encoding-failed` | Capturing or encoding the crop throws an exception, or `toBlob()` returns no blob through its callback. |
+
+If the result stream stops and you subscribe again, pending exports still count
+toward the two-export limit until they finish. The new subscription receives
+only results from new requests.
+
+See [Export a PNG on demand](../README.md#export-a-png-on-demand) for an example
+and [PNG export troubleshooting](troubleshooting.md#why-did-saving-a-png-fail)
+for how to retry each failure.
+
+### Disposal
 
 Call `dispose()` when removing or replacing a component instance to release its
 subscriptions to `image$`, `props$`, and any supplied `aspectRatio$` or `export$`.

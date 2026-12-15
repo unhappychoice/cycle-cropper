@@ -18,11 +18,12 @@ yarn test
 ```
 
 `yarn lint` runs Oxlint on the TypeScript source, root declaration file, CommonJS
-tests, and TypeScript type tests. The rules in `.oxlintrc.json` apply locally and
-in CI, and lint warnings fail the check. `yarn format:check` checks those files with
-Prettier. Run `yarn format` to apply the formatting. `yarn test` builds the TypeScript
-package and runs the Node.js test suite with coverage thresholds. Component tests
-live in [test/component.test.cjs](test/component.test.cjs).
+tests, TypeScript type tests, and release scripts in `.github/scripts`. The rules
+in `.oxlintrc.json` apply locally and in CI, and lint warnings fail the check.
+`yarn format:check` checks those files with Prettier. Run `yarn format` to apply the
+formatting. `yarn test` builds the TypeScript package and runs the Node.js test
+suite with coverage thresholds. Component tests live in
+[test/component.test.cjs](test/component.test.cjs).
 Run `yarn test:peer-compatibility` for the packed-package compatibility check,
 which downloads peer dependencies from the npm registry.
 
