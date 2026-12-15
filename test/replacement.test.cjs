@@ -290,10 +290,12 @@ test("waits for a same-size replacement before exporting the original crop", asy
     const firstURL = "https://example.test/first.png";
     const secondURL = "https://example.test/second.png";
     const export$ = Stream.never();
-    const { window, element, sinks, currentCropper } = setup(t, export$, { initialImage: firstURL });
+    const ready = t.mock.fn();
+    const { window, element, sinks, currentCropper } = setup(t, export$, { initialImage: firstURL, ready });
     t.after(() => sinks.dispose());
     const cropper = currentCropper();
     finishLoading(window, cropper, 320);
+    assert.equal(ready.mock.callCount(), 1);
     cropper.crop().setData({ x: 20, y: 30, width: 40, height: 50 });
     const cropBox = cropper.getCropBoxData();
     const clone = cropper.image;
@@ -351,6 +353,7 @@ test("waits for a same-size replacement before exporting the original crop", asy
     assert.deepEqual(cropper.getCropBoxData(), cropBox);
     const result = await requestExport();
     assert.equal(result.ok, true);
+    assert.equal(ready.mock.callCount(), 1);
     const png = await loadImage(Buffer.from(await result.blob.arrayBuffer()));
     assert.deepEqual([png.width, png.height], [40, 50]);
     const output = createCanvas(png.width, png.height).getContext("2d");
