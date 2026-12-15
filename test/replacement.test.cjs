@@ -2250,7 +2250,9 @@ test("keeps a fallback requested by a mounted image error when the probe also fa
 
 for (const { url, status, contentType, rotation } of [
     { url: "blob:null/oriented", status: 200, rotation: 90 },
-    { url: "https://example.test/oriented.jpg", status: 404, contentType: "image/jpeg", rotation: 90 },
+    { url: "https://example.test/oriented.jpg", status: 200, contentType: "image/jpeg", rotation: 90 },
+    { url: "https://example.test/oriented.jpg", status: 403, contentType: "image/jpeg", rotation: undefined },
+    { url: "https://example.test/oriented.jpg", status: 404, contentType: "image/jpeg", rotation: undefined },
     { url: "https://example.test/oriented.jpg", status: 200, contentType: "Image/JPEG", rotation: 90 },
     { url: "https://example.test/oriented.jpg", status: 200, contentType: "image/jpeg; profile=test", rotation: 90 },
     { url: "https://example.test/oriented.jpg", status: 200, contentType: "image/png", rotation: undefined }
