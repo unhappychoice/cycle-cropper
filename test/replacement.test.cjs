@@ -108,6 +108,42 @@ test("reports a malformed preview selector and cleans up the failed build", t =>
     assert.equal(element.classList.contains("cropper-hidden"), false);
 });
 
+for (const target of ["selector", "element"]) {
+    test(`rejects a preview ancestor supplied by ${target} before changing any target`, t => {
+        const ready = t.mock.fn();
+        const { window, document, element, sinks, currentCropper, error } = setup(t, undefined, {
+            initialImage: "/initial.png",
+            ready
+        });
+        const app = element.parentElement;
+        app.id = "app";
+        const button = document.createElement("button");
+        app.prepend(button);
+        const preview = document.createElement("div");
+        preview.id = "preview";
+        preview.textContent = "Original";
+        app.before(preview);
+        const cropper = currentCropper();
+        cropper.options.preview = target === "selector" ? "#preview, #app" : app;
+
+        finishLoading(window, cropper, 320);
+
+        assert.equal(error.mock.callCount(), 1);
+        assert.equal(error.mock.calls[0].this, element);
+        assert.equal(ready.mock.callCount(), 0);
+        assert.equal(preview.textContent, "Original");
+        assert.equal(app.firstChild, button);
+        assert.equal(button.nextSibling, element);
+        assert.equal(element.classList.contains("cropper-hidden"), false);
+        assert.equal(document.querySelector(".cropper-container"), null);
+
+        sinks.dispose();
+        assert.equal(element.cropper, undefined);
+        assert.equal(document.querySelector("#cropper-image"), element);
+        assert.equal(app.firstChild, button);
+    });
+}
+
 test("restores a streamed image after an imperative replacement and skips duplicates", async t => {
     const { window, element, image$, currentCropper } = setup(t);
     const cropper = currentCropper();
