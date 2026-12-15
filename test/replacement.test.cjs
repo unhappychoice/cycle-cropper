@@ -2288,6 +2288,45 @@ for (const { url, status, contentType, rotation } of [
     });
 }
 
+for (const hasAbortController of [true, false]) {
+    const scenario = hasAbortController ? "after EXIF processing" : "without AbortController";
+    test(`reports a clone exception once and retries the same URL ${scenario}`, async t => {
+        const { document, error, finishImageLoad, finishOriginalLoad, image$, ready, requests } =
+            setupOrientationRequests(t, { loadOriginal: false });
+        const failure = new Error("Could not create the image clone");
+        const createElement = document.createElement.bind(document);
+        const create = t.mock.method(document, "createElement", (tag, ...args) => {
+            if (tag === "img") throw failure;
+            return createElement(tag, ...args);
+        });
+
+        const { AbortController } = globalThis;
+        try {
+            if (!hasAbortController) globalThis.AbortController = undefined;
+            finishOriginalLoad("load");
+        } finally {
+            globalThis.AbortController = AbortController;
+        }
+        assert.equal(requests.length, hasAbortController ? 1 : 0);
+        if (hasAbortController) requests[0].complete(new ArrayBuffer(16));
+        await setImmediate();
+        create.mock.restore();
+
+        assert.equal(error.mock.callCount(), 1);
+        assert.equal(error.mock.calls[0].arguments[0].detail, failure);
+        assert.equal(ready.mock.callCount(), 0);
+
+        image$.shamefullySendNext("initial.jpg");
+        await Promise.resolve();
+        assert.equal(finishOriginalLoad("load"), "https://example.test/initial.jpg");
+        requests.at(-1).complete(new ArrayBuffer(16));
+        await setImmediate();
+        finishImageLoad();
+        assert.equal(ready.mock.callCount(), 1);
+        assert.equal(error.mock.callCount(), 1);
+    });
+}
+
 test("loads without EXIF and reports clone failures when AbortController is unavailable", t => {
     const { cropper, error, finishImageLoad, finishOriginalLoad, requests, window } = setupOrientationRequests(t, {
         loadOriginal: false
