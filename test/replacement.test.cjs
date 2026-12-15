@@ -227,6 +227,35 @@ for (const [name, props, transforms] of [
     });
 }
 
+test("guards movement and transforms before and during the first image load", async t => {
+    const { window, image$, sinks, currentCropper } = setup(t);
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    const checkBeforeReady = () => {
+        assert.equal(cropper.move(10, 0), cropper);
+        assert.equal(cropper.zoom(0.1), cropper);
+        assert.equal(cropper.rotate(90), cropper);
+        assert.equal(cropper.scaleX(-1), cropper);
+        assert.equal(cropper.scaleY(-1), cropper);
+    };
+
+    checkBeforeReady();
+    image$.shamefullySendNext("first.png");
+    await Promise.resolve();
+    checkBeforeReady();
+    finishLoading(window, cropper, 320);
+
+    const { left, top, width } = cropper.getCanvasData();
+    assert.equal(cropper.move(10, 0), cropper);
+    assert.equal(cropper.getCanvasData().left, left + 10);
+    assert.equal(cropper.getCanvasData().top, top);
+    assert.equal(cropper.zoom(0.1), cropper);
+    assert.equal(cropper.getCanvasData().width, width * 1.1);
+    assert.equal(cropper.rotate(90).scaleX(-1).scaleY(-1), cropper);
+    const { rotate, scaleX, scaleY } = cropper.getImageData();
+    assert.deepEqual({ rotate, scaleX, scaleY }, { rotate: 90, scaleX: -1, scaleY: -1 });
+});
+
 test("ignores canvas updates before readiness and applies them after loading", async t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
