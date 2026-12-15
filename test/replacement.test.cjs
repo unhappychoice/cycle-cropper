@@ -2317,6 +2317,39 @@ test("keeps a fallback requested by a mounted image error when the probe also fa
     assert.equal(ready.mock.callCount(), 2);
 });
 
+for (const [description, header] of [
+    ["normal orientation", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000"],
+    ["no orientation tag", "ffd8ffe1002245786966000049492a0008000000010000010300010000000100000000000000"],
+    ["no EXIF segment", "ffd8ffffe00006ffe10000ffda"],
+    ["non-EXIF APP1", "ffd8ffe10008584d50000000"],
+    ["truncated EXIF directory", "ffd8ffe100104578696600004d4d002afffffffe"]
+]) {
+    test(`loads the original JPEG before metadata EOF with ${description}`, async t => {
+        const { cropper, finishImageLoad, ready, requests } = setupOrientationRequests(t);
+        const read = t.mock.method(cropper, "read");
+        const cancel = t.mock.fn();
+        const chunks = [...Buffer.from(header, "hex")].map(byte => Uint8Array.of(byte));
+        const pull = t.mock.fn(controller => {
+            const chunk = chunks.shift();
+            if (chunk) controller.enqueue(chunk);
+        });
+        requests[0].respond(new ReadableStream({ pull, cancel }, { highWaterMark: 0 }), {
+            headers: { "content-type": "image/jpeg" }
+        });
+        await setImmediate();
+
+        assert.equal(pull.mock.callCount(), header.length / 2);
+        assert.equal(cancel.mock.callCount(), 1);
+        assert.equal(requests[0].signal.aborted, true);
+        assert.equal(read.mock.callCount(), 0);
+        assert.equal(new URL(cropper.image.src).pathname, "/initial.jpg");
+        finishImageLoad();
+        assert.equal(ready.mock.callCount(), 1);
+        const { rotate, scaleX, scaleY } = cropper.getImageData();
+        assert.deepEqual({ rotate, scaleX, scaleY }, { rotate: 0, scaleX: 1, scaleY: 1 });
+    });
+}
+
 for (const { url, status, contentType, rotation } of [
     { url: "blob:null/oriented", status: 200, rotation: 90 },
     { url: "https://example.test/oriented.jpg", status: 200, contentType: "image/jpeg", rotation: 90 },
@@ -2567,11 +2600,14 @@ test("bounds decoded EXIF bytes even when the encoded Content-Length is smaller"
     image$.shamefullySendNext("within-limit.jpg");
     await Promise.resolve();
     finishOriginalLoad("load");
+    read.mock.mockImplementationOnce(function () {
+        this.clone();
+    });
     requests[1].respond(
         new ReadableStream({
             start(controller) {
-                controller.enqueue(new Uint8Array(byteLimit / 2));
-                controller.enqueue(new Uint8Array(byteLimit / 2));
+                controller.enqueue(jpeg);
+                controller.enqueue(new Uint8Array(byteLimit - jpeg.length));
                 controller.close();
             }
         }),
@@ -2587,18 +2623,26 @@ test("bounds decoded EXIF bytes even when the encoded Content-Length is smaller"
     image$.shamefullySendNext("oriented.jpg");
     await Promise.resolve();
     finishOriginalLoad("load");
+    let body;
     requests[2].respond(
         new ReadableStream({
             start(controller) {
+                body = controller;
                 controller.enqueue(jpeg.subarray(0, 10));
-                controller.enqueue(jpeg.subarray(10));
-                controller.close();
+                controller.enqueue(jpeg.subarray(10, -2));
             }
         }),
         { headers }
     );
     await setImmediate();
+    assert.equal(read.mock.callCount(), 1);
+    assert.equal(cropper.reloading, true);
+
+    body.enqueue(jpeg.subarray(-2));
+    body.close();
+    await setImmediate();
     assert.equal(read.mock.callCount(), 2);
+    assert.deepEqual(Buffer.from(cropper.image.src.split(",")[1], "base64").subarray(-2), jpeg.subarray(-2));
     assert.equal(cropper.imageData.rotate, 90);
     assert.match(cropper.image.src, /^data:image\/jpeg;base64,/);
     finishImageLoad();

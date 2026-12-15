@@ -384,7 +384,8 @@ class ImageCropper extends NativeDOMCropper {
         }
 
         this.url = url;
-        this.imageData = {} as Cropper.ImageData;
+        const imageData = {} as Cropper.ImageData;
+        this.imageData = imageData;
         if (typeof AbortController !== "function") {
             this.clone();
             return;
@@ -397,7 +398,13 @@ class ImageCropper extends NativeDOMCropper {
                 this.reloading = false;
                 try {
                     if (buffer) this.read(buffer);
-                    else this.clone();
+                    else {
+                        if (buffer === null) {
+                            if (options.rotatable) imageData.rotate = 0;
+                            if (options.scalable) Object.assign(imageData, { scaleX: 1, scaleY: 1 });
+                        }
+                        this.clone();
+                    }
                 } catch (error) {
                     this.uncreate();
                     reportCropperError(element, options, error);
