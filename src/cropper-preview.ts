@@ -49,6 +49,7 @@ export const attachPreviews = (
             "display:block;width:100%;height:auto;min-width:0!important;min-height:0!important;" +
             "max-width:none!important;max-height:none!important;image-orientation:0deg!important;";
         stack.push({ owner, image, style: element.getAttribute("style") });
+        active?.owner.invalidatePreviews();
         element.replaceChildren(image);
     });
     return elements;
@@ -67,6 +68,7 @@ export const restorePreviews = (elements: PreviewElement[], owner: DOMCropper): 
 
         const active = activeAttachment(stack);
         if (active) {
+            active.owner.invalidatePreviews();
             restoreStyle(element, active.style);
             active.image.src = active.owner.viewBoxImage.src;
             element.replaceChildren(active.image);

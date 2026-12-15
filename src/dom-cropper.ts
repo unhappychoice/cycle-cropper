@@ -23,6 +23,7 @@ export class DOMCropper extends Cropper {
     declare face: HTMLElement;
     declare viewBoxImage: HTMLImageElement;
     declare private attachedPreviews?: PreviewElement[];
+    declare private activePreviews?: readonly PreviewElement[];
     declare crossOrigin?: string;
     declare crossOriginUrl: string;
     declare url: string;
@@ -33,8 +34,14 @@ export class DOMCropper extends Cropper {
     declare disabled: boolean;
     declare containerData: Cropper.ContainerData;
 
-    get previews(): PreviewElement[] {
-        return this.attachedPreviews?.filter(element => ownsPreview(element, this)) ?? [];
+    get previews(): readonly PreviewElement[] {
+        return (this.activePreviews ??= Object.freeze(
+            this.attachedPreviews?.filter(element => ownsPreview(element, this)) ?? []
+        ));
+    }
+
+    invalidatePreviews(): void {
+        delete this.activePreviews;
     }
 
     build(): void {
@@ -99,11 +106,13 @@ export class DOMCropper extends Cropper {
         this.viewBoxImage = createImage();
         this.viewBox.appendChild(this.viewBoxImage);
         this.attachedPreviews = attachPreviews(previews, this, createImage);
+        this.invalidatePreviews();
     }
 
     resetPreview(): void {
         const elements = this.attachedPreviews ?? [];
         this.attachedPreviews = [];
+        this.invalidatePreviews();
         restorePreviews(elements, this);
     }
 
