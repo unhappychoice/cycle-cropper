@@ -59,9 +59,18 @@ When window blur ends a drag, `detail.originalEvent` is the original
 `FocusEvent`. Use `originalEvent instanceof FocusEvent` to narrow the type
 before reading focus-specific fields such as `relatedTarget`.
 
-`getCroppedCanvas()` can return `null` while the image is loading. Check its
-return value before reading canvas properties, or wait for the current image's
-`ready` callback in `props$` before requesting the canvas.
+On initial loads and full replacements via `image$` or `cropper.replace(url)`,
+`getCroppedCanvas()` can return `null` while the image loads. Check the return
+value before reading canvas properties, or wait for the `ready` callback in
+`props$` before requesting the canvas.
+
+When the cropper is ready and has an image clone, `cropper.replace(url, true)`
+swaps same-size images in place. Cropper.js stays ready, so a non-null canvas
+can still show the previous image while the new one loads. The earlier `ready`
+callback applies to the previous image and does not fire again when the swap
+finishes. Use `cropper.replace(url)` for a fresh `ready` callback. If you only
+need a PNG, request it through `export$`. While the swap is pending,
+`exportResult$` reports `{ ok: false, reason: "not-ready" }` so you can retry.
 
 `getImageData()` can return an empty object before Cropper.js determines the
 image dimensions. `getContainerData()` and `getCanvasData()` return empty
