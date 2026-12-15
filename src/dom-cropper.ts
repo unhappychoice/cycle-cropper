@@ -32,6 +32,7 @@ export class DOMCropper extends Cropper {
     declare preview: () => void;
     declare disabled: boolean;
     declare containerData: Cropper.ContainerData;
+    private resizeMeasurement: Cropper.ContainerData | undefined;
 
     get previews(): PreviewElement[] {
         return this.attachedPreviews?.filter(element => ownsPreview(element, this)) ?? [];
@@ -62,7 +63,8 @@ export class DOMCropper extends Cropper {
     }
 
     initContainer(): void {
-        this.containerData = this.measureContainer();
+        this.containerData = this.resizeMeasurement ?? this.measureContainer();
+        this.resizeMeasurement = undefined;
         const { width, height } = this.containerData;
         this.cropper.style.width = `${width}px`;
         this.cropper.style.height = `${height}px`;
@@ -72,17 +74,17 @@ export class DOMCropper extends Cropper {
         if (this.disabled) return;
 
         const previous = this.containerData;
-        const { width, height } = this.measureContainer();
-        if (width === previous.width && height === previous.height) return;
+        const current = this.measureContainer();
+        if (current.width === previous.width && current.height === previous.height) return;
 
         if (!this.options.restore || previous.width === 0 || previous.height === 0) {
-            this.render();
+            this.renderResize(current);
             return;
         }
 
         const canvasData = this.getCanvasData();
         const cropBoxData = this.getCropBoxData();
-        this.render();
+        this.renderResize(current);
         const ratio = resizeRatio(previous, this.containerData);
         this.setCanvasData(scaleBox(canvasData, ratio));
         this.setCropBoxData(scaleBox(cropBoxData, ratio));
@@ -105,6 +107,11 @@ export class DOMCropper extends Cropper {
         const elements = this.attachedPreviews ?? [];
         this.attachedPreviews = [];
         restorePreviews(elements, this);
+    }
+
+    private renderResize(measurement: Cropper.ContainerData): void {
+        this.resizeMeasurement = measurement;
+        this.render();
     }
 
     private measureContainer(): Cropper.ContainerData {
