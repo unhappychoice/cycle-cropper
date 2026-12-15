@@ -1,4 +1,5 @@
 import Cropper from "cropperjs";
+import type { CropperOptions } from "./options";
 import { attachPreviews, ownsPreview, resolvePreviews, restorePreviews, PreviewElement } from "./cropper-preview";
 
 export const reportCropperError = (element: HTMLImageElement, options: Cropper.Options, detail: unknown): void => {
@@ -10,7 +11,7 @@ export const reportCropperError = (element: HTMLImageElement, options: Cropper.O
 export class DOMCropper extends Cropper {
     declare element: HTMLImageElement;
     declare options: Required<Pick<Cropper.Options, "viewMode" | "dragMode" | "aspectRatio" | "initialAspectRatio">> &
-        Cropper.Options;
+        CropperOptions;
     declare image: HTMLImageElement;
     declare sized: boolean;
     declare ready: boolean;
@@ -65,7 +66,6 @@ export class DOMCropper extends Cropper {
         this.image.classList.remove("cropper-hide");
 
         this.initPreview(previews);
-        this.bind();
         this.finishBuild();
     }
 
@@ -144,10 +144,15 @@ export class DOMCropper extends Cropper {
         options.aspectRatio = Math.max(0, options.aspectRatio) || NaN;
         options.viewMode = (Math.max(0, Math.min(3, Math.round(options.viewMode))) || 0) as Cropper.ViewMode;
 
+        const queuedRatio = options.data ? options.getPendingRatio?.() : undefined;
+        if (queuedRatio !== undefined) options.aspectRatio = queuedRatio;
         this.render();
         this.ready = true;
         this.setDragMode(options.dragMode);
+        // Defer event binding until the automatic box gives way to the saved selection.
+        if (queuedRatio === undefined) this.bind();
         if (options.autoCrop) this.crop();
+        if (queuedRatio !== undefined) this.bind();
         this.setData(options.data!);
 
         if (typeof options.ready === "function")

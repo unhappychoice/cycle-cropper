@@ -682,6 +682,27 @@ test("applies saved crop data when the first image becomes ready", t => {
     assert.deepEqual({ x, y, width, height }, savedCrop);
 });
 
+test("preserves the saved rectangle in the first crop and ready callback with a queued square ratio", t => {
+    const savedCrop = { x: 20, y: 30, width: 100, height: 100 };
+    const ready = t.mock.fn(event => event.currentTarget.cropper.getData(true));
+    const { window, sinks, currentCropper } = setup(t, undefined, {
+        initialImage: "first.png",
+        autoCrop: true,
+        data: savedCrop,
+        aspectRatio$: Stream.of(1),
+        ready
+    });
+    t.after(() => sinks.dispose());
+    const crops = [];
+    sinks.crop$.addListener({ next: ({ detail }) => crops.push(detail) });
+
+    finishLoading(window, currentCropper(), 320);
+
+    assert.equal(currentCropper().options.aspectRatio, 1);
+    assert.partialDeepStrictEqual(crops[0], savedCrop);
+    assert.partialDeepStrictEqual(ready.mock.calls[0].result, savedCrop);
+});
+
 test("omits crop data transforms when rotation and scaling are disabled", t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
     const { window, currentCropper } = setup(t, undefined, {
