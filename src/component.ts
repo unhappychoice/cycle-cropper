@@ -247,7 +247,7 @@ const takeMounted = <T>(mounted$: Stream<MountedValue<T>>, amount: number): Stre
 
 const dropMounted = <T>(mounted$: Stream<MountedValue<T>>, amount: number): Stream<MountedValue<T>> => {
     let listener: InternalListener<MountedValue<T>>;
-    return Stream.create<MountedValue<T>>({
+    return Stream.createWithMemory<MountedValue<T>>({
         start: out => {
             let dropped = 0;
             listener = {
