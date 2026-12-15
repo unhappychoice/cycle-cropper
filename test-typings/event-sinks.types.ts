@@ -132,6 +132,7 @@ sinks.zoom$.map(event => event.detail.width);
 
 export const lifecycleProps: Props = {
     ready(event) {
+        event satisfies CustomEvent;
         // @ts-expect-error The current target is only available during event dispatch.
         event.currentTarget.cropper.getCropBoxData();
         // @ts-expect-error Crop box geometry can be missing without a selection.
@@ -144,6 +145,13 @@ export const lifecycleProps: Props = {
         ];
     },
     error(event) {
+        // @ts-expect-error Native image errors have no detail.
+        void event.detail;
+        // @ts-expect-error Native image errors cannot be initialized as custom events.
+        event.initCustomEvent("error", false, false, null);
+        if (event instanceof CustomEvent) {
+            event.initCustomEvent("error", false, false, event.detail);
+        }
         // @ts-expect-error The current target is only available during event dispatch.
         event.currentTarget.cropper.getCropBoxData();
         // @ts-expect-error Crop box geometry can be missing after a load error.

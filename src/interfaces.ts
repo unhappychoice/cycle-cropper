@@ -38,9 +38,11 @@ export type CropperInstance = {
 type CropTransform = "rotate" | "scaleX" | "scaleY";
 type CropData = Omit<Cropper.Data, CropTransform> & Partial<Pick<Cropper.Data, CropTransform>>;
 type CropperEventTarget = (EventTarget & { cropper: CropperInstance }) | null;
-type CropperLifecycleEvent = Omit<Cropper.CropperEvent, "currentTarget"> & {
+type CropperReadyEvent = Omit<Cropper.ReadyEvent, "currentTarget"> & {
     currentTarget: CropperEventTarget;
 };
+
+type CropperErrorEvent = (Event | CustomEvent<unknown>) & { currentTarget: CropperEventTarget };
 
 export interface CropEvent extends Omit<Cropper.CropEvent, "currentTarget" | "detail"> {
     currentTarget: CropperEventTarget;
@@ -76,8 +78,8 @@ export type ExportResult =
 type SinkEvents = "crop" | "cropend" | "cropmove" | "cropstart" | "zoom";
 
 export interface Props extends Omit<Cropper.Options, SinkEvents | "ready" | "error"> {
-    ready?(event: CropperLifecycleEvent): void;
-    error?(event: CropperLifecycleEvent): void;
+    ready?(event: CropperReadyEvent): void;
+    error?(event: CropperErrorEvent): void;
     /** @deprecated Misspelled alias of `wheelZoomRatio`, kept for backward compatibility. */
     wheelZoomRation?: number;
 }

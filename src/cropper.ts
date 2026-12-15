@@ -76,7 +76,7 @@ export const createCropper = (
             const failedImage = (event as CustomEvent<Event>).detail?.target;
             // Finish clone cleanup before the callback can dispose or remount the element.
             if (failedImage && failedImage === instance.image && !sameSizeReplacements.has(cropper)) instance.stop();
-            if (typeof error === "function") error.call(this, event as Cropper.ErrorEvent);
+            if (typeof error === "function") error.call(this, event as Parameters<typeof error>[0]);
         }
     } satisfies Cropper.Options;
 
