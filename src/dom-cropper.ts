@@ -25,7 +25,7 @@ export class DOMCropper extends Cropper {
     declare viewBoxImage: HTMLImageElement;
     declare private attachedPreviews?: PreviewElement[];
     declare private activePreviews?: readonly PreviewElement[];
-    declare crossOrigin?: string;
+    declare crossOrigin?: string | null;
     declare crossOriginUrl: string;
     declare url: string;
     declare bind: () => void;
@@ -44,6 +44,26 @@ export class DOMCropper extends Cropper {
 
     invalidatePreviews(): void {
         delete this.activePreviews;
+    }
+
+    replace(url: string, hasSameSize?: boolean): this {
+        // Cropper.js skips clone() when reusing the current crop.
+        if (hasSameSize && url && this.ready && !this.disabled) {
+            const { ownerDocument, crossOrigin } = this.element;
+            const link = ownerDocument.createElement("a");
+            link.href = url;
+            const remote =
+                (link.protocol === "http:" || link.protocol === "https:") &&
+                link.origin !== ownerDocument.location?.origin;
+            const mode = crossOrigin || (this.options.checkCrossOrigin && remote ? "anonymous" : null);
+            this.crossOrigin = mode;
+            this.crossOriginUrl = url;
+            const previews = this.previews.map(preview => preview.getElementsByTagName("img")[0]!);
+            [this.image, this.viewBoxImage, ...previews].forEach(image => {
+                if (image.crossOrigin !== mode) image.crossOrigin = mode;
+            });
+        }
+        return super.replace(url, hasSameSize);
     }
 
     build(): void {
