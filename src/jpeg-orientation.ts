@@ -1,17 +1,17 @@
-type ConsumeBytes = (length: number, output?: Uint8Array) => Promise<boolean>;
+interface HeaderReader {
+    consume(length: number, output?: Uint8Array): Promise<boolean>;
+    readPast(byte: number): Promise<number | undefined>;
+}
 
-export const needsOrientationCorrection = async (consume: ConsumeBytes): Promise<boolean> => {
+export const needsOrientationCorrection = async ({ consume, readPast }: HeaderReader): Promise<boolean> => {
     const bytes = new Uint8Array(2);
-    const singleByte = bytes.subarray(1);
     const word = new DataView(bytes.buffer);
     if (!(await consume(2, bytes)) || word.getUint16(0) !== 0xffd8) return false;
 
     while (await consume(2, bytes)) {
         if (bytes[0] !== 0xff) return false;
-        while (bytes[1] === 0xff) {
-            if (!(await consume(1, singleByte))) return false;
-        }
-        const marker = bytes[1];
+        const marker = bytes[1] === 0xff ? await readPast(0xff) : bytes[1];
+        if (marker === undefined) return false;
         if (marker === 0xda || marker === 0xd9) return false; // Start of scan or end of image.
         if (marker === 0x01) continue; // TEM has no length field.
         if (!(await consume(2, bytes))) return false;

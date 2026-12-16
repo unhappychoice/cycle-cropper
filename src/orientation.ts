@@ -52,7 +52,7 @@ const readOrientation = async (
     };
 
     try {
-        if (!(await needsOrientationCorrection(consumeHeader(readChunk)))) {
+        if (!(await needsOrientationCorrection(createHeaderReader(readChunk)))) {
             return size <= orientationMaxBytes && !signal.aborted ? null : undefined;
         }
         while (!signal.aborted) {
@@ -66,10 +66,10 @@ const readOrientation = async (
     return undefined;
 };
 
-const consumeHeader = (readChunk: () => Promise<Uint8Array | undefined>) => {
+const createHeaderReader = (readChunk: () => Promise<Uint8Array | undefined>) => {
     let chunk: Uint8Array | undefined;
     let offset = 0;
-    return async (length: number, output?: Uint8Array): Promise<boolean> => {
+    const consume = async (length: number, output?: Uint8Array): Promise<boolean> => {
         let consumed = 0;
         while (consumed < length) {
             if (!chunk || offset === chunk.length) {
@@ -84,6 +84,16 @@ const consumeHeader = (readChunk: () => Promise<Uint8Array | undefined>) => {
         }
         return true;
     };
+    const readPast = async (byte: number): Promise<number | undefined> => {
+        while (chunk) {
+            while (offset < chunk.length && chunk[offset] === byte) offset++;
+            if (offset < chunk.length) return chunk[offset++];
+            chunk = await readChunk();
+            offset = 0;
+        }
+        return undefined;
+    };
+    return { consume, readPast };
 };
 
 const joinChunks = (chunks: Uint8Array[], size: number): ArrayBuffer => {
