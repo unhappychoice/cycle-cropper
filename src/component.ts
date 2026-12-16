@@ -206,6 +206,7 @@ function createMountedStream<T>(
                     else console.log(mounted.value);
                 })
                 .filter(isCurrentNotification)
+                .remember()
         );
 
     return stream;
