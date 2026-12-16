@@ -8,9 +8,11 @@ type CropperElement = HTMLImageElement & { cropper?: Cropper };
 
 type CropperWithOptions = Cropper & { options: Cropper.Options };
 
+const pendingReplacements = new WeakMap<Cropper, () => void>();
 const sameSizeReplacements = new WeakSet<Cropper>();
 
 export const isReplacementReady = (cropper: Cropper): boolean => {
+    if (pendingReplacements.has(cropper)) return false;
     if (!sameSizeReplacements.has(cropper)) return true;
 
     const { image } = cropper as CropperInstance;
@@ -32,7 +34,6 @@ export const createCropper = (
     let replacementScheduled = false;
     let handlingLoadError = false;
     let destroyed = false;
-    let pendingReplacement: (() => void) | undefined;
     let stopObservingReplacement: (() => void) | undefined;
 
     // Batch synchronous stream emissions and let Cropper finish its current callback.
@@ -40,8 +41,8 @@ export const createCropper = (
         if (replacementScheduled) return;
         replacementScheduled = true;
         queueMicrotask(() => {
-            const replace = pendingReplacement;
-            pendingReplacement = undefined;
+            const replace = pendingReplacements.get(cropper);
+            pendingReplacements.delete(cropper);
             replacementScheduled = false;
             handlingLoadError = false;
             if (!destroyed) replace?.();
@@ -111,12 +112,12 @@ export const createCropper = (
         if (destroyed) return this;
         if (!url || instance.disabled) return replace.call(this, url, hasSameSize);
         if (handlingLoadError || isEmittingEvent?.()) {
-            pendingReplacement = () => replaceImage.call(this, url, hasSameSize);
+            pendingReplacements.set(cropper, () => replaceImage.call(this, url, hasSameSize));
             scheduleReplacement();
             return this;
         }
 
-        pendingReplacement = undefined;
+        pendingReplacements.delete(cropper);
         stopObservingReplacement?.();
         stopObservingReplacement = undefined;
         appliedImage = undefined;
@@ -142,7 +143,7 @@ export const createCropper = (
     cropper.destroy = function () {
         if (destroyed) return this;
         destroyed = true;
-        pendingReplacement = undefined;
+        pendingReplacements.delete(cropper);
         try {
             stopObservingReplacement?.();
             element.removeEventListener?.("error", cropperOptions.error);
@@ -156,8 +157,12 @@ export const createCropper = (
         cropper,
         replaceImage: (image: string | undefined) => {
             if (destroyed || (cropper as CropperInstance).disabled) return;
-            pendingReplacement = image === undefined ? undefined : () => applyImage(image);
-            if (pendingReplacement) scheduleReplacement();
+            if (image === undefined) {
+                pendingReplacements.delete(cropper);
+                return;
+            }
+            pendingReplacements.set(cropper, () => applyImage(image));
+            scheduleReplacement();
         }
     };
 };
