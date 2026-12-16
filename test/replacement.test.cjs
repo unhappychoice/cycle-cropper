@@ -2441,8 +2441,15 @@ for (const [description, header] of [
     ["normal orientation", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000"],
     ["no orientation tag", "ffd8ffe1002245786966000049492a0008000000010000010300010000000100000000000000"],
     ["no EXIF segment", "ffd8ffffe00006ffe10000ffda"],
+    ["invalid JPEG marker prefix", "ffd800e1"],
+    ["invalid APP1 length", "ffd8ffe10001"],
     ["non-EXIF APP1", "ffd8ffe10008584d50000000"],
-    ["truncated EXIF directory", "ffd8ffe100104578696600004d4d002afffffffe"]
+    ["invalid TIFF byte order", "ffd8ffe100224578696600004d49002a00000008000101120003000000010006000000000000"],
+    ["invalid TIFF magic number", "ffd8ffe100224578696600004d4d002b00000008000101120003000000010006000000000000"],
+    ["EXIF directory inside the TIFF header", "ffd8ffe100104578696600004d4d002a00000004"],
+    ["truncated EXIF directory", "ffd8ffe100104578696600004d4d002afffffffe"],
+    ["missing EXIF directory entry", "ffd8ffe100124578696600004d4d002a000000080001"],
+    ["truncated orientation value", "ffd8ffe1001b4578696600004d4d002a000000080001011200030000000100"]
 ]) {
     test(`loads the original JPEG before metadata EOF with ${description}`, async t => {
         const { cropper, finishImageLoad, ready, requests } = setupOrientationRequests(t);
