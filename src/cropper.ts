@@ -320,7 +320,7 @@ class ImageCropper extends NativeDOMCropper {
     declare private originalLoad: HTMLImageElement | undefined;
     declare private cancelOrientation: (() => void) | undefined;
 
-    load(url: string): void {
+    override load(url: string): void {
         const { element, options } = this;
         const { checkOrientation } = options;
         if (!checkOrientation || (!options.rotatable && !options.scalable)) {
@@ -368,7 +368,7 @@ class ImageCropper extends NativeDOMCropper {
         original.src = resolvedUrl;
     }
 
-    uncreate(): void {
+    override uncreate(): void {
         this.cancelOriginalLoad();
         if (this.cancelOrientation) {
             this.cancelOrientation();
