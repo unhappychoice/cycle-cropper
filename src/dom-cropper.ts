@@ -1,6 +1,14 @@
 import Cropper from "cropperjs";
 import type { CropperOptions } from "./options";
-import { attachPreviews, ownsPreview, resolvePreviews, restorePreviews, PreviewElement } from "./cropper-preview";
+import {
+    attachPreviews,
+    cropperRoots,
+    overlapsCropper,
+    ownsPreview,
+    resolvePreviews,
+    restorePreviews,
+    PreviewElement
+} from "./cropper-preview";
 
 export const reportCropperError = (element: HTMLImageElement, options: Cropper.Options, detail: unknown): void => {
     if (options.error) element.addEventListener("error", options.error as EventListener, { once: true });
@@ -55,6 +63,9 @@ export class DOMCropper extends Cropper {
             if (previews.some(preview => preview.contains(this.element))) {
                 throw new Error("A preview target cannot contain the cropper source element.");
             }
+            if (previews.some(overlapsCropper)) {
+                throw new Error("A preview target cannot overlap another mounted cropper.");
+            }
         } catch (error) {
             this.stop();
             reportCropperError(this.element, this.options, error);
@@ -65,6 +76,7 @@ export class DOMCropper extends Cropper {
         this.container = this.element.parentNode as HTMLElement;
         this.canvas.appendChild(this.image);
         this.element.classList.add("cropper-hidden");
+        cropperRoots.add(this.cropper);
         this.container.insertBefore(this.cropper, this.element.nextSibling);
         this.image.classList.remove("cropper-hide");
 
@@ -119,6 +131,7 @@ export class DOMCropper extends Cropper {
         this.attachedPreviews = [];
         this.invalidatePreviews();
         restorePreviews(elements, this);
+        cropperRoots.delete(this.cropper);
     }
 
     private renderResize(measurement: Cropper.ContainerData): void {
