@@ -39,7 +39,7 @@ const readOrientation = async (
     if (!response.body || (!url.startsWith("blob:") && mediaType !== "image/jpeg")) return;
 
     const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
+    let bytes = new Uint8Array(0);
     let size = 0;
     const readChunk = async () => {
         const { done, value } = await reader.read();
@@ -47,7 +47,13 @@ const readOrientation = async (
         // Fetch exposes decoded bytes even when Content-Length describes the encoded body.
         size += value.byteLength;
         if (size > orientationMaxBytes) return undefined;
-        chunks.push(value);
+        if (size > bytes.length) {
+            const capacity = Math.min(orientationMaxBytes, Math.max(size, bytes.length * 2));
+            const expanded = new Uint8Array(capacity);
+            expanded.set(bytes);
+            bytes = expanded;
+        }
+        bytes.set(value, size - value.byteLength);
         return value;
     };
 
@@ -57,7 +63,8 @@ const readOrientation = async (
         }
         while (!signal.aborted) {
             if (!(await readChunk())) {
-                return size <= orientationMaxBytes && !signal.aborted ? joinChunks(chunks, size) : undefined;
+                if (size > orientationMaxBytes || signal.aborted) return undefined;
+                return size === bytes.length ? bytes.buffer : bytes.buffer.slice(0, size);
             }
         }
     } finally {
@@ -84,14 +91,4 @@ const consumeHeader = (readChunk: () => Promise<Uint8Array | undefined>) => {
         }
         return true;
     };
-};
-
-const joinChunks = (chunks: Uint8Array[], size: number): ArrayBuffer => {
-    const result = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-        result.set(chunk, offset);
-        offset += chunk.byteLength;
-    }
-    return result.buffer;
 };
