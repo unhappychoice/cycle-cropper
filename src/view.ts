@@ -1,5 +1,6 @@
 import { div, img, p, VNode } from "@cycle/dom";
 import Stream from "xstream";
+import { cropperRoots } from "./cropper-preview";
 
 export const view = (
     imageSelector: string,
@@ -34,8 +35,16 @@ export const view = (
                         "aria-describedby": instructionsId
                     },
                     hook: {
-                        insert: (vnode: VNode) => (vnode.elm as HTMLElement).addEventListener("keydown", handleKey),
-                        destroy: (vnode: VNode) => (vnode.elm as HTMLElement).removeEventListener("keydown", handleKey)
+                        insert: (vnode: VNode) => {
+                            const control = vnode.elm as HTMLElement;
+                            cropperRoots.add(control);
+                            control.addEventListener("keydown", handleKey);
+                        },
+                        destroy: (vnode: VNode) => {
+                            const control = vnode.elm as HTMLElement;
+                            cropperRoots.delete(control);
+                            control.removeEventListener("keydown", handleKey);
+                        }
                     }
                 },
                 [

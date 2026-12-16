@@ -21,6 +21,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     const { CropperComponent } = require("..");
     const image$ = Stream.never();
     const ratio$ = Stream.never();
+    const previewError = t.mock.fn();
     const croppers = [];
     const crops = [];
     let onCrop;
@@ -29,7 +30,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
             const components = [
                 { keyboard: true, aspectRatio: 2, minCropBoxWidth: 60 },
                 { keyboard: true, cropBoxMovable: false, cropBoxResizable: false },
-                {}
+                { preview: ".cropper-keyboard-control", error: previewError }
             ].map(({ keyboard, ...props }, index) => {
                 const sinks = CropperComponent({
                     DOM,
@@ -59,21 +60,29 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     const controls = document.querySelectorAll(".cropper-keyboard-control");
     assert.equal(controls.length, 2);
     const [first, second] = controls;
-    const [cropper, locked] = croppers;
+    const [cropper, locked, sibling] = croppers;
     const key = (control, key, modifiers) =>
         !control.dispatchEvent(
             new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers })
         );
     const create = () => key(first, "Enter");
+    await t.test("rejects sibling previews targeting keyboard controls and preserves their descriptions", () => {
+        decode(sibling);
+        assert.equal(previewError.mock.callCount(), 1);
+        assert.match(previewError.mock.calls[0].arguments[0].detail.message, /preview target/i);
+        controls.forEach(control => {
+            assert.match(document.getElementById(control.getAttribute("aria-describedby")).textContent, /Enter.*Shift/);
+        });
+    });
     [first, second].forEach(control => {
         assert.equal(control.tabIndex, 0);
         assert.equal(control.getAttribute("aria-label"), "Crop selection");
-        assert.match(document.getElementById(control.getAttribute("aria-describedby")).textContent, /Enter.*Shift/);
     });
     assert.notEqual(first.getAttribute("aria-describedby"), second.getAttribute("aria-describedby"));
     first.focus();
     assert.equal(create(), false);
-    croppers.forEach(decode);
+    decode(cropper);
+    decode(locked);
     assert.equal(key(second, "Enter"), false);
     assert.deepEqual(locked.getCropBoxData(), {});
     assert.equal(key(first, "ArrowRight"), false);
