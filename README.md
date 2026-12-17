@@ -97,7 +97,7 @@ Add a mount point to your page.
 
 ```typescript
 import "cropperjs/dist/cropper.css";
-import {div, DOMSource, h1, makeDOMDriver} from "@cycle/dom";
+import {div, MainDOMSource, h1, makeDOMDriver} from "@cycle/dom";
 import {run} from "@cycle/run";
 import {CropperComponent} from "cycle-cropper";
 import type {Props} from "cycle-cropper";
@@ -108,7 +108,7 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240">' 
     '<circle cx="160" cy="120" r="80" fill="gold"/></svg>';
 const image$ = Stream.of(`data:image/svg+xml,${encodeURIComponent(svg)}`);
 
-const main = (sources: { DOM: DOMSource }) => {
+const main = (sources: { DOM: MainDOMSource }) => {
     const cropperSinks = CropperComponent({
         DOM: sources.DOM,
         image$,
@@ -188,7 +188,7 @@ const aspectRatio$ = Stream.merge(
 const cropperSinks = CropperComponent({
     DOM,
     image$,
-    props$: Stream.of({ aspectRatio: 1 }),
+    props$: Stream.of<Props | null | undefined>({ aspectRatio: 1 }),
     aspectRatio$
 });
 ```
@@ -214,7 +214,7 @@ a PNG. Results arrive as encoding finishes.
 const cropperSinks = CropperComponent({
     DOM: sources.DOM,
     image$,
-    props$: Stream.of({ aspectRatio: 1 }),
+    props$: Stream.of<Props | null | undefined>({ aspectRatio: 1 }),
     export$: sources.DOM.select(".save").events("click").map<unknown>(() => undefined)
 });
 
