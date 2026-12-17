@@ -2477,6 +2477,31 @@ for (const [description, header] of [
     });
 }
 
+for (const [crossOrigin, query, credentials] of [
+    ["anonymous", "", "same-origin"],
+    ["use-credentials", "?size=large", "include"]
+]) {
+    test(`sets the cross-origin EXIF request URL and credentials for crossOrigin=${crossOrigin}`, async t => {
+        const url = `https://images.test/photo.jpg${query}`;
+        const { element, finishOriginalLoad, requests, finishImageLoad } = setupOrientationRequests(t, {
+            initialImage: url,
+            loadOriginal: false
+        });
+        t.mock.method(Date, "now", () => 123456789);
+        element.crossOrigin = crossOrigin;
+        finishOriginalLoad("load");
+
+        assert.equal(requests.length, 1);
+        assert.equal(requests[0].url, `${url}${query ? "&" : "?"}timestamp=123456789`);
+        assert.equal(requests[0].credentials, credentials);
+        assert.equal(element.src, url);
+
+        requests[0].complete(new ArrayBuffer(0));
+        await setImmediate();
+        finishImageLoad();
+    });
+}
+
 for (const { url, status, contentType, rotation } of [
     { url: "blob:null/oriented", status: 200, rotation: 90 },
     { url: "https://example.test/oriented.jpg", status: 200, contentType: "image/jpeg", rotation: 90 },
