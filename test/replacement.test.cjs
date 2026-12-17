@@ -71,7 +71,10 @@ test("emits the cropper before the initial image has a canvas and reports an emp
     cropper.sizingImage.dispatchEvent(new window.Event("load"));
     assert.equal(ready.mock.callCount(), 1);
     assert.equal(readyEvent.mock.callCount(), 1);
-    assert.equal(ready.mock.calls[0].arguments[0], readyEvent.mock.calls[0].arguments[0]);
+    const event = ready.mock.calls[0].arguments[0];
+    assert.equal(event, readyEvent.mock.calls[0].arguments[0]);
+    assert.ok(event instanceof window.CustomEvent);
+    assert.equal(event.detail, null);
     assert.deepEqual(cropBoxes, [{}]);
 });
 
