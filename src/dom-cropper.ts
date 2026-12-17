@@ -1,5 +1,5 @@
 import Cropper from "cropperjs";
-import type { CropperOptions } from "./options";
+import type { CropperRuntime } from "./cropper-runtime";
 import {
     attachPreviews,
     cropperRoots,
@@ -15,33 +15,14 @@ export const reportCropperError = (element: HTMLImageElement, options: Cropper.O
     element.dispatchEvent(new CustomEvent("error", { detail, bubbles: true, cancelable: true }));
 };
 
-// Cropper.js 1.7.0 calls these hooks during construction and on each rebuild.
-export class DOMCropper extends Cropper {
-    declare element: HTMLImageElement;
-    declare options: Required<Pick<Cropper.Options, "viewMode" | "dragMode" | "aspectRatio" | "initialAspectRatio">> &
-        CropperOptions;
-    declare image: HTMLImageElement;
-    declare sized: boolean;
-    declare ready: boolean;
-    declare container: HTMLElement;
-    declare cropper: HTMLElement;
-    declare canvas: HTMLElement;
-    declare dragBox: HTMLElement;
-    declare cropBox: HTMLElement;
-    declare viewBox: HTMLElement;
-    declare face: HTMLElement;
-    declare viewBoxImage: HTMLImageElement;
+// Cropper.js 1.7.0 omits its runtime fields and lifecycle hooks from its public declarations.
+type ImageConstructor<T> = new (element: HTMLImageElement, options: Cropper.Options) => T;
+const NativeCropper: ImageConstructor<Cropper> = Cropper;
+const RuntimeCropper = NativeCropper as ImageConstructor<CropperRuntime>;
+
+export class DOMCropper extends RuntimeCropper {
     declare private attachedPreviews?: PreviewElement[];
     declare private activePreviews?: readonly PreviewElement[];
-    declare crossOrigin?: string;
-    declare crossOriginUrl: string;
-    declare url: string;
-    declare bind: () => void;
-    declare stop: () => void;
-    declare render: () => void;
-    declare preview: () => void;
-    declare disabled: boolean;
-    declare containerData: Cropper.ContainerData;
     private resizeMeasurement: Cropper.ContainerData | undefined;
 
     get previews(): readonly PreviewElement[] {
@@ -50,12 +31,20 @@ export class DOMCropper extends Cropper {
         ));
     }
 
+    override enable(): this {
+        const wasDisabled = this.disabled;
+        super.enable();
+        if (wasDisabled && !this.disabled && this.previews.length) this.preview();
+        return this;
+    }
+
     invalidatePreviews(): void {
         delete this.activePreviews;
     }
 
     build(): void {
-        if (!this.sized || this.ready) return;
+        const { image } = this;
+        if (!this.sized || this.ready || !image) return;
 
         let previews: PreviewElement[];
         try {
@@ -74,11 +63,11 @@ export class DOMCropper extends Cropper {
 
         Object.assign(this, buildUI(this.element.ownerDocument, this.options));
         this.container = this.element.parentNode as HTMLElement;
-        this.canvas.appendChild(this.image);
+        this.canvas.appendChild(image);
         this.element.classList.add("cropper-hidden");
         cropperRoots.add(this.cropper);
         this.container.insertBefore(this.cropper, this.element.nextSibling);
-        this.image.classList.remove("cropper-hide");
+        image.classList.remove("cropper-hide");
 
         this.initPreview(previews);
         this.finishBuild();
