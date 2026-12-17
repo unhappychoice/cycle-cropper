@@ -4,5 +4,5 @@
     "noEmit": true,
     "rootDir": "."
   },
-  "include": ["event-sinks.types.ts"]
+  "include": ["*.ts"]
 }
