@@ -7,7 +7,7 @@ version and source build instructions, see the [README](../README.md).
 
 Include the component's `DOM` sink in the view passed to your Cycle.js DOM
 driver. The component waits for its image element and the first `props$`
-emission. Use `Stream.of(null)` if you want the component's default options,
+emission. Use `Stream.of<Props | null | undefined>(null)` for default options
 and emit an image URL on `image$`.
 
 If the image appears without crop controls or handles, check that your browser
