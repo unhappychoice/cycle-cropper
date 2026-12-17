@@ -4,11 +4,13 @@ const { JSDOM } = require("jsdom");
 const { default: Stream } = require("xstream");
 const { mountImage } = require("./image-lifecycle.cjs");
 
-for (const [first, last] of [
+for (const [first, last, disabled] of [
     [0, 1],
-    [1, 0]
+    [1, 0],
+    [1, 0, true]
 ]) {
-    test(`keeps a shared preview working when cropper ${first + 1} is disposed first`, t => {
+    const scenario = disabled ? "the covered cropper is re-enabled" : `cropper ${first + 1} is disposed first`;
+    test(`keeps a shared preview working when ${scenario}`, t => {
         const { window } = new JSDOM(
             '<div><img></div><div><img></div><div class="preview">Original <button>Preview</button></div>',
             { url: "https://example.test/", pretendToBeVisual: true }
@@ -66,6 +68,10 @@ for (const [first, last] of [
             if (this === mounted[0].image) restoredPolicies.push(this.referrerPolicy);
             set.call(this, url);
         });
+        if (disabled) {
+            covered.setCropBoxData({ width: 100, height: 75 });
+            covered.disable();
+        }
         assert.doesNotThrow(() => mounted[first].sinks.dispose());
         assert.deepEqual(restoredPolicies, last === 0 ? ["no-referrer"] : []);
         assert.deepEqual(mounted[first].cropper.previews, []);
@@ -78,6 +84,11 @@ for (const [first, last] of [
             remaining.image.src,
             last === 0 ? "https://example.test/updated.png" : "https://example.test/image-1.png"
         );
+        if (disabled) {
+            covered.enable();
+            // The crop box fits the preview at 1:1 scale.
+            assert.equal(remaining.image.style.transform, covered.viewBoxImage.style.transform);
+        }
         const remainingTransform = remaining.image.style.transform;
         moveCropBox(remaining.cropper);
         assert.equal(remaining.cropper.previews, previews);

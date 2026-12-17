@@ -1,16 +1,16 @@
-import Cropper from "cropperjs";
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, isReplacementReady } from "./cropper";
+import type { CropperRuntime } from "./cropper-runtime";
 import { Actions } from "./intent";
 import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, Props, Sinks, ZoomEvent } from "./interfaces";
-import { handleCropKey, KeyboardCropper } from "./keyboard";
+import { handleCropKey } from "./keyboard";
 import { CropperOptions, toCropperOptions } from "./options";
 
 type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
 export interface State extends EventSinks {
-    cropper: Cropper | undefined;
+    cropper: CropperRuntime | undefined;
     setAspectRatio: (ratio: number) => void;
     replaceImage: ((image: string | undefined) => void) | undefined;
     handleCropKey: (event: KeyboardEvent) => void;
@@ -91,7 +91,7 @@ export const model = (actions: Actions) => {
         state$,
         isDisposed: () => disposed,
         handleCropKey: (event: KeyboardEvent) => mounted?.handleCropKey(event),
-        isMounted: (cropper: Cropper) => mounted?.cropper === cropper,
+        isMounted: (cropper: CropperRuntime) => mounted?.cropper === cropper,
         dispose() {
             if (disposed) return;
             disposed = true;
@@ -108,7 +108,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     const cropStart$ = Stream.never<CropStartEvent>();
     const zoom$ = Stream.never<ZoomEvent>();
 
-    let cropper: (KeyboardCropper & { ready: boolean; disabled: boolean }) | undefined;
+    let cropper: CropperRuntime | undefined;
     let pendingRatio: number | undefined;
     let eventDepth = 0;
     const applyPendingRatio = () => {
@@ -164,7 +164,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     if (element && image !== undefined) element.src = image;
     const mounted = element && createCropper(element, options, image, onDestroy, () => eventDepth > 0);
 
-    cropper = mounted?.cropper as typeof cropper;
+    cropper = mounted?.cropper;
     if (cropper) {
         // Re-enabling an existing cropper does not trigger another ready event.
         const enable = cropper.enable;
