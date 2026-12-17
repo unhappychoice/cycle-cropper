@@ -141,15 +141,32 @@ export class DOMCropper extends RuntimeCropper {
         this.render();
         this.ready = true;
         this.setDragMode(options.dragMode);
-        // Defer event binding until the automatic box gives way to the saved selection.
-        if (queuedRatio === undefined) this.bind();
-        if (options.autoCrop) this.crop();
-        if (queuedRatio !== undefined) this.bind();
-        this.setData(options.data!);
+        this.bind();
+        this.initializeCrop();
 
         if (typeof options.ready === "function")
             element.addEventListener("ready", options.ready as EventListener, { once: true });
         element.dispatchEvent(new CustomEvent("ready", { bubbles: true, cancelable: true }));
+    }
+
+    private initializeCrop(): void {
+        const { autoCrop, data } = this.options;
+        if (!autoCrop || !data) {
+            if (autoCrop) this.crop();
+            if (data) this.setData(data);
+            return;
+        }
+
+        // Both crop() and setData() can output intermediate selections, including during transforms.
+        const output = this.output;
+        this.output = () => {};
+        try {
+            this.crop();
+            this.setData(data);
+        } finally {
+            this.output = output;
+        }
+        this.output();
     }
 }
 
