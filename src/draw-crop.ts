@@ -1,16 +1,17 @@
 import Cropper from "cropperjs";
+import type { CropperRuntime } from "./cropper-runtime";
 import { applyRoundedMask } from "./rounded-mask";
 
-type CropperImage = Cropper & { image?: HTMLImageElement; options: Cropper.Options };
+type CropperImage = Pick<CropperRuntime, "image" | "options">;
 
 export const drawCrop = (
-    cropper: Cropper,
+    cropper: CropperImage,
     source: Cropper.CanvasData,
     image: Cropper.ImageData,
     crop: Cropper.Data,
     cropBoxWidth: number
 ): HTMLCanvasElement | undefined => {
-    const { image: element, options } = cropper as CropperImage;
+    const { image: element, options } = cropper;
     if (!element || !isDirectCrop(source, image, crop)) return;
 
     const { x, y, width, height } = crop;

@@ -352,7 +352,8 @@ test("replays debugged croppers only while mounted", t => {
     const { props$, sinks, croppers } = setup();
     const spy = t.mock.fn();
     const log = t.mock.method(console, "log", () => {});
-    const debugged = [sinks.cropper$.debug(spy), sinks.cropper$.debug("cropper"), sinks.cropper$.debug()];
+    const debugged$ = sinks.cropper$.debug(spy);
+    const debugged = [debugged$, sinks.cropper$.debug("cropper"), sinks.cropper$.debug()];
 
     props$.shamefullySendNext({});
     mountImage(sinks, {});
@@ -364,13 +365,18 @@ test("replays debugged croppers only while mounted", t => {
     };
     const initial = debugged.map(listen);
     const mounted = debugged.map(listen);
+    const remembered$ = debugged$.remember();
+    const remembered = listen(remembered$);
     assert.deepEqual(initial, [[firstCropper], [firstCropper], [firstCropper]]);
     assert.deepEqual(mounted, initial);
+    assert.deepEqual(remembered, [firstCropper]);
 
     unmountImage(sinks);
     assert.equal(firstCropper.destroyed, true);
     const unmounted = debugged.map(listen);
     assert.deepEqual(unmounted, [[], [], []]);
+    const betweenMounts = listen(remembered$);
+    assert.deepEqual(betweenMounts, []);
 
     mountImage(sinks, {});
     const secondCropper = croppers[1];
@@ -379,6 +385,8 @@ test("replays debugged croppers only while mounted", t => {
         debugged.map(() => [firstCropper, secondCropper])
     );
     assert.deepEqual(mounted, initial);
+    assert.deepEqual(remembered, [firstCropper, secondCropper]);
+    assert.deepEqual(betweenMounts, [secondCropper]);
     assert.deepEqual(
         unmounted,
         debugged.map(() => [secondCropper])

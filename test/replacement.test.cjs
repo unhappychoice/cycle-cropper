@@ -81,7 +81,10 @@ test("emits the cropper before the initial image has a canvas and reports an emp
     cropper.sizingImage.dispatchEvent(new window.Event("load"));
     assert.equal(ready.mock.callCount(), 1);
     assert.equal(readyEvent.mock.callCount(), 1);
-    assert.equal(ready.mock.calls[0].arguments[0], readyEvent.mock.calls[0].arguments[0]);
+    const event = ready.mock.calls[0].arguments[0];
+    assert.equal(event, readyEvent.mock.calls[0].arguments[0]);
+    assert.ok(event instanceof window.CustomEvent);
+    assert.equal(event.detail, null);
     assert.deepEqual(cropBoxes, [{}]);
 });
 
@@ -289,6 +292,7 @@ test("guards movement and transforms before and during the first image load", as
     const checkBeforeReady = () => {
         assert.equal(cropper.move(10, 0), cropper);
         assert.equal(cropper.zoom(0.1), cropper);
+        assert.equal(cropper.zoomTo(2), cropper);
         assert.equal(cropper.rotate(90), cropper);
         assert.equal(cropper.scaleX(-1), cropper);
         assert.equal(cropper.scaleY(-1), cropper);
@@ -309,6 +313,22 @@ test("guards movement and transforms before and during the first image load", as
     assert.equal(cropper.rotate(90).scaleX(-1).scaleY(-1), cropper);
     const { rotate, scaleX, scaleY } = cropper.getImageData();
     assert.deepEqual({ rotate, scaleX, scaleY }, { rotate: 90, scaleX: -1, scaleY: -1 });
+});
+
+test("zooms to an absolute ratio and keeps the supplied pivot fixed", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t);
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    await loadSizedImage(window, element, image$, cropper);
+
+    assert.equal(cropper.zoomTo(2), cropper);
+    const { left, top, width } = cropper.getCanvasData();
+    assert.equal(width, 640);
+    assert.equal(cropper.zoomTo(3, { x: left, y: top }), cropper);
+    const zoomed = cropper.getCanvasData();
+    assert.equal(zoomed.width, 960);
+    assert.equal(zoomed.left, left);
+    assert.equal(zoomed.top, top);
 });
 
 test("ignores canvas updates before readiness and applies them after loading", async t => {
@@ -763,6 +783,23 @@ test("applies saved crop data when the first image becomes ready", t => {
     cropper.sizingImage.dispatchEvent(new window.Event("load"));
 
     assert.equal(cropper.ready, true);
+    const { x, y, width, height } = cropper.getData(true);
+    assert.deepEqual({ x, y, width, height }, savedCrop);
+});
+
+test("restores a saved rectangle manually after the image is ready with autoCrop disabled", t => {
+    const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
+    const { window, currentCropper } = setup(t, undefined, {
+        initialImage: "initial.png",
+        autoCrop: false,
+        data: savedCrop
+    });
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+
+    assert.equal(cropper.ready, true);
+    assert.deepEqual(cropper.getCropBoxData(), {});
+    cropper.crop().setData(savedCrop);
     const { x, y, width, height } = cropper.getData(true);
     assert.deepEqual({ x, y, width, height }, savedCrop);
 });
@@ -1233,6 +1270,34 @@ Object.entries(firstDragReplacements).forEach(([entryPoint, requestReplacement])
             assert.equal(cropper.getImageData().naturalWidth, 640);
         }
     });
+});
+
+test("reports a malformed JPEG once and recovers after a deferred imperative replacement", async t => {
+    const initialImage = createCanvas(320, 240).toDataURL();
+    const ready = t.mock.fn();
+    const { window, element, sinks, currentCropper, error } = setup(t, undefined, {
+        initialImage,
+        checkOrientation: true,
+        ready
+    });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+    sinks.cropMove$.take(1).addListener({ next: () => cropper.replace("data:image/jpeg;base64,A") });
+
+    element.dispatchEvent(new window.CustomEvent("cropmove", { detail: { action: "move" } }));
+    assert.equal(element.src, initialImage);
+    await Promise.resolve();
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].arguments[0].detail.name, "InvalidCharacterError");
+
+    const validImage = createCanvas(640, 240).toDataURL();
+    cropper.replace(validImage);
+    await Promise.resolve();
+    finishLoading(window, cropper, 640);
+    assert.equal(element.src, validImage);
+    assert.equal(ready.mock.callCount(), 2);
+    assert.equal(error.mock.callCount(), 1);
 });
 
 test("readies the fallback when a crop-triggered replacement fails", async t => {
@@ -2485,6 +2550,31 @@ for (const [description, header] of [
         assert.equal(ready.mock.callCount(), 1);
         const { rotate, scaleX, scaleY } = cropper.getImageData();
         assert.deepEqual({ rotate, scaleX, scaleY }, { rotate: 0, scaleX: 1, scaleY: 1 });
+    });
+}
+
+for (const [crossOrigin, query, credentials] of [
+    ["anonymous", "", "same-origin"],
+    ["use-credentials", "?size=large", "include"]
+]) {
+    test(`sets the cross-origin EXIF request URL and credentials for crossOrigin=${crossOrigin}`, async t => {
+        const url = `https://images.test/photo.jpg${query}`;
+        const { element, finishOriginalLoad, requests, finishImageLoad } = setupOrientationRequests(t, {
+            initialImage: url,
+            loadOriginal: false
+        });
+        t.mock.method(Date, "now", () => 123456789);
+        element.crossOrigin = crossOrigin;
+        finishOriginalLoad("load");
+
+        assert.equal(requests.length, 1);
+        assert.equal(requests[0].url, `${url}${query ? "&" : "?"}timestamp=123456789`);
+        assert.equal(requests[0].credentials, credentials);
+        assert.equal(element.src, url);
+
+        requests[0].complete(new ArrayBuffer(0));
+        await setImmediate();
+        finishImageLoad();
     });
 }
 
