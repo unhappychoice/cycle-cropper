@@ -1261,6 +1261,34 @@ Object.entries(firstDragReplacements).forEach(([entryPoint, requestReplacement])
     });
 });
 
+test("reports a malformed JPEG once and recovers after a deferred imperative replacement", async t => {
+    const initialImage = createCanvas(320, 240).toDataURL();
+    const ready = t.mock.fn();
+    const { window, element, sinks, currentCropper, error } = setup(t, undefined, {
+        initialImage,
+        checkOrientation: true,
+        ready
+    });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+    sinks.cropMove$.take(1).addListener({ next: () => cropper.replace("data:image/jpeg;base64,A") });
+
+    element.dispatchEvent(new window.CustomEvent("cropmove", { detail: { action: "move" } }));
+    assert.equal(element.src, initialImage);
+    await Promise.resolve();
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].arguments[0].detail.name, "InvalidCharacterError");
+
+    const validImage = createCanvas(640, 240).toDataURL();
+    cropper.replace(validImage);
+    await Promise.resolve();
+    finishLoading(window, cropper, 640);
+    assert.equal(element.src, validImage);
+    assert.equal(ready.mock.callCount(), 2);
+    assert.equal(error.mock.callCount(), 1);
+});
+
 test("readies the fallback when a crop-triggered replacement fails", async t => {
     const readyImages = [];
     const { window, element, image$, sinks, currentCropper } = setup(t, undefined, {

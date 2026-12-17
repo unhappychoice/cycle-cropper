@@ -109,7 +109,13 @@ export const createCropper = (
         if (destroyed) return this;
         if (!url || this.disabled) return replace.call(this, url, hasSameSize);
         if (handlingLoadError || isEmittingEvent?.()) {
-            pendingReplacement = () => replaceImage.call(this, url, hasSameSize);
+            pendingReplacement = () => {
+                try {
+                    replaceImage.call(this, url, hasSameSize);
+                } catch (error) {
+                    reportCropperError(element, cropperOptions, error);
+                }
+            };
             scheduleReplacement();
             return this;
         }
