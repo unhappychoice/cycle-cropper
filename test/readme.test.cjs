@@ -52,7 +52,31 @@ test("the README example mounts a cropper and applies its initial image URL", as
     assert.deepEqual(errors, []);
 });
 
-function compileExample(t, source, declaration) {
+test("the aspect ratio, PNG export and default options examples compile in strict mode", t => {
+    const readme = readFileSync("README.md", "utf8");
+    const guide = readFileSync("docs/troubleshooting.md", "utf8");
+    const snippet = heading =>
+        readme
+            .split(`### ${heading}\n`)[1]
+            .split("\n### ")[0]
+            .match(/```typescript\n([\s\S]*?)```/)[1];
+    const defaults = guide.match(/Use `(Stream\.of[^`]+)`/)[1];
+    compileExample(
+        t,
+        `
+        import type { MainDOMSource } from "@cycle/dom";
+        import { CropperComponent, Props, Sources } from "cycle-cropper";
+        import Stream from "xstream";
+        declare const sources: { DOM: MainDOMSource };
+        declare const image$: Sources["image$"];
+        { ${snippet("Switch crop aspect ratios")} }
+        { ${snippet("Export a PNG on demand")} }
+        const props$: Sources["props$"] = ${defaults};
+    `
+    );
+});
+
+function compileExample(t, source, declaration = "") {
     const directory = mkdtempSync(resolve("dist/readme-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     mkdirSync(join(directory, "node_modules"));

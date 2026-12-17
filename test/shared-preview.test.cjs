@@ -4,11 +4,13 @@ const { JSDOM } = require("jsdom");
 const { default: Stream } = require("xstream");
 const { mountImage } = require("./image-lifecycle.cjs");
 
-for (const [first, last] of [
+for (const [first, last, disabled] of [
     [0, 1],
-    [1, 0]
+    [1, 0],
+    [1, 0, true]
 ]) {
-    test(`keeps a shared preview working when cropper ${first + 1} is disposed first`, t => {
+    const scenario = disabled ? "the covered cropper is re-enabled" : `cropper ${first + 1} is disposed first`;
+    test(`keeps a shared preview working when ${scenario}`, t => {
         const { window } = new JSDOM(
             '<div><img></div><div><img></div><div class="preview">Original <button>Preview</button></div>',
             { url: "https://example.test/", pretendToBeVisual: true }
@@ -59,6 +61,10 @@ for (const [first, last] of [
         assert.equal(visibleImage.style.transform, visibleTransform);
         assert.equal(visibleImage.src, "https://example.test/image-1.png");
 
+        if (disabled) {
+            covered.setCropBoxData({ width: 100, height: 75 });
+            covered.disable();
+        }
         assert.doesNotThrow(() => mounted[first].sinks.dispose());
         assert.deepEqual(mounted[first].cropper.previews, []);
         const remaining = mounted[last];
@@ -71,6 +77,11 @@ for (const [first, last] of [
             last === 0 ? "https://images.example.test/updated.png" : "https://example.test/image-1.png"
         );
         assert.equal(remaining.image.crossOrigin, last === 0 ? "anonymous" : null);
+        if (disabled) {
+            covered.enable();
+            // The crop box fits the preview at 1:1 scale.
+            assert.equal(remaining.image.style.transform, covered.viewBoxImage.style.transform);
+        }
         remaining.cropper.replace("/local.png", true);
         assert.equal(remaining.image.crossOrigin, null);
         const remainingTransform = remaining.image.style.transform;

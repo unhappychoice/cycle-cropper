@@ -22,7 +22,9 @@ tests, TypeScript type tests, and release scripts in `.github/scripts`. The rule
 in `.oxlintrc.json` apply locally and in CI, and lint warnings fail the check.
 `yarn format:check` checks those files with Prettier. Run `yarn format` to apply the
 formatting. `yarn test` builds the TypeScript package and runs the Node.js test
-suite with coverage thresholds. Component tests live in
+suite with coverage thresholds. It also type-checks every `.ts` file directly in
+`test-typings/`. Name new type tests `*.types.ts` to match the existing files.
+Component tests live in
 [test/component.test.cjs](test/component.test.cjs).
 Run `yarn test:peer-compatibility` for the packed-package compatibility check,
 which downloads peer dependencies from the npm registry.
