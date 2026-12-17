@@ -758,6 +758,23 @@ test("applies saved crop data when the first image becomes ready", t => {
     assert.deepEqual({ x, y, width, height }, savedCrop);
 });
 
+test("restores a saved rectangle manually after the image is ready with autoCrop disabled", t => {
+    const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
+    const { window, currentCropper } = setup(t, undefined, {
+        initialImage: "initial.png",
+        autoCrop: false,
+        data: savedCrop
+    });
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+
+    assert.equal(cropper.ready, true);
+    assert.deepEqual(cropper.getCropBoxData(), {});
+    cropper.crop().setData(savedCrop);
+    const { x, y, width, height } = cropper.getData(true);
+    assert.deepEqual({ x, y, width, height }, savedCrop);
+});
+
 test("preserves the saved rectangle in the first crop and ready callback with a queued square ratio", t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 100 };
     const ready = t.mock.fn(event => event.currentTarget.cropper.getData(true));
