@@ -23,6 +23,13 @@ export class DOMCropper extends RuntimeCropper {
         ));
     }
 
+    override enable(): this {
+        const wasDisabled = this.disabled;
+        super.enable();
+        if (wasDisabled && !this.disabled && this.previews.length) this.preview();
+        return this;
+    }
+
     invalidatePreviews(): void {
         delete this.activePreviews;
     }
