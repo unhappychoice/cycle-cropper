@@ -15,6 +15,27 @@ entry point imports `cropperjs/dist/cropper.css` and that your bundler processes
 CSS imports. The [source build example](../README.md#stylesheet-setup-for-source-builds)
 shows the complete setup.
 
+## Why does the cropper fail to appear when I set `preview`?
+
+Check the `error` callback in `props$`. Both of these configuration errors
+stop the cropper from building, so `ready` never fires for that load.
+
+- A `SyntaxError` in `event.detail` means the preview selector is invalid.
+  Check it with `document.querySelectorAll()`.
+- `A preview target cannot contain the cropper source element.` means at
+  least one target is the source image or one of its ancestors. Check every
+  match, since a single invalid target prevents all previews from attaching.
+
+For example, if your DOM driver mounts at `#app`, put a dedicated preview
+beside it and set `preview: "#preview"` in your mount options.
+
+```html
+<div id="app"></div>
+<div id="preview" style="width: 100px; height: 100px; overflow: hidden"></div>
+```
+
+Remount the component with the corrected options.
+
 ## Why did changing `props$` have no visible effect?
 
 The first `props$` emission configures the initial mount. Later emissions are
