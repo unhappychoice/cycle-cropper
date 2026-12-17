@@ -1,18 +1,8 @@
 import Cropper from "cropperjs";
+import type { CropperRuntime } from "./cropper-runtime";
 
-// Cropper.js 1.7.0 keeps the effective limits alongside its crop box geometry.
-type CropBox = Cropper.CropBoxData & {
-    minLeft: number;
-    maxLeft: number;
-    minTop: number;
-    maxTop: number;
-    minWidth: number;
-    maxWidth: number;
-    minHeight: number;
-    maxHeight: number;
-};
-
-export type KeyboardCropper = Cropper & { cropped: boolean; options: Cropper.Options; cropBoxData: CropBox };
+type CropBox = CropperRuntime["cropBoxData"];
+type KeyboardCropper = Pick<CropperRuntime, "cropped" | "options" | "cropBoxData" | "crop" | "setCropBoxData">;
 
 const offsets = new Map<string, [number, number]>([
     ["ArrowLeft", [-1, 0]],
