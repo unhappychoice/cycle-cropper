@@ -1,10 +1,10 @@
-import Cropper from "cropperjs";
 import Stream from "xstream";
 import { InternalListener, MemoryStream } from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
 import { isReplacementReady } from "./cropper";
+import type { CropperRuntime } from "./cropper-runtime";
 import { drawCrop } from "./draw-crop";
 import { intent } from "./intent";
 import { CropperInstance, ExportResult, Sinks, Sources } from "./interfaces";
@@ -297,7 +297,7 @@ const fitsPixelBudget = (width: number, height: number): boolean =>
 
 const createExporter = () => {
     let pending = 0;
-    return (cropper?: Cropper): Stream<ExportResult> => {
+    return (cropper?: CropperRuntime): Stream<ExportResult> => {
         if (pending >= MAX_PENDING_EXPORTS) {
             return Stream.of<ExportResult>({ ok: false, reason: "busy" });
         }
@@ -321,7 +321,7 @@ const createExporter = () => {
     };
 };
 
-const encodeCrop = (cropper: Cropper | undefined, finish: (result: ExportResult) => void): void => {
+const encodeCrop = (cropper: CropperRuntime | undefined, finish: (result: ExportResult) => void): void => {
     const source = cropper?.getCanvasData();
     if (!cropper || source?.naturalWidth === undefined || !isReplacementReady(cropper)) {
         finish({ ok: false, reason: "not-ready" });
