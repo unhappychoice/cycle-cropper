@@ -278,6 +278,7 @@ test("guards movement and transforms before and during the first image load", as
     const checkBeforeReady = () => {
         assert.equal(cropper.move(10, 0), cropper);
         assert.equal(cropper.zoom(0.1), cropper);
+        assert.equal(cropper.zoomTo(2), cropper);
         assert.equal(cropper.rotate(90), cropper);
         assert.equal(cropper.scaleX(-1), cropper);
         assert.equal(cropper.scaleY(-1), cropper);
@@ -298,6 +299,22 @@ test("guards movement and transforms before and during the first image load", as
     assert.equal(cropper.rotate(90).scaleX(-1).scaleY(-1), cropper);
     const { rotate, scaleX, scaleY } = cropper.getImageData();
     assert.deepEqual({ rotate, scaleX, scaleY }, { rotate: 90, scaleX: -1, scaleY: -1 });
+});
+
+test("zooms to an absolute ratio and keeps the supplied pivot fixed", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t);
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    await loadSizedImage(window, element, image$, cropper);
+
+    assert.equal(cropper.zoomTo(2), cropper);
+    const { left, top, width } = cropper.getCanvasData();
+    assert.equal(width, 640);
+    assert.equal(cropper.zoomTo(3, { x: left, y: top }), cropper);
+    const zoomed = cropper.getCanvasData();
+    assert.equal(zoomed.width, 960);
+    assert.equal(zoomed.left, left);
+    assert.equal(zoomed.top, top);
 });
 
 test("ignores canvas updates before readiness and applies them after loading", async t => {

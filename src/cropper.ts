@@ -95,6 +95,7 @@ export const createCropper = (
     cropper.setCanvasData = whenReady(cropper.setCanvasData);
     cropper.move = whenReady(cropper.move);
     cropper.zoom = whenReady(cropper.zoom);
+    cropper.zoomTo = whenReady(cropper.zoomTo);
     cropper.rotate = whenReady(cropper.rotate);
     cropper.scaleX = whenReady(cropper.scaleX);
     cropper.scaleY = whenReady(cropper.scaleY);
