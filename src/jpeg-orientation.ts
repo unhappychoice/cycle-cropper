@@ -1,31 +1,39 @@
-type ConsumeBytes = (length: number, output?: Uint8Array) => Promise<boolean>;
+export const createOrientationScanner = () => {
+    let offset = 0;
 
-export const needsOrientationCorrection = async (consume: ConsumeBytes): Promise<boolean> => {
-    const bytes = new Uint8Array(2);
-    const singleByte = bytes.subarray(1);
-    const word = new DataView(bytes.buffer);
-    if (!(await consume(2, bytes)) || word.getUint16(0) !== 0xffd8) return false;
-
-    while (await consume(2, bytes)) {
-        if (bytes[0] !== 0xff) return false;
-        while (bytes[1] === 0xff) {
-            if (!(await consume(1, singleByte))) return false;
+    // Each call receives the full response so far. Resume at the first incomplete marker.
+    return (bytes: DataView): boolean | undefined => {
+        if (offset === 0) {
+            if (bytes.byteLength < 2) return undefined;
+            if (bytes.getUint16(0) !== 0xffd8) return false;
+            offset = 2;
         }
-        const marker = bytes[1];
-        if (marker === 0xda || marker === 0xd9) return false; // Start of scan or end of image.
-        if (marker === 0x01) continue; // TEM has no length field.
-        if (!(await consume(2, bytes))) return false;
-        const length = word.getUint16(0);
-        if (length < 2) return false;
 
-        // Cropper.js only inspects the first APP1 segment.
-        if (marker === 0xe1) {
-            const payload = new Uint8Array(length - 2);
-            return (await consume(payload.length, payload)) && exifNeedsCorrection(new DataView(payload.buffer));
+        while (offset + 2 <= bytes.byteLength) {
+            if (bytes.getUint8(offset) !== 0xff) return false;
+            const marker = bytes.getUint8(offset + 1);
+            if (marker === 0xff) {
+                offset++;
+                continue;
+            }
+            if (marker === 0xda || marker === 0xd9) return false; // Start of scan or end of image.
+            if (marker === 0x01) {
+                offset += 2; // TEM has no length field.
+                continue;
+            }
+            if (offset + 4 > bytes.byteLength) return undefined;
+            const length = bytes.getUint16(offset + 2);
+            if (length < 2) return false;
+
+            // Cropper.js only inspects the first APP1 segment.
+            if (marker === 0xe1) {
+                if (offset + 2 + length > bytes.byteLength) return undefined;
+                return exifNeedsCorrection(new DataView(bytes.buffer, bytes.byteOffset + offset + 4, length - 2));
+            }
+            offset += 2 + length;
         }
-        if (!(await consume(length - 2))) return false;
-    }
-    return false;
+        return undefined;
+    };
 };
 
 const exifNeedsCorrection = (payload: DataView): boolean => {
