@@ -211,14 +211,20 @@ const guardGetData = (cropper: Cropper): void => {
 };
 
 const reloadImage = (cropper: CropperInstance, replace: Cropper["replace"], url: string): Cropper => {
-    // Cropper.js unbinds pointer listeners during teardown without ending the gesture.
+    cancelGesture(cropper);
+    return cancelSizing(cropper, () => replace.call(cropper, url));
+};
+
+// Cropper.js skips pointer cleanup while disabled or unbound during replacement.
+const cancelGesture = (cropper: CropperInstance): void => {
+    if (cropper.cropping) {
+        cropper.dragBox.classList.toggle("cropper-modal", cropper.cropped && !!cropper.options.modal);
+    }
     cropper.pointers = {};
     cropper.action = "";
     cropper.cropping = false;
     cropper.cropBoxDragStartData = null;
     cropper.cropBoxDragStartAction = "";
-
-    return cancelSizing(cropper, () => replace.call(cropper, url));
 };
 
 const makeStopIdempotent = (instance: CropperInstance): void => {
@@ -264,7 +270,9 @@ type CropperInstance = CropperWithOptions & {
     image?: HTMLImageElement | null;
     pointers: Record<number, unknown>;
     action: string;
+    cropped: boolean;
     cropping: boolean;
+    dragBox: HTMLElement;
     cropBoxDragStartData: Cropper.CropBoxData | null;
     cropBoxDragStartAction: string;
     start(): void;
@@ -319,6 +327,11 @@ class ImageCropper extends NativeDOMCropper {
     // Cropper calls load() from its constructor.
     declare private originalLoad: HTMLImageElement | undefined;
     declare private cancelOrientation: (() => void) | undefined;
+
+    override disable(): this {
+        if (this.ready && !this.disabled) cancelGesture(this);
+        return super.disable();
+    }
 
     override load(url: string): void {
         const { element, options } = this;
