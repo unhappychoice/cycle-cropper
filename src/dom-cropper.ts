@@ -136,15 +136,16 @@ export class DOMCropper extends RuntimeCropper {
         options.aspectRatio = Math.max(0, options.aspectRatio) || NaN;
         options.viewMode = (Math.max(0, Math.min(3, Math.round(options.viewMode))) || 0) as Cropper.ViewMode;
 
-        const queuedRatio = options.data ? options.getPendingRatio?.() : undefined;
+        const queuedRatio = options.getPendingRatio?.();
         if (queuedRatio !== undefined) options.aspectRatio = queuedRatio;
         this.render();
         this.ready = true;
         this.setDragMode(options.dragMode);
         // Defer event binding until the automatic box gives way to the saved selection.
-        if (queuedRatio === undefined) this.bind();
+        const deferBinding = options.data && queuedRatio !== undefined;
+        if (!deferBinding) this.bind();
         if (options.autoCrop) this.crop();
-        if (queuedRatio !== undefined) this.bind();
+        if (deferBinding) this.bind();
         this.setData(options.data!);
 
         if (typeof options.ready === "function")

@@ -1792,7 +1792,11 @@ for (const replace of [false, true]) {
         aspectRatio$.shamefullySendNext(16 / 9);
         assert.deepEqual(crops, []);
 
+        const renderCropBox = t.mock.method(cropper, "renderCropBox");
+        const preview = t.mock.method(cropper, "preview");
         loadImage();
+        assert.equal(renderCropBox.mock.callCount(), 1);
+        assert.equal(preview.mock.callCount(), 1);
         assert.equal(crops.length, 1);
         const [{ width, height }] = crops;
         assert.ok(Math.abs(width / height - 16 / 9) < 0.001);
@@ -2021,7 +2025,7 @@ test("preserves the crop for repeated presets and carries changes over to replac
     assert.equal(element.getAttribute("src"), "latest.png");
     assert.deepEqual(
         setAspectRatio.mock.calls.map(call => call.arguments),
-        [[16 / 9], [NaN]]
+        [[16 / 9]]
     );
     assert.ok(Number.isNaN(cropper.options.aspectRatio));
     cropper.setCropBoxData({ width: 120, height: 60 });
@@ -2031,7 +2035,7 @@ test("preserves the crop for repeated presets and carries changes over to replac
     selectRatio(1);
     selectRatio(NaN);
     assertPreservesCrop(() => cropper.enable());
-    assert.equal(setAspectRatio.mock.callCount(), 2);
+    assert.equal(setAspectRatio.mock.callCount(), 1);
     aspectRatio$.shamefullySendComplete();
 
     const container = element.parentNode;

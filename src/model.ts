@@ -135,7 +135,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         }
     };
     const crop = (e: CropEvent) => {
-        // Cropper emits the initial crop before ready. Applying the queued ratio emits the updated crop.
+        // A newer ratio can be queued while another crop event is being delivered.
         if (pendingRatio !== undefined && !Object.is(pendingRatio, cropper?.options.aspectRatio)) return;
         emit(crop$, e);
     };
