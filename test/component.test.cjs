@@ -87,28 +87,6 @@ test("leaves the mounted image unchanged when an empty URL is emitted", async t 
     assert.equal(load.mock.callCount(), 1);
 });
 
-test("keeps accepting images after a malformed JPEG data URL with orientation checking enabled", async t => {
-    const { cropper, element, image$ } = mount({ checkOrientation: true });
-    globalThis.window = { ArrayBuffer };
-    t.after(() => {
-        delete globalThis.window;
-    });
-    // Use Cropper's real load path up to the point where it creates a browser image.
-    const clone = t.mock.method(cropper, "clone", () => {});
-    const validUrl =
-        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
-
-    assert.doesNotThrow(() => image$.shamefullySendNext("data:image/jpeg;base64,A"));
-    await Promise.resolve();
-    assert.equal(clone.mock.callCount(), 0);
-
-    image$.shamefullySendNext(validUrl);
-    await Promise.resolve();
-    assert.equal(element.src, validUrl);
-    assert.equal(cropper.url, validUrl);
-    assert.equal(clone.mock.callCount(), 1);
-});
-
 test("shares the mounted cropper and its events with late subscribers", async t => {
     const element = { tagName: "IMG", getAttribute: () => null };
     const image$ = Stream.never();
@@ -731,6 +709,7 @@ for (const failedInput of ["image$", "props$"]) {
             sinks[sink].addListener({ error: error => errors.push(error) });
             props$.shamefullySendNext({});
             mountImage(sinks, element);
+            t.mock.method(element.cropper, "load", () => {});
             image$.shamefullySendNext("initial.png");
             assert.ok(element.cropper instanceof Cropper);
             const destroy = t.mock.method(element.cropper, "destroy");

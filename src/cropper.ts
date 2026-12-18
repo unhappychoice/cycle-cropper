@@ -53,8 +53,8 @@ export const createCropper = (
 
         try {
             cropper.replace(image);
-        } catch {
-            appliedImage = undefined;
+        } catch (error) {
+            reportCropperError(element, cropperOptions, error);
         }
     };
 
