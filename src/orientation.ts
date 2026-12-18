@@ -54,6 +54,13 @@ const readOrientation = async (
             // Fetch exposes decoded bytes even when Content-Length describes the encoded body.
             size += value.byteLength;
             if (size > orientationMaxBytes) return undefined;
+            if (!value.byteLength) continue;
+            if (!bytes.length) {
+                needsCorrection = scan(new DataView(value.buffer, value.byteOffset, value.byteLength));
+                if (needsCorrection === false) return null;
+                bytes = new Uint8Array(value);
+                continue;
+            }
             if (size > bytes.length) {
                 const capacity = Math.min(orientationMaxBytes, Math.max(size, bytes.length * 2));
                 const expanded = new Uint8Array(capacity);
