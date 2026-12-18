@@ -70,7 +70,9 @@ export const restorePreviews = (elements: PreviewElement[], owner: DOMCropper): 
         if (active) {
             active.owner.invalidatePreviews();
             restoreStyle(element, active.style);
-            active.image.src = active.owner.viewBoxImage.src;
+            const { referrerPolicy, src } = active.owner.viewBoxImage;
+            active.image.referrerPolicy = referrerPolicy;
+            active.image.src = src;
             element.replaceChildren(active.image);
             resumed.add(active.owner);
             return;

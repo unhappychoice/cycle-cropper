@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { queryObjects } = require("node:v8");
 const { requestOrientation } = require("../dist/orientation");
+const requestOptions = { credentials: "omit", referrerPolicy: "no-referrer" };
 
 test("keeps bounded live chunks while reading a fragmented JPEG for correction", async t => {
     class Chunk extends Uint8Array {}
@@ -12,8 +13,11 @@ test("keeps bounded live chunks while reading a fragmented JPEG for correction",
     ]);
     const headers = { "content-type": "image/jpeg" };
     const fetch = t.mock.method(globalThis, "fetch", async () => new Response(jpeg, { headers }));
-    const read = () => new Promise(resolve => requestOrientation("https://images.test/photo.jpg", "omit", resolve));
+    const read = () =>
+        new Promise(resolve => requestOrientation("https://images.test/photo.jpg", requestOptions, resolve));
     const contiguous = await read();
+    const { credentials, referrerPolicy } = fetch.mock.calls[0].arguments[1];
+    assert.deepEqual({ credentials, referrerPolicy }, requestOptions);
     assert.deepEqual(contiguous, Uint8Array.from(jpeg).buffer);
 
     let offset = 0;
@@ -59,7 +63,7 @@ for (const [name, marker] of [
                 const { reader, fetch } = mockJpegResponse(t, chunks);
                 const complete = t.mock.fn();
                 const expectedReads = marker === app1 ? chunks.length + 1 : chunks.length;
-                requestOrientation("photo.jpg", "omit", complete);
+                requestOrientation("photo.jpg", requestOptions, complete);
 
                 // Allow stream and parser continuations, but not a microtask per fill byte or segment.
                 for (let turn = 0; turn < 100 && !complete.mock.callCount(); turn++) await Promise.resolve();

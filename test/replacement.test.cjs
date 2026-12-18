@@ -352,7 +352,7 @@ test("ignores canvas updates before readiness and applies them after loading", a
 test("uses the latest cross-origin image in previews after an early same-size replacement", t => {
     const firstURL = "https://example.test/first.png";
     const secondURL = "https://example.test/second.png";
-    const { window, document, sinks, currentCropper } = setup(t, undefined, {
+    const { window, document, element, sinks, currentCropper } = setup(t, undefined, {
         initialImage: firstURL,
         checkCrossOrigin: true,
         autoCrop: true,
@@ -377,6 +377,21 @@ test("uses the latest cross-origin image in previews after an early same-size re
         assert.equal(new URL(image.src).pathname, "/second.png", selector);
         assert.equal(image.crossOrigin, "anonymous", selector);
     }
+
+    const images = document.querySelectorAll(".cropper-canvas img, .cropper-view-box img, .preview img");
+    element.referrerPolicy = "no-referrer";
+    cropper.replace("https://example.test/third.png", true);
+    assert.deepEqual(
+        [...images].map(image => image.referrerPolicy),
+        Array(3).fill("no-referrer")
+    );
+
+    element.referrerPolicy = "";
+    cropper.replace("https://example.test/fourth.png", true);
+    assert.deepEqual(
+        [...images].map(image => image.referrerPolicy),
+        Array(3).fill("")
+    );
 });
 
 test("waits for a same-size replacement before exporting the original crop", async t => {
