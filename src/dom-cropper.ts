@@ -83,10 +83,18 @@ export class DOMCropper extends RuntimeCropper {
 
         const canvasData = this.getCanvasData();
         const cropBoxData = this.getCropBoxData();
-        this.renderResize(current);
-        const ratio = resizeRatio(previous, this.containerData);
-        this.setCanvasData(scaleBox(canvasData, ratio));
-        this.setCropBoxData(scaleBox(cropBoxData, ratio));
+        // Cropper.js calls output synchronously during render and both geometry updates.
+        const output = this.output;
+        this.output = () => {};
+        try {
+            this.renderResize(current);
+            const ratio = resizeRatio(previous, this.containerData);
+            this.setCanvasData(scaleBox(canvasData, ratio));
+            this.setCropBoxData(scaleBox(cropBoxData, ratio));
+        } finally {
+            this.output = output;
+        }
+        this.output();
     }
 
     initPreview(previews: PreviewElement[]): void {
