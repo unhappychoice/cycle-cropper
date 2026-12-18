@@ -42,6 +42,31 @@ const comments = Buffer.concat([
 const app1 = Buffer.from("e100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex");
 const startOfScan = Buffer.from([0xda]);
 
+test("skips payload allocation and copying when the first nonempty chunk reaches the start of scan", async t => {
+    const chunk = new Uint8Array(8 * 1024 * 1024 + 1).subarray(1);
+    chunk.set([0xff, 0xd8, 0xff, 0xda]);
+    const { reader } = mockJpegResponse(t, [new Uint8Array(0), chunk]);
+    const set = t.mock.method(Uint8Array.prototype, "set");
+    const arrays = t.mock.method(globalThis, "Uint8Array");
+
+    const result = await new Promise(resolve => requestOrientation("photo.jpg", "omit", resolve));
+
+    assert.equal(result, null);
+    assert.equal(reader.read.mock.callCount(), 2);
+    assert.ok(arrays.mock.calls.every(call => call.result.byteLength < chunk.byteLength));
+    assert.ok(set.mock.calls.every(call => call.arguments[0].length < chunk.byteLength));
+});
+
+test("respects both ends of an offset first chunk when reading a split EXIF header", async t => {
+    const prefix = Uint8Array.of(0, 0xff, 0xd8, 0xff, 0xda);
+    const first = prefix.subarray(1, 4);
+    mockJpegResponse(t, [first, app1]);
+
+    const result = await new Promise(resolve => requestOrientation("photo.jpg", "omit", resolve));
+
+    assert.deepEqual(Buffer.from(result), Buffer.concat([first, app1]));
+});
+
 for (const [name, marker] of [
     ["APP1", app1],
     ["start of scan", startOfScan]
