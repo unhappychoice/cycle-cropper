@@ -100,9 +100,7 @@ export const createCropper = (
     cropper.scaleX = whenReady(cropper.scaleX);
     cropper.scaleY = whenReady(cropper.scaleY);
     makeStopIdempotent(cropper);
-    observeSizingErrors(cropper, () => {
-        appliedImage = undefined;
-    });
+    observeSizingErrors(cropper);
     guardGetData(cropper);
     const replace = cropper.replace;
     cropper.replace = function replaceImage(url, hasSameSize) {
@@ -138,7 +136,7 @@ export const createCropper = (
         // Cropper clears data in replace() before the asynchronous load builds the crop box.
         if (!replaceInPlace && url === initialImage && initialData) this.options.data = initialData;
         appliedImage = url;
-        if (image) stopObservingReplacement = observeReplacement(image, cropperOptions.error, element);
+        if (image) stopObservingReplacement = observeReplacement(image, this);
         return result;
     };
 
@@ -166,11 +164,7 @@ export const createCropper = (
     };
 };
 
-const observeReplacement = (
-    image: HTMLImageElement,
-    onError: EventListener,
-    element: HTMLImageElement
-): (() => void) => {
+const observeReplacement = (image: HTMLImageElement, instance: CropperRuntime): (() => void) => {
     const cleanup = () => {
         image.removeEventListener("load", loaded);
         image.removeEventListener("error", failed);
@@ -182,8 +176,7 @@ const observeReplacement = (
         // A queued error from an earlier request can arrive while the new image is loading.
         if (!image.complete || image.naturalWidth > 0) return;
         cleanup();
-        element.addEventListener("error", onError, { once: true });
-        element.dispatchEvent(new CustomEvent("error", { detail: event, bubbles: true, cancelable: true }));
+        reportCropperError(instance.element, instance.options, event);
     };
     image.addEventListener("load", loaded);
     image.addEventListener("error", failed);
@@ -233,7 +226,7 @@ const makeStopIdempotent = (instance: CropperRuntime): void => {
     };
 };
 
-const observeSizingErrors = (instance: CropperRuntime, clearAppliedImage: () => void): void => {
+const observeSizingErrors = (instance: CropperRuntime): void => {
     const start = instance.start.bind(instance);
     // Cropper.js 1.7.0 handles clone errors but only listens for load during sizing.
     instance.start = () => {
@@ -244,10 +237,7 @@ const observeSizingErrors = (instance: CropperRuntime, clearAppliedImage: () => 
             if (instance.sizing && instance.sizingImage === sizingImage) {
                 instance.uncreate();
                 removeSizingImages(instance, sizingImage, image);
-                clearAppliedImage();
-                instance.element.dispatchEvent(
-                    new CustomEvent("error", { detail: error, bubbles: true, cancelable: true })
-                );
+                reportCropperError(instance.element, instance.options, error);
             }
         };
     };
