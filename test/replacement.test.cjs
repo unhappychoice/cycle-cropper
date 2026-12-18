@@ -2050,6 +2050,50 @@ test("preserves the crop for repeated presets and carries changes over to replac
 });
 
 for (const input of ["image$", "props$"]) {
+    test(`aspect ratio selections survive a restart after an error from ${input}`, async t => {
+        const { window, document, CropperComponent } = setupDOM(t);
+        const inputs = { image$: Stream.never(), props$: Stream.never() };
+        const stop = t.mock.fn();
+        const aspectRatio$ = Stream.create({ start() {}, stop });
+        const sinks = CropperComponent({ DOM: {}, ...inputs, aspectRatio$ });
+        const onError = t.mock.fn();
+        const mount = url => {
+            const element = document.createElement("img");
+            document.body.append(element);
+            sinks.cropper$.addListener({ error: onError });
+            inputs.props$.shamefullySendNext({ aspectRatio: 2 });
+            inputs.image$.shamefullySendNext(url);
+            mountImage(sinks, element);
+            finishLoading(window, element.cropper, 320);
+            return element.cropper;
+        };
+
+        const first = mount("first.png");
+        aspectRatio$.shamefullySendNext(3);
+        assert.equal(first.options.aspectRatio, 3);
+        inputs[input].shamefullySendError(new Error("Input failed"));
+        await setTimeout(0);
+        assert.equal(onError.mock.callCount(), 1);
+
+        const second = mount("second.png");
+        assert.equal(second.options.aspectRatio, 3);
+        aspectRatio$.shamefullySendNext(4);
+        assert.equal(second.options.aspectRatio, 4);
+        assert.equal(first.options.aspectRatio, 3);
+
+        inputs[input].shamefullySendError(new Error("Input failed again"));
+        await setTimeout(0);
+        aspectRatio$.shamefullySendNext(5);
+        assert.equal(second.options.aspectRatio, 4);
+        const third = mount("third.png");
+        assert.equal(third.options.aspectRatio, 5);
+        assert.equal(stop.mock.callCount(), 0);
+
+        sinks.dispose();
+        await setTimeout(0);
+        assert.equal(stop.mock.callCount(), 1);
+    });
+
     test(`disposing after an error from ${input} destroys the ready cropper once`, async t => {
         const { window, document, CropperComponent } = setupDOM(t);
         const element = document.querySelector("#cropper-image");
