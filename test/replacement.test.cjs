@@ -2506,7 +2506,32 @@ test("keeps a fallback requested by a mounted image error when the probe also fa
     assert.equal(ready.mock.callCount(), 2);
 });
 
+test("applies EXIF rotation after a JPEG TEM marker split across chunks", async t => {
+    const { cropper, finishImageLoad, requests } = setupOrientationRequests(t);
+    // Little-endian TIFF directory with image width followed by orientation 6.
+    const app1 = Buffer.from(
+        "ffe1002e45786966000049492a0008000000020000010300010000004001000012010300010000000600000000000000",
+        "hex"
+    );
+    requests[0].complete(
+        new ReadableStream({
+            start(controller) {
+                controller.enqueue(Uint8Array.of(0xff, 0xd8, 0xff));
+                controller.enqueue(Uint8Array.of(0x01));
+                controller.enqueue(app1);
+                controller.enqueue(Uint8Array.of(0xff, 0xd9));
+                controller.close();
+            }
+        })
+    );
+    await setImmediate();
+
+    finishImageLoad();
+    assert.equal(cropper.getImageData().rotate, 90);
+});
+
 for (const [description, header] of [
+    ["a TEM marker followed by end of image", "ffd8ff01ffd9"],
     ["normal orientation", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000"],
     ["no orientation tag", "ffd8ffe1002245786966000049492a0008000000010000010300010000000100000000000000"],
     ["no EXIF segment", "ffd8ffffe00006ffe10000ffda"],
