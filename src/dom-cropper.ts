@@ -84,6 +84,8 @@ export class DOMCropper extends RuntimeCropper {
         const canvasData = this.getCanvasData();
         const cropBoxData = this.getCropBoxData();
         this.renderResize(current);
+        // Cropper.js initCanvas ignores scaling and rotations other than quarter turns.
+        this.renderCanvas(false, true);
         const ratio = resizeRatio(previous, this.containerData);
         this.setCanvasData(scaleBox(canvasData, ratio));
         this.setCropBoxData(scaleBox(cropBoxData, ratio));

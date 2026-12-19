@@ -1,5 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const { createCanvas, loadImage } = require("@napi-rs/canvas");
+const { trackExportCanvases } = require("./export-canvas.cjs");
 const { JSDOM } = require("jsdom");
 
 function mountCropper(t, size, options) {
@@ -34,6 +36,27 @@ function mountCropper(t, size, options) {
     cropper.sizingImage.dispatchEvent(new window.Event("load"));
     assert.equal(cropper.ready, true);
     return { cropper, resize: () => window.dispatchEvent(new window.Event("resize")) };
+}
+
+for (const angle of [0, 30]) {
+    test(`preserves a scaled crop and PNG dimensions after resizing at ${angle} degrees`, async t => {
+        const size = { width: 320, height: 240 };
+        const { cropper, resize } = mountCropper(t, size, { aspectRatio: 1 });
+        cropper.scale(2).rotate(angle);
+        trackExportCanvases(t, window, cropper.image, createCanvas(320, 240));
+
+        const snapshot = async () => {
+            const { naturalWidth, naturalHeight } = cropper.getCanvasData();
+            const png = await loadImage(cropper.getCroppedCanvas().toBuffer("image/png"));
+            return { naturalWidth, naturalHeight, crop: cropper.getData(), png: [png.width, png.height] };
+        };
+        const before = await snapshot();
+        assert.deepEqual(before.png, [192, 192]);
+        size.width *= 2;
+        size.height *= 2;
+        resize();
+        assert.deepEqual(await snapshot(), before);
+    });
 }
 
 for (const restore of [true, false]) {
