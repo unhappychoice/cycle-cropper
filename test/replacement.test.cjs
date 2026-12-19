@@ -1881,6 +1881,52 @@ function setupRatioSelection(t) {
     };
 }
 
+test("keeps a new aspect ratio through movement and release of a dragStart face drag", async t => {
+    const aspectRatio$ = Stream.never();
+    const export$ = Stream.never();
+    const { window, document, element, sinks, currentCropper } = setup(t, export$, {
+        initialImage: "first.png",
+        autoCrop: true,
+        aspectRatio: 1,
+        cropBoxMoveMode: "dragStart",
+        aspectRatio$
+    });
+    t.after(sinks.dispose);
+    Object.defineProperties(element.parentNode, {
+        offsetWidth: { value: 320 },
+        offsetHeight: { value: 240 }
+    });
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+    const pointer = (target, type, clientX) =>
+        target.dispatchEvent(new window.PointerEvent(type, { bubbles: true, clientX, clientY: 100, pointerId: 1 }));
+    const ratios = [];
+    sinks.crop$.addListener({ next: ({ detail }) => ratios.push(detail.width / detail.height) });
+
+    pointer(cropper.face, "pointerdown", 100);
+    pointer(document, "pointermove", 105);
+    aspectRatio$.shamefullySendNext(2);
+    const box = cropper.getCropBoxData();
+    assert.equal(box.width / box.height, 2);
+    pointer(document, "pointermove", 110);
+    const moved = { ...box, left: box.left + 5 };
+    assert.deepEqual(cropper.getCropBoxData(), moved);
+    pointer(document, "pointerup", 110);
+    assert.deepEqual(cropper.getCropBoxData(), moved);
+    assert.deepEqual(ratios, [1, 2, 2]);
+
+    const canvas = window.HTMLCanvasElement.prototype;
+    t.mock.method(canvas, "getContext", () => ({ drawImage() {} }));
+    t.mock.method(canvas, "toBlob", function (callback, type) {
+        callback(new Blob([createCanvas(this.width, this.height).toBuffer(type)], { type }));
+    });
+    const result = new Promise(next => sinks.exportResult$.take(1).addListener({ next }));
+    export$.shamefullySendNext(null);
+    const { blob } = await result;
+    const png = await loadImage(Buffer.from(await blob.arrayBuffer()));
+    assert.equal(png.width / png.height, 2);
+});
+
 test("delivers each crop with matching live geometry before applying a ratio selected by a listener", async t => {
     const { image$, crop$, currentCropper, selectRatio, loadImage, dispose } = setupRatioSelection(t);
     t.after(dispose);
