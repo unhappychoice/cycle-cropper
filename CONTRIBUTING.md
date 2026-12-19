@@ -24,6 +24,9 @@ in `.oxlintrc.json` apply locally and in CI, and lint warnings fail the check.
 formatting. `yarn test` builds the TypeScript package and runs the Node.js test
 suite with coverage thresholds. It also type-checks every `.ts` file directly in
 `test-typings/`. Name new type tests `*.types.ts` to match the existing files.
+For negative type tests, use `@ts-expect-error` with a description of the expected
+error. Oxlint rejects `@ts-ignore`, `@ts-nocheck`, and bare `@ts-expect-error` directives.
+
 Component tests live in
 [test/component.test.cjs](test/component.test.cjs).
 Run `yarn test:peer-compatibility` for the packed-package compatibility check,
