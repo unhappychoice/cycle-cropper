@@ -376,20 +376,21 @@ test("uses the latest cross-origin image in previews after an early same-size re
     }
 });
 
-test("waits for a same-size replacement before exporting the original crop", async t => {
+function setupPixelExport(t) {
     const firstURL = "https://example.test/first.png";
     const secondURL = "https://example.test/second.png";
     const export$ = Stream.never();
     const ready = t.mock.fn();
-    const { window, element, sinks, currentCropper } = setup(t, export$, { initialImage: firstURL, ready });
+    const { window, element, image$, sinks, currentCropper } = setup(t, export$, {
+        initialImage: firstURL,
+        checkCrossOrigin: false,
+        ready
+    });
     t.after(() => sinks.dispose());
     const cropper = currentCropper();
     finishLoading(cropper, 320, 240);
     assert.equal(ready.mock.callCount(), 1);
     cropper.crop().setData({ x: 20, y: 30, width: 40, height: 50 });
-    const cropBox = cropper.getCropBoxData();
-    const clone = cropper.image;
-
     const first = createCanvas(320, 240);
     const second = createCanvas(320, 240);
     first.getContext("2d").fillRect(0, 0, 320, 240);
@@ -397,14 +398,7 @@ test("waits for a same-size replacement before exporting the original crop", asy
     context.fillStyle = "#00ff00";
     context.fillRect(20, 30, 40, 50);
 
-    // Model a pending browser request that can still draw the previous decoded image.
-    let currentSrc = firstURL;
-    let complete = true;
-    Object.defineProperties(clone, {
-        currentSrc: { get: () => currentSrc },
-        complete: { get: () => complete },
-        naturalWidth: { value: 320 }
-    });
+    const captures = [];
     const canvases = new WeakMap();
     const prototype = window.HTMLCanvasElement.prototype;
     t.mock.method(prototype, "getContext", function () {
@@ -412,7 +406,9 @@ test("waits for a same-size replacement before exporting the original crop", asy
         canvases.set(this, canvas);
         return {
             drawImage(image, ...rectangle) {
-                assert.equal(image, clone);
+                assert.equal(image, cropper.image);
+                const currentSrc = image.currentSrc || image.src;
+                captures.push(currentSrc);
                 canvas.getContext("2d").drawImage(currentSrc === firstURL ? first : second, ...rectangle);
             }
         };
@@ -429,6 +425,69 @@ test("waits for a same-size replacement before exporting the original crop", asy
         return results.pop();
     };
 
+    return { window, element, image$, sinks, cropper, ready, firstURL, secondURL, captures, requestExport };
+}
+
+async function assertGreenCrop(result) {
+    assert.equal(result.ok, true);
+    const png = await loadImage(Buffer.from(await result.blob.arrayBuffer()));
+    assert.deepEqual([png.width, png.height], [40, 50]);
+    const output = createCanvas(png.width, png.height).getContext("2d");
+    output.drawImage(png, 0, 0);
+    assert.deepEqual(
+        Buffer.from(output.getImageData(0, 0, 40, 50).data),
+        Buffer.alloc(40 * 50 * 4, Buffer.from([0, 255, 0, 255]))
+    );
+}
+
+for (const entryPoint of ["image$", "replace() in a crop listener"]) {
+    test(`blocks PNG capture while a replacement via ${entryPoint} is queued`, async t => {
+        const { window, image$, sinks, cropper, secondURL, captures, requestExport } = setupPixelExport(t);
+        let pending;
+        if (entryPoint === "image$") {
+            image$.shamefullySendNext(secondURL);
+            pending = requestExport();
+        } else {
+            sinks.crop$.take(1).addListener({
+                next() {
+                    cropper.replace(secondURL);
+                    pending = requestExport();
+                }
+            });
+            cropper.setData({ x: 21 });
+        }
+
+        assert.deepEqual(await pending, { ok: false, reason: "not-ready" });
+        assert.deepEqual(captures, []);
+        finishLoading(window, cropper, 320);
+        cropper.crop().setData({ x: 20, y: 30, width: 40, height: 50 });
+        await assertGreenCrop(await requestExport());
+        assert.deepEqual(captures, [secondURL]);
+    });
+}
+
+test("allows exports after a queued replacement is superseded by the current image", async t => {
+    const { image$, firstURL, secondURL, captures, requestExport } = setupPixelExport(t);
+    image$.shamefullySendNext(secondURL);
+    image$.shamefullySendNext(firstURL);
+    await Promise.resolve();
+    assert.equal((await requestExport()).ok, true);
+    assert.deepEqual(captures, [firstURL]);
+});
+
+test("waits for a same-size replacement before exporting the original crop", async t => {
+    const { window, element, cropper, ready, firstURL, secondURL, requestExport } = setupPixelExport(t);
+    const cropBox = cropper.getCropBoxData();
+    const clone = cropper.image;
+
+    // Model a pending browser request that can still draw the previous decoded image.
+    let currentSrc = firstURL;
+    let complete = true;
+    Object.defineProperties(clone, {
+        currentSrc: { get: () => currentSrc },
+        complete: { get: () => complete },
+        naturalWidth: { value: 320 }
+    });
     cropper.replace(secondURL, true);
     assert.equal(element.src, secondURL);
     assert.equal(cropper.image, clone);
@@ -442,16 +501,8 @@ test("waits for a same-size replacement before exporting the original crop", asy
 
     assert.deepEqual(cropper.getCropBoxData(), cropBox);
     const result = await requestExport();
-    assert.equal(result.ok, true);
     assert.equal(ready.mock.callCount(), 1);
-    const png = await loadImage(Buffer.from(await result.blob.arrayBuffer()));
-    assert.deepEqual([png.width, png.height], [40, 50]);
-    const output = createCanvas(png.width, png.height).getContext("2d");
-    output.drawImage(png, 0, 0);
-    assert.deepEqual(
-        Buffer.from(output.getImageData(0, 0, 40, 50).data),
-        Buffer.alloc(40 * 50 * 4, Buffer.from([0, 255, 0, 255]))
-    );
+    await assertGreenCrop(result);
 });
 
 test("reports only the current same-size failure and retries its URL", async t => {
