@@ -2758,6 +2758,29 @@ test("times out stalled orientation requests and cancels superseded requests", a
     );
 });
 
+test("skips an EXIF response body when the image is replaced before the first read", async t => {
+    const { cropper, error, finishImageLoad, finishOriginalLoad, ready, requests } = setupOrientationRequests(t);
+    const pull = t.mock.fn();
+    const body = new ReadableStream({ pull }, { highWaterMark: 0 });
+
+    requests[0].complete(body);
+    cropper.replace("latest.jpg");
+    await setImmediate();
+
+    assert.equal(requests[0].signal.aborted, true);
+    assert.equal(pull.mock.callCount(), 0);
+    assert.equal(body.locked, false);
+    assert.equal(ready.mock.callCount(), 0);
+
+    finishOriginalLoad("load");
+    requests[1].complete(new ArrayBuffer(8));
+    await setImmediate();
+    assert.equal(new URL(cropper.image.src).pathname, "/latest.jpg");
+    finishImageLoad();
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(error.mock.callCount(), 0);
+});
+
 test("loads the original JPEG when reading its EXIF response body fails", async t => {
     const { cropper, error, finishImageLoad, ready, requests } = setupOrientationRequests(t);
     const jpegHeader = Buffer.from(
