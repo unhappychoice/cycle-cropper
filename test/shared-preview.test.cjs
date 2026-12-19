@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { JSDOM } = require("jsdom");
 const { default: Stream } = require("xstream");
-const { mountImage } = require("./image-lifecycle.cjs");
+const { finishLoading, mountImage } = require("./image-lifecycle.cjs");
 
 for (const [first, last, disabled] of [
     [0, 1],
@@ -39,10 +39,7 @@ for (const [first, last, disabled] of [
             });
             mountImage(sinks, element);
             const { cropper } = element;
-            cropper.image.dispatchEvent(new window.Event("load"));
-            cropper.sizingImage.width = 320;
-            cropper.sizingImage.height = 240;
-            cropper.sizingImage.dispatchEvent(new window.Event("load"));
+            finishLoading(cropper, 320, 240);
             assert.equal(cropper.ready, true);
             assert.deepEqual(cropper.previews, [preview]);
             return { cropper, sinks, image: preview.firstElementChild, previews: cropper.previews };
