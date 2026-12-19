@@ -159,11 +159,17 @@ request governed by `connect-src` and CORS. If the metadata requires an
 orientation change, Cropper.js renders a corrected `data:` URL, which also
 requires `img-src` to allow `data:`.
 
-The EXIF request is aborted after three seconds or when the decoded response
-body exceeds 8 MiB (8,388,608 bytes), including responses without
-`Content-Length`. Cropper.js then loads the image normally without EXIF
-correction. Browsers without `AbortController` also load the image without EXIF
-correction.
+If a remote JPEG appears without the expected rotation, check the metadata
+request in your browser's Network panel. It must return a successful response
+with `Content-Type: image/jpeg`. A `.jpg` URL alone is insufficient. For
+`blob:` URLs, the component skips the content type check.
+
+The component stops reading the response as soon as the JPEG headers rule out
+correction. If correction is needed, it reads the entire image. The request
+times out after three seconds and stops if the decoded bytes read exceed
+8 MiB (8,388,608 bytes), even without `Content-Length`. If the request fails,
+hits either limit, or the browser lacks `AbortController`, the component loads
+the original image without EXIF correction.
 
 On initial loads and full replacements, inline JPEGs with a
 `data:image/jpeg;base64,` prefix and more than 4,194,304 base64 payload
