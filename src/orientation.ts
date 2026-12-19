@@ -55,22 +55,17 @@ const readOrientation = async (
             size += value.byteLength;
             if (size > orientationMaxBytes) return undefined;
             if (!value.byteLength) continue;
-            if (!bytes.length) {
-                needsCorrection = scan(new DataView(value.buffer, value.byteOffset, value.byteLength));
-                if (needsCorrection === false) return null;
-                bytes = new Uint8Array(value);
-                continue;
-            }
+            const start = size - value.byteLength;
+            needsCorrection ??= scan(bytes.subarray(0, start), value);
+            if (needsCorrection === false) return null;
+
             if (size > bytes.length) {
                 const capacity = Math.min(orientationMaxBytes, Math.max(size, bytes.length * 2));
                 const expanded = new Uint8Array(capacity);
                 expanded.set(bytes);
                 bytes = expanded;
             }
-            bytes.set(value, size - value.byteLength);
-
-            needsCorrection ??= scan(new DataView(bytes.buffer, 0, size));
-            if (needsCorrection === false) return null;
+            bytes.set(value, start);
         }
     } finally {
         reader.releaseLock();
