@@ -1,9 +1,17 @@
-import { CropEndEvent, CropperComponent, Props, Sources } from "..";
+import { CropEndEvent, CropperComponent, EventSinks, Props, Sources } from "..";
 import Cropper from "cropperjs";
 import { Stream } from "xstream";
 
 declare const sources: Sources;
 const sinks = CropperComponent(sources);
+
+export const events: EventSinks = {
+    crop$: sinks.crop$,
+    cropEnd$: sinks.cropEnd$,
+    cropMove$: sinks.cropMove$,
+    cropStart$: sinks.cropStart$,
+    zoom$: sinks.zoom$
+};
 
 export const canvasWidth$: Stream<number | undefined> = sinks.cropper$.map(
     cropper => cropper.getCroppedCanvas({ width: 100 })?.width
