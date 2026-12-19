@@ -178,6 +178,58 @@ test("restores a streamed image after an imperative replacement and skips duplic
     assert.equal(ready.mock.callCount(), 3);
 });
 
+const touchPointer = window => (target, type, pointerId, clientX) =>
+    target.dispatchEvent(
+        new window.PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId,
+            pointerType: "touch",
+            clientX,
+            clientY: 70
+        })
+    );
+
+test("disabling cancels the drag and lets a new finger resize without zooming", t => {
+    const { window, document, sinks, currentCropper } = setup(t, undefined, {
+        initialImage: "first.png",
+        autoCrop: true
+    });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    const pointer = touchPointer(window);
+    const moves = [];
+    sinks.cropMove$.addListener({ next: event => moves.push(event.detail.action) });
+
+    finishLoading(window, cropper, 320);
+    cropper.setCropBoxData({ left: 20, top: 10, width: 100, height: 80 });
+    pointer(cropper.face, "pointerdown", 1, 50);
+    pointer(document, "pointermove", 1, 60);
+    cropper.disable();
+    pointer(document, "pointerup", 1, 60);
+    cropper.enable();
+
+    pointer(document, "pointermove", 2, 110);
+    pointer(cropper.cropBox.querySelector(".point-e"), "pointerdown", 2, 130);
+    pointer(document, "pointermove", 2, 150);
+    pointer(document, "pointerup", 2, 150);
+
+    assert.deepEqual(moves, ["all", "e"]);
+    assert.deepEqual(cropper.getCropBoxData(), { left: 30, top: 10, width: 120, height: 80 });
+});
+
+test("disabling removes the temporary modal overlay before a crop is drawn", t => {
+    const { window, sinks, currentCropper } = setup(t, undefined, { initialImage: "first.png" });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    finishLoading(window, cropper, 320);
+    touchPointer(window)(cropper.dragBox, "pointerdown", 1, 50);
+    assert.ok(cropper.dragBox.classList.contains("cropper-modal"));
+
+    cropper.disable();
+    assert.ok(!cropper.dragBox.classList.contains("cropper-modal"));
+});
+
 [
     {
         entryPoint: "image$",
@@ -202,17 +254,7 @@ test("restores a streamed image after an imperative replacement and skips duplic
         t.after(sinks.dispose);
         const cropper = currentCropper();
         const initialBox = { left: 20, top: 10, width: 100, height: 80 };
-        const pointer = (target, type, pointerId, clientX) =>
-            target.dispatchEvent(
-                new window.PointerEvent(type, {
-                    bubbles: true,
-                    cancelable: true,
-                    pointerId,
-                    pointerType: "touch",
-                    clientX,
-                    clientY: 70
-                })
-            );
+        const pointer = touchPointer(window);
         const starts = [];
         sinks.cropStart$.addListener({ next: event => starts.push(event.detail.action) });
 
