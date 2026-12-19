@@ -1,17 +1,21 @@
 export const createOrientationScanner = () => {
     let offset = 0;
 
-    // Each call receives the full response so far. Resume at the first incomplete marker.
-    return (bytes: DataView): boolean | undefined => {
+    // Resume at the first incomplete marker before appending the incoming chunk.
+    return (prefix: Uint8Array, chunk: Uint8Array): boolean | undefined => {
+        const size = prefix.length + chunk.length;
+        const byte = (index: number) => (index < prefix.length ? prefix[index]! : chunk[index - prefix.length]!);
+        const word = (index: number) => (byte(index) << 8) | byte(index + 1);
+
         if (offset === 0) {
-            if (bytes.byteLength < 2) return undefined;
-            if (bytes.getUint16(0) !== 0xffd8) return false;
+            if (size < 2) return undefined;
+            if (word(0) !== 0xffd8) return false;
             offset = 2;
         }
 
-        while (offset + 2 <= bytes.byteLength) {
-            if (bytes.getUint8(offset) !== 0xff) return false;
-            const marker = bytes.getUint8(offset + 1);
+        while (offset + 2 <= size) {
+            if (byte(offset) !== 0xff) return false;
+            const marker = byte(offset + 1);
             if (marker === 0xff) {
                 offset++;
                 continue;
@@ -21,19 +25,31 @@ export const createOrientationScanner = () => {
                 offset += 2; // TEM has no length field.
                 continue;
             }
-            if (offset + 4 > bytes.byteLength) return undefined;
-            const length = bytes.getUint16(offset + 2);
+            if (offset + 4 > size) return undefined;
+            const length = word(offset + 2);
             if (length < 2) return false;
 
             // Cropper.js only inspects the first APP1 segment.
             if (marker === 0xe1) {
-                if (offset + 2 + length > bytes.byteLength) return undefined;
-                return exifNeedsCorrection(new DataView(bytes.buffer, bytes.byteOffset + offset + 4, length - 2));
+                if (offset + 2 + length > size) return undefined;
+                return exifNeedsCorrection(exifPayload(prefix, chunk, offset + 4, length - 2));
             }
             offset += 2 + length;
         }
         return undefined;
     };
+};
+
+const exifPayload = (prefix: Uint8Array, chunk: Uint8Array, start: number, length: number): DataView => {
+    const offset = start - prefix.length;
+    if (offset >= 0) return new DataView(chunk.buffer, chunk.byteOffset + offset, length);
+
+    // Only join the split APP1 payload, whose length is bounded by its 16-bit length field.
+    const payload = new Uint8Array(length);
+    const first = prefix.subarray(start);
+    payload.set(first);
+    payload.set(chunk.subarray(0, length - first.length), first.length);
+    return new DataView(payload.buffer);
 };
 
 const exifNeedsCorrection = (payload: DataView): boolean => {
