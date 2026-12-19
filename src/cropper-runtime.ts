@@ -45,6 +45,7 @@ export interface CropperRuntime extends Cropper {
     uncreate(): void;
     bind(): void;
     render(): void;
+    renderCanvas(changed: boolean, transformed: boolean): void;
     preview(): void;
 }
 
