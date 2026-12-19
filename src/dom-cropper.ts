@@ -26,7 +26,10 @@ export class DOMCropper extends RuntimeCropper {
     override enable(): this {
         const wasDisabled = this.disabled;
         super.enable();
-        if (wasDisabled && !this.disabled && this.previews.length) this.preview();
+        if (wasDisabled && !this.disabled) {
+            if (this.options.responsive) this.resize();
+            if (this.previews.length) this.preview();
+        }
         return this;
     }
 

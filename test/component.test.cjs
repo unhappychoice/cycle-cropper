@@ -191,6 +191,7 @@ test("rebuilds only when the URL changes and tracks each cropper separately", as
 test("retries a URL emitted while the cropper was disabled", async t => {
     const { cropper, element, image$ } = mount();
     const load = t.mock.method(cropper, "load", () => {});
+    t.mock.method(cropper, "resize", () => {});
     image$.shamefullySendNext("A");
     await Promise.resolve();
 
