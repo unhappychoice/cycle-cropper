@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { JSDOM } = require("jsdom");
+const { finishLoading } = require("./image-lifecycle.cjs");
 
 function mountCropper(t, size, options) {
     const { window } = new JSDOM('<div><img src="/image.png"></div>', { url: "https://example.test/" });
@@ -28,10 +29,7 @@ function mountCropper(t, size, options) {
         globalThis.CustomEvent = CustomEvent;
         window.close();
     });
-    cropper.image.dispatchEvent(new window.Event("load"));
-    cropper.sizingImage.width = 320;
-    cropper.sizingImage.height = 240;
-    cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    finishLoading(cropper, 320, 240);
     assert.equal(cropper.ready, true);
     return { cropper, resize: () => window.dispatchEvent(new window.Event("resize")) };
 }

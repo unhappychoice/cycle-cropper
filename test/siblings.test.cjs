@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { JSDOM } = require("jsdom");
 const Stream = require("xstream").default;
+const { finishLoading } = require("./image-lifecycle.cjs");
 
 test("sibling croppers bind independently without image lookups during DOM updates", async context => {
     const { window } = new JSDOM('<div id="app"></div>', { url: "https://example.test/", pretendToBeVisual: true });
@@ -82,14 +83,8 @@ test("sibling croppers bind independently without image lookups during DOM updat
             urls
         );
 
-        // jsdom does not decode images. Supply the load events and size Cropper.js waits for.
         const setData = croppers.map(cropper => context.mock.method(cropper, "setData"));
-        croppers.forEach(cropper => {
-            cropper.image.dispatchEvent(new window.Event("load"));
-            cropper.sizingImage.width = 100;
-            cropper.sizingImage.height = 100;
-            cropper.sizingImage.dispatchEvent(new window.Event("load"));
-        });
+        croppers.forEach(cropper => finishLoading(cropper, 100, 100));
         croppers.forEach(cropper => assert.equal(cropper.ready, true));
         setData.forEach(method =>
             assert.deepEqual(

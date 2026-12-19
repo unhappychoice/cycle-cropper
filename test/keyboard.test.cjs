@@ -3,6 +3,7 @@ const { test } = require("node:test");
 const { setImmediate } = require("node:timers/promises");
 const { JSDOM } = require("jsdom");
 const { default: Stream } = require("xstream");
+const { finishLoading } = require("./image-lifecycle.cjs");
 
 test("keyboard crops are scoped to the focused, ready instance and use Cropper.js limits", async t => {
     const { window } = new JSDOM('<div id="app"></div>', { url: "https://example.test/", pretendToBeVisual: true });
@@ -73,7 +74,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     assert.notEqual(first.getAttribute("aria-describedby"), second.getAttribute("aria-describedby"));
     first.focus();
     assert.equal(create(), false);
-    croppers.forEach(decode);
+    croppers.forEach(cropper => finishLoading(cropper, 320, 240));
     assert.equal(key(second, "Enter"), false);
     assert.deepEqual(locked.getCropBoxData(), {});
     assert.equal(key(first, "ArrowRight"), false);
@@ -132,7 +133,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     image$.shamefullySendNext("/replacement.png");
     await Promise.resolve();
     assert.equal(create(), false);
-    decode(cropper);
+    finishLoading(cropper, 320, 240);
     assert.equal(document.activeElement, first);
     assert.deepEqual(cropper.getCropBoxData(), {});
     assert.equal(create(), true);
@@ -161,12 +162,3 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     assert.equal(document.activeElement, second);
     assert.equal(key(second, "Enter"), false);
 });
-
-function decode({ image, element }) {
-    const { defaultView: window, body } = element.ownerDocument;
-    image.dispatchEvent(new window.Event("load"));
-    const sizingImage = body.lastElementChild;
-    sizingImage.width = 320;
-    sizingImage.height = 240;
-    sizingImage.dispatchEvent(new window.Event("load"));
-}
