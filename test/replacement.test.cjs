@@ -899,6 +899,11 @@ test("cleans up failed and canceled sizing attempts and readies the latest repla
         assert.equal(cropper.options.data, null);
         assert.equal(clone.isConnected, false);
         assert.equal(sizingImage.isConnected, false);
+        if (nextImage === malformedJpeg) {
+            assert.equal(error.mock.callCount(), 1);
+            assert.equal(error.mock.calls[0].arguments[0].detail.name, "InvalidCharacterError");
+            error.mock.resetCalls();
+        }
         sizingImage.dispatchEvent(new window.Event("load"));
         sizingImage.dispatchEvent(new window.Event("error"));
         assert.equal(error.mock.callCount(), 0);
@@ -1246,6 +1251,27 @@ Object.entries(firstDragReplacements).forEach(([entryPoint, requestReplacement])
             assert.equal(cropper.getImageData().naturalWidth, 640);
         }
     });
+});
+
+test("reports a malformed first streamed JPEG once and readies the fallback emitted by the error callback", async t => {
+    const ready = t.mock.fn();
+    const { window, image$, sinks, currentCropper, error } = setup(t, undefined, { checkOrientation: true, ready });
+    t.after(() => sinks.dispose());
+    const fallback = createCanvas(320, 240).toDataURL();
+    error.mock.mockImplementationOnce(() => image$.shamefullySendNext(fallback));
+
+    image$.shamefullySendNext("data:image/jpeg;base64,A");
+    await Promise.resolve();
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].arguments[0].detail.name, "InvalidCharacterError");
+    assert.equal(ready.mock.callCount(), 0);
+
+    await Promise.resolve();
+    const cropper = currentCropper();
+    assert.equal(cropper.image.src, fallback);
+    finishLoading(window, cropper, 320);
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(error.mock.callCount(), 1);
 });
 
 test("reports a malformed JPEG once and recovers after a deferred imperative replacement", async t => {
