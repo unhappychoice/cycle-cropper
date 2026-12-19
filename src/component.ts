@@ -21,14 +21,14 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const actions = intent(sources, imageElement$.startWith(undefined));
     const disposed$ = Stream.never<void>();
     const { state$, isDisposed, isMounted, handleCropKey, dispose: disposeModel } = model(actions);
+    // Invalidation can arrive during delivery of the original mount.
+    const currentState = ({ cropper }: State) => cropper === undefined || isMounted(cropper);
     const vdom$ = view(
         imageSelector,
         element => imageElement$.shamefullySendNext(element),
-        sources.keyboard ? handleCropKey : undefined
+        sources.keyboard ? { handleCropKey, state$: state$.filter(currentState) } : undefined
     );
 
-    // Invalidation can arrive during delivery of the original mount.
-    const currentState = ({ cropper }: State) => cropper === undefined || isMounted(cropper);
     const cropper$ = createMountedStream(
         state$
             .filter(currentState)
