@@ -79,8 +79,8 @@ export type ExportResult =
 type SinkEvents = "crop" | "cropend" | "cropmove" | "cropstart" | "zoom";
 
 export interface Props extends Omit<Cropper.Options, SinkEvents | "ready" | "error"> {
-    ready?(event: ReadyEvent): void;
-    error?(event: CropperErrorEvent): void;
+    ready?(this: HTMLImageElement, event: ReadyEvent): void;
+    error?(this: HTMLImageElement, event: CropperErrorEvent): void;
     /** @deprecated Misspelled alias of `wheelZoomRatio`, kept for backward compatibility. */
     wheelZoomRation?: number;
 }
