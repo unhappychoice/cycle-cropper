@@ -140,11 +140,13 @@ sinks.zoom$.map(event => event.detail.originalEvent.type);
 // @ts-expect-error The zoom detail does not contain crop dimensions.
 sinks.zoom$.map(event => event.detail.width);
 
-type ErrorDetail = Parameters<NonNullable<Props["error"]>>[0]["detail"];
+type ImageLoadErrorEvent = Parameters<NonNullable<Props["error"]>>[0];
+type ErrorDetail = Extract<ImageLoadErrorEvent, CustomEvent<unknown>>["detail"];
 export const errorDetail: ErrorDetail = new Error("Image loading failed");
 
 export const lifecycleProps: Props = {
     ready(event) {
+        event satisfies CustomEvent;
         const detail: null = event.detail;
         // @ts-expect-error The ready event has no crop dimensions.
         event.detail.width.toFixed();
@@ -163,6 +165,13 @@ export const lifecycleProps: Props = {
         ];
     },
     error(event) {
+        // @ts-expect-error Native image errors have no detail.
+        void event.detail;
+        // @ts-expect-error Native image errors cannot be initialized as custom events.
+        event.initCustomEvent("error", false, false, null);
+        if (event instanceof CustomEvent) {
+            event.initCustomEvent("error", false, false, event.detail);
+        }
         // @ts-expect-error The current target is only available during event dispatch.
         event.currentTarget.cropper?.getCropBoxData();
         // @ts-expect-error Destroying the cropper clears it during dispatch.
