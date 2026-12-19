@@ -32,6 +32,17 @@ which downloads peer dependencies from the npm registry.
 Run `yarn playwright install --only-shell chromium` once, then use
 `yarn test:browser` to exercise cropping under Trusted Types enforcement.
 
+## Publish the documentation
+
+The **Documentation** workflow builds the VitePress site on pull requests and
+pushes to `master` that change `docs/` or the workflow. It skips deployment
+until GitHub Pages uses GitHub Actions as its publishing source.
+
+1. In the repository, open **Settings → Pages**. Under **Build and deployment**,
+   set **Source** to **GitHub Actions**.
+2. Open **Actions → Documentation → Run workflow**, select `master`, and click
+   **Run workflow** to publish the current docs without another push.
+
 ## Package a release
 
 The package workflow runs when a `v<version>` tag is pushed. It checks that the
