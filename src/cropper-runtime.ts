@@ -14,7 +14,7 @@ export interface CropperRuntime extends Cropper {
     reloading: boolean;
 
     url: string;
-    crossOrigin?: string;
+    crossOrigin?: string | null;
     crossOriginUrl: string;
     image?: HTMLImageElement | null;
     sizingImage?: HTMLImageElement;

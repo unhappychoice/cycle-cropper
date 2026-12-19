@@ -70,6 +70,7 @@ export const restorePreviews = (elements: PreviewElement[], owner: DOMCropper): 
         if (active) {
             active.owner.invalidatePreviews();
             restoreStyle(element, active.style);
+            active.image.crossOrigin = active.owner.viewBoxImage.crossOrigin;
             active.image.src = active.owner.viewBoxImage.src;
             element.replaceChildren(active.image);
             resumed.add(active.owner);

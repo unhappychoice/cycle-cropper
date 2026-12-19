@@ -54,7 +54,7 @@ for (const [first, last, disabled] of [
         moveCropBox(covered);
         moveCropBox(covered);
         assert.equal(covered.previews, hiddenPreviews);
-        mounted[0].cropper.replace("/updated.png", true);
+        mounted[0].cropper.replace("https://images.example.test/updated.png", true);
         assert.equal(visibleImage.style.transform, visibleTransform);
         assert.equal(visibleImage.src, "https://example.test/image-1.png");
 
@@ -71,13 +71,16 @@ for (const [first, last, disabled] of [
         assert.equal(preview.firstElementChild, remaining.image);
         assert.equal(
             remaining.image.src,
-            last === 0 ? "https://example.test/updated.png" : "https://example.test/image-1.png"
+            last === 0 ? "https://images.example.test/updated.png" : "https://example.test/image-1.png"
         );
+        assert.equal(remaining.image.crossOrigin, last === 0 ? "anonymous" : null);
         if (disabled) {
             covered.enable();
             // The crop box fits the preview at 1:1 scale.
             assert.equal(remaining.image.style.transform, covered.viewBoxImage.style.transform);
         }
+        remaining.cropper.replace("/local.png", true);
+        assert.equal(remaining.image.crossOrigin, null);
         const remainingTransform = remaining.image.style.transform;
         moveCropBox(remaining.cropper);
         assert.equal(remaining.cropper.previews, previews);
