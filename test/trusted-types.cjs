@@ -90,6 +90,58 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
     }
 });
 
+for (const source of ["image$", "crop listener"]) {
+    test(`blocks PNG capture while a replacement from ${source} is queued`, { timeout: 30000 }, async t => {
+        const { browser, url } = await startBrowser(t);
+        const page = await browser.newPage();
+        await page.goto(url);
+        await page.evaluate(() => window.mountCropper());
+        await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+        const captures = await page.evaluate(source => {
+            const { cropperTest } = window;
+            const prototype = CanvasRenderingContext2D.prototype;
+            const drawImage = prototype.drawImage;
+            let count = 0;
+            prototype.drawImage = function (...args) {
+                count++;
+                return drawImage.apply(this, args);
+            };
+            if (source === "image$") {
+                cropperTest.replace();
+                cropperTest.exportPNG();
+            } else {
+                cropperTest.replaceOnCrop();
+            }
+            prototype.drawImage = drawImage;
+            return count;
+        }, source);
+        await page.waitForFunction(() => window.cropperTest.result());
+        assert.deepEqual(await page.evaluate(() => window.cropperTest.result()), { ok: false, reason: "not-ready" });
+        assert.equal(captures, 0);
+
+        await page.waitForFunction(() => window.cropperTest.readyCount() === 2);
+        await assertBlueExport(page);
+        await page.evaluate(() => {
+            window.cropperTest.restoreOriginal();
+            window.cropperTest.replace();
+        });
+        await assertBlueExport(page);
+        assert.equal(await page.evaluate(() => window.cropperTest.readyCount()), 2);
+    });
+}
+
+async function assertBlueExport(page) {
+    await page.evaluate(() => window.cropperTest.exportPNG());
+    await page.waitForFunction(() => window.cropperTest.result());
+    const pixel = await page.evaluate(async () => {
+        const bitmap = await createImageBitmap(window.cropperTest.result().blob);
+        const context = document.createElement("canvas").getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        return Array.from(context.getImageData(0, 0, 1, 1).data);
+    });
+    assert.deepEqual(pixel, [0, 0, 255, 255]);
+}
+
 test("keyboard cropping follows focus inside a shadow root", { timeout: 30000 }, async t => {
     const { browser, url } = await startBrowser(t);
     const page = await browser.newPage({ viewport: { width: 176, height: 480 } });

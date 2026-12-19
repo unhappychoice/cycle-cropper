@@ -66,6 +66,16 @@ window.mountCropper = (preview, keyboard = false, container = "#app") => {
         },
         result: () => result,
         replace: () => image$.shamefullySendNext(image("blue")),
+        replaceOnCrop: () => {
+            sinks.crop$.take(1).addListener({
+                next: () => {
+                    instance.replace(image("blue"));
+                    window.cropperTest.exportPNG();
+                }
+            });
+            instance.move(1, 0);
+        },
+        restoreOriginal: () => image$.shamefullySendNext(image("red")),
         replaceImage: (url, direct) => (direct ? instance.replace(url) : image$.shamefullySendNext(url)),
         replaceSameSize: url => {
             instance.replace(url, true);
