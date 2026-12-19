@@ -3,11 +3,9 @@ import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, isReplacementReady } from "./cropper";
 import type { CropperRuntime } from "./cropper-runtime";
 import { Actions } from "./intent";
-import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, Props, Sinks, ZoomEvent } from "./interfaces";
+import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, EventSinks, Props, ZoomEvent } from "./interfaces";
 import { handleCropKey } from "./keyboard";
 import { CropperOptions, toCropperOptions } from "./options";
-
-type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
 export interface State extends EventSinks {
     cropper: CropperRuntime | undefined;

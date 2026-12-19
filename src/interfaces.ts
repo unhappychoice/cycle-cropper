@@ -11,14 +11,17 @@ export interface Sources {
     keyboard?: boolean;
 }
 
-export interface Sinks {
-    DOM: Stream<VNode>;
-    cropper$: Stream<CropperInstance>;
+export interface EventSinks {
     crop$: Stream<CropEvent>;
     cropEnd$: Stream<CropEndEvent>;
     cropMove$: Stream<CropMoveEvent>;
     cropStart$: Stream<CropStartEvent>;
     zoom$: Stream<ZoomEvent>;
+}
+
+export interface Sinks extends EventSinks {
+    DOM: Stream<VNode>;
+    cropper$: Stream<CropperInstance>;
     exportResult$: Stream<ExportResult>;
 }
 
