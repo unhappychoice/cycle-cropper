@@ -200,6 +200,47 @@ test("exports the selected pixels from a horizontally flipped PNG crop", async t
     assert.deepEqual(Buffer.from(pixels), Buffer.alloc(3 * expectedRow.length, expectedRow));
 });
 
+for (const [scaleX, scaleY, height, borderRadius] of [
+    [-1, 1, 64, 0],
+    [1, -1, 48, 0],
+    [-1, -1, 48, "15px 0 5px 10px"]
+]) {
+    test(`exports a flipped PNG (${scaleX}, ${scaleY}) matching Cropper.js with one canvas`, async t => {
+        const source = createCanvas(4096, 2048);
+        const context = source.getContext("2d");
+        context.fillStyle = "#ff0000";
+        context.fillRect(123, 321, 64, height);
+        context.fillStyle = "#00ff00";
+        context.fillRect(129, 332, 17, 9);
+
+        const { window, element, export$, results, cropper } = mountExport(t, {
+            props: { borderRadius },
+            imageData: { width: 4096, naturalWidth: 4096, naturalHeight: 2048, aspectRatio: 2, scaleX, scaleY },
+            canvasData: { naturalWidth: 4096, naturalHeight: 2048, aspectRatio: 2 },
+            cropBoxData: {
+                left: scaleX === -1 ? 3909.5 : 123.5,
+                top: scaleY === -1 ? 1679.5 : 321.5,
+                width: 64.5,
+                height: height + 0.5
+            }
+        });
+        const allocations = trackExportCanvases(t, window, element, source);
+
+        export$.shamefullySendNext(null);
+        await setImmediate();
+
+        assert.deepEqual(
+            allocations.map(canvas => [canvas.width, canvas.height]),
+            [[64, height]]
+        );
+        assert.equal(results[0].ok, true);
+        const pixels = await decodePixels(Buffer.from(await results[0].blob.arrayBuffer()), 64, height);
+        const reference = cropper.getCroppedCanvas();
+        const expected = await decodePixels(reference.toBuffer("image/png"), 64, height);
+        assert.deepEqual(pixels, expected);
+    });
+}
+
 test("releases slots immediately when a direct crop cannot get a canvas context", async t => {
     const { window, export$, results, cropper } = mountExport(t, {
         imageData: { width: 160, naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3 },
@@ -230,8 +271,8 @@ test("releases slots immediately when a direct crop cannot get a canvas context"
 
 for (const [label, imageChanges, boxChanges] of [
     ["rotated", { rotate: 180 }, {}],
-    ["horizontally flipped", { scaleX: -1 }, {}],
-    ["vertically flipped", { scaleY: -1 }, {}],
+    ["horizontally stretched", { scaleX: -2 }, {}],
+    ["vertically compressed", { scaleY: 0.5 }, {}],
     ["out-of-bounds", {}, { left: -10 }],
     ["odd-sized source", { naturalHeight: 241 }, {}]
 ]) {
