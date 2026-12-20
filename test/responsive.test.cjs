@@ -1,13 +1,15 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { JSDOM } = require("jsdom");
+const { installDOMGlobals } = require("./dom-globals.cjs");
 const { finishLoading } = require("./image-lifecycle.cjs");
 
 function mountCropper(t, size, options) {
     const { window } = new JSDOM('<div><img src="/image.png"></div>', { url: "https://example.test/" });
     const { document } = window;
-    const { CustomEvent } = globalThis;
-    Object.assign(globalThis, { window, document, CustomEvent: window.CustomEvent });
+    let cropper;
+    t.after(() => cropper?.destroy());
+    installDOMGlobals(t, window, "CustomEvent");
 
     const { DOMCropper } = require("../dist/dom-cropper");
     const element = document.querySelector("img");
@@ -16,18 +18,11 @@ function mountCropper(t, size, options) {
         offsetHeight: { configurable: true, get: () => size.height }
     });
 
-    const cropper = new DOMCropper(element, {
+    cropper = new DOMCropper(element, {
         responsive: true,
         restore: true,
         checkOrientation: false,
         ...options
-    });
-    t.after(() => {
-        cropper.destroy();
-        delete globalThis.window;
-        delete globalThis.document;
-        globalThis.CustomEvent = CustomEvent;
-        window.close();
     });
     finishLoading(cropper, 320, 240);
     assert.equal(cropper.ready, true);

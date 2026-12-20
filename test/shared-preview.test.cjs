@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { JSDOM } = require("jsdom");
+const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
 const { finishLoading, mountImage } = require("./image-lifecycle.cjs");
 
@@ -16,14 +17,7 @@ for (const [first, last, disabled] of [
             { url: "https://example.test/", pretendToBeVisual: true }
         );
         const { document } = window;
-        const { CustomEvent } = globalThis;
-        Object.assign(globalThis, { window, document, CustomEvent: window.CustomEvent });
-        t.after(() => {
-            delete globalThis.window;
-            delete globalThis.document;
-            globalThis.CustomEvent = CustomEvent;
-            window.close();
-        });
+        installDOMGlobals(t, window, "CustomEvent");
 
         const preview = document.querySelector(".preview");
         if (first === 0) preview.setAttribute("style", "width: 100px; height: 80px; overflow: hidden");

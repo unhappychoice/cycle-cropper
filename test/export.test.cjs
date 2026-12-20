@@ -4,6 +4,7 @@ const { mountImage } = require("./image-lifecycle.cjs");
 const { setImmediate } = require("node:timers/promises");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { JSDOM } = require("jsdom");
+const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
 
 test("exports a small PNG with the selected pixels and only one output canvas", async t => {
@@ -269,12 +270,7 @@ for (const [label, imageChanges, boxChanges] of [
 function mountExport(t, { props = null, imageData, canvasData, cropBoxData }) {
     const { window } = new JSDOM("<img>", { pretendToBeVisual: true });
     const { document } = window;
-    const previousGlobals = { window: globalThis.window, document: globalThis.document };
-    Object.assign(globalThis, { window, document });
-    t.after(() => {
-        window.close();
-        Object.assign(globalThis, previousGlobals);
-    });
+    installDOMGlobals(t, window);
 
     const { CropperComponent } = require("..");
     const element = document.querySelector("img");
