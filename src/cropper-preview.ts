@@ -59,12 +59,14 @@ export const restorePreviews = (elements: PreviewElement[], owner: DOMCropper): 
     const resumed = new Set<DOMCropper>();
     elements.forEach(element => {
         const stack = attachments.get(element)!;
-        const wasActive = ownsPreview(element, owner);
-        stack.splice(
-            stack.findIndex(attachment => attachment.owner === owner),
-            1
-        );
-        if (!wasActive) return;
+        if (!ownsPreview(element, owner)) {
+            stack.splice(
+                stack.findIndex(attachment => attachment.owner === owner),
+                1
+            );
+            return;
+        }
+        stack.pop();
 
         const active = activeAttachment(stack);
         if (active) {
