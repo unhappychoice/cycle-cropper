@@ -90,6 +90,28 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
     }
 });
 
+test("keeps a loaded same-size replacement ready after a base URL change", { timeout: 30000 }, async t => {
+    const { browser, url } = await startBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 176, height: 480 } });
+    await page.route("**/editor/one/photo.png", route =>
+        route.fulfill({ contentType: "image/png", body: createCanvas(160, 120).toBuffer("image/png") })
+    );
+    await page.goto(`${url}/editor/one/`);
+    await page.evaluate(() => window.mountCropper(undefined, true));
+    await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+    const sources = await page.locator(".cropper-canvas img").evaluate(async image => {
+        window.cropperTest.replaceSameSize("photo.png");
+        await new Promise(resolve => image.addEventListener("load", resolve, { once: true }));
+        const base = document.createElement("base");
+        base.href = "/editor/two/";
+        document.head.append(base);
+        return [image.currentSrc, image.src];
+    });
+    assert.deepEqual(sources, [`${url}/editor/one/photo.png`, `${url}/editor/two/photo.png`]);
+    await saveWithKeyboard(page);
+    assert.equal(await page.evaluate(() => window.cropperTest.result().blob.type), "image/png");
+});
+
 test("keyboard cropping follows focus inside a shadow root", { timeout: 30000 }, async t => {
     const { browser, url } = await startBrowser(t);
     const page = await browser.newPage({ viewport: { width: 176, height: 480 } });

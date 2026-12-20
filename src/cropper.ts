@@ -138,7 +138,7 @@ export const createCropper = (
         // Cropper clears data in replace() before the asynchronous load builds the crop box.
         if (!replaceInPlace && url === initialImage && initialData) this.options.data = initialData;
         appliedImage = url;
-        if (image) stopObservingReplacement = observeReplacement(image, cropperOptions.error, element);
+        if (image) stopObservingReplacement = observeReplacement(this, image, cropperOptions.error);
         return result;
     };
 
@@ -166,17 +166,16 @@ export const createCropper = (
     };
 };
 
-const observeReplacement = (
-    image: HTMLImageElement,
-    onError: EventListener,
-    element: HTMLImageElement
-): (() => void) => {
+const observeReplacement = (cropper: CropperRuntime, image: HTMLImageElement, onError: EventListener): (() => void) => {
+    const { element } = cropper;
     const cleanup = () => {
         image.removeEventListener("load", loaded);
         image.removeEventListener("error", failed);
     };
     const loaded = () => {
-        if (image.complete && image.currentSrc === image.src) cleanup();
+        if (cropper.image !== image || !isReplacementReady(cropper)) return;
+        sameSizeReplacements.delete(cropper);
+        cleanup();
     };
     const failed = (event: Event) => {
         // A queued error from an earlier request can arrive while the new image is loading.

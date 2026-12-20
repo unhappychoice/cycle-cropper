@@ -432,6 +432,7 @@ test("waits for a same-size replacement before exporting the original crop", asy
     cropper.replace(secondURL, true);
     assert.equal(element.src, secondURL);
     assert.equal(cropper.image, clone);
+    clone.dispatchEvent(new window.Event("load"));
     assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
 
     complete = false;
