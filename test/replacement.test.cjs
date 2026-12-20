@@ -2768,6 +2768,33 @@ test("skips an EXIF response body when the image is replaced before the first re
     assert.equal(error.mock.callCount(), 0);
 });
 
+test("ignores a late EXIF chunk when an image is replaced during a read", async t => {
+    const { cropper, error, finishImageLoad, finishOriginalLoad, ready, requests } = setupOrientationRequests(t);
+    const pull = t.mock.fn();
+    const body = new ReadableStream({ pull }, { highWaterMark: 0 });
+    requests[0].complete(body);
+    await setImmediate();
+    assert.equal(pull.mock.callCount(), 1);
+    const [controller] = pull.mock.calls[0].arguments;
+
+    cropper.replace("latest.jpg");
+    const pendingImage = cropper.image;
+    assert.equal(requests[0].signal.aborted, true);
+    controller.enqueue(Uint8Array.of(0xff, 0xd8, 0xff, 0xda));
+    await setImmediate();
+    assert.equal(body.locked, false);
+    assert.equal(cropper.image, pendingImage);
+    assert.equal(ready.mock.callCount(), 0);
+
+    finishOriginalLoad("load");
+    requests[1].complete(new ArrayBuffer(8));
+    await setImmediate();
+    assert.equal(new URL(cropper.image.src).pathname, "/latest.jpg");
+    finishImageLoad();
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(error.mock.callCount(), 0);
+});
+
 test("loads the original JPEG when reading its EXIF response body fails", async t => {
     const { cropper, error, finishImageLoad, ready, requests } = setupOrientationRequests(t);
     const jpegHeader = Buffer.from(
