@@ -14,7 +14,7 @@ export const drawCrop = (
     const { image: element, options } = cropper;
     if (!element || !isDirectCrop(source, image, crop)) return;
 
-    const { x, y, width, height } = crop;
+    const { width, height } = crop;
     const aspectRatio = width / height;
     const outputWidth = Math.min(width, height * aspectRatio);
     const outputHeight = outputWidth < height * aspectRatio ? width / aspectRatio : height;
@@ -25,17 +25,7 @@ export const drawCrop = (
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Could not create a 2D canvas context");
     if (canvas.width && canvas.height) {
-        context.drawImage(
-            element,
-            canvasInteger(x),
-            canvasInteger(y),
-            canvasInteger(width),
-            canvasInteger(height),
-            0,
-            0,
-            canvasInteger(width * scale),
-            canvasInteger(height * scale)
-        );
+        drawSelection(context, element, image, crop, scale);
         if (options.borderRadius) {
             applyRoundedMask(context, outputWidth, outputHeight, options.borderRadius, outputWidth / cropBoxWidth);
         }
@@ -43,13 +33,47 @@ export const drawCrop = (
     return canvas;
 };
 
+const drawSelection = (
+    context: CanvasRenderingContext2D,
+    element: HTMLImageElement,
+    image: Cropper.ImageData,
+    crop: Cropper.Data,
+    scale: number
+): void => {
+    const { scaleX = 1, scaleY = 1 } = image;
+    const x = canvasInteger(crop.x);
+    const y = canvasInteger(crop.y);
+    const sourceWidth = canvasInteger(crop.width);
+    const sourceHeight = canvasInteger(crop.height);
+    const drawWidth = canvasInteger(crop.width * scale);
+    const drawHeight = canvasInteger(crop.height * scale);
+    const flipped = scaleX === -1 || scaleY === -1;
+    if (flipped) {
+        context.save();
+        context.translate(scaleX === -1 ? drawWidth : 0, scaleY === -1 ? drawHeight : 0);
+        context.scale(scaleX, scaleY);
+    }
+    context.drawImage(
+        element,
+        scaleX === -1 ? image.naturalWidth - x - sourceWidth : x,
+        scaleY === -1 ? image.naturalHeight - y - sourceHeight : y,
+        sourceWidth,
+        sourceHeight,
+        0,
+        0,
+        drawWidth,
+        drawHeight
+    );
+    if (flipped) context.restore();
+};
+
 const isDirectCrop = (source: Cropper.CanvasData, image: Cropper.ImageData, crop: Cropper.Data): boolean => {
     const { naturalWidth, naturalHeight, rotate = 0, scaleX = 1, scaleY = 1 } = image;
     const { x, y, width, height } = crop;
     return (
         rotate === 0 &&
-        scaleX === 1 &&
-        scaleY === 1 &&
+        Math.abs(scaleX) === 1 &&
+        Math.abs(scaleY) === 1 &&
         source.naturalWidth === naturalWidth &&
         source.naturalHeight === naturalHeight &&
         // Cropper.js centers its source draw at a half pixel for odd image dimensions.
