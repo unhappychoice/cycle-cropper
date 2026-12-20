@@ -2,19 +2,14 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { setImmediate } = require("node:timers/promises");
 const { JSDOM } = require("jsdom");
+const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
 const { finishLoading } = require("./image-lifecycle.cjs");
 
 test("keyboard crops are scoped to the focused, ready instance and use Cropper.js limits", async t => {
     const { window } = new JSDOM('<div id="app"></div>', { url: "https://example.test/", pretendToBeVisual: true });
     const { document } = window;
-    Object.assign(global, {
-        window,
-        document,
-        MutationObserver: window.MutationObserver,
-        CustomEvent: window.CustomEvent
-    });
-    t.after(() => window.close());
+    installDOMGlobals(t, window, "MutationObserver", "CustomEvent");
     if (document.readyState !== "complete") await new Promise(resolve => window.addEventListener("load", resolve));
 
     const { div, makeDOMDriver } = require("@cycle/dom");

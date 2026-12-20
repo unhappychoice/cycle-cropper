@@ -4,19 +4,13 @@ const { finishLoading, mountImage, unmountImage } = require("./image-lifecycle.c
 const { setImmediate, setTimeout } = require("node:timers/promises");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { JSDOM } = require("jsdom");
+const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
 
 function setupDOM(t) {
     const { window } = new JSDOM('<div><img id="cropper-image"></div>', { pretendToBeVisual: true });
-    t.after(() => window.close());
+    installDOMGlobals(t, window, "CustomEvent");
     const { document } = window;
-    const { CustomEvent } = globalThis;
-    Object.assign(globalThis, { window, document, CustomEvent: window.CustomEvent });
-    t.after(() => {
-        delete globalThis.window;
-        delete globalThis.document;
-        globalThis.CustomEvent = CustomEvent;
-    });
     const { CropperComponent } = require("..");
     return { window, document, CropperComponent };
 }
@@ -2243,7 +2237,7 @@ function setupOrientationRequests(t, { initialImage = "initial.jpg", loadOrigina
         pretendToBeVisual: true,
         url: "https://example.test/"
     });
-    t.after(() => window.close());
+    installDOMGlobals(t, window, "CustomEvent");
     t.mock.timers.enable({ apis: ["setTimeout"] });
 
     const finishOriginalLoad = observeOriginalLoads(t, window);
@@ -2267,13 +2261,6 @@ function setupOrientationRequests(t, { initialImage = "initial.jpg", loadOrigina
     });
 
     const { document } = window;
-    const { CustomEvent } = globalThis;
-    Object.assign(globalThis, { window, document, CustomEvent: window.CustomEvent });
-    t.after(() => {
-        delete globalThis.window;
-        delete globalThis.document;
-        globalThis.CustomEvent = CustomEvent;
-    });
     const { CropperComponent } = require("..");
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
