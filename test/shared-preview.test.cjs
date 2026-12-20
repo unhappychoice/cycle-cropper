@@ -88,3 +88,26 @@ function moveCropBox(cropper) {
     const { left } = cropper.getCropBoxData();
     cropper.setCropBoxData({ left: left - 5 });
 }
+
+test("removes active owners in reverse mount order without searching the preview stack", t => {
+    const { attachPreviews, restorePreviews } = require("../dist/cropper-preview");
+    const { document } = new JSDOM("<div>Original</div>").window;
+    const preview = document.querySelector("div");
+    const owners = Array.from({ length: 10 }, (_, index) => ({
+        viewBoxImage: { src: `/image-${index}.png` },
+        invalidatePreviews() {},
+        preview() {}
+    }));
+    owners.forEach(owner => attachPreviews([preview], owner, () => document.createElement("img")));
+
+    const original = Array.prototype.findIndex;
+    const findIndex = t.mock.fn(original);
+    try {
+        Array.prototype.findIndex = findIndex;
+        owners.reverse().forEach(owner => restorePreviews([preview], owner));
+    } finally {
+        Array.prototype.findIndex = original;
+    }
+    assert.equal(findIndex.mock.callCount(), 0);
+    assert.equal(preview.textContent, "Original");
+});
