@@ -40,42 +40,47 @@ const drawSelection = (
     crop: Cropper.Data,
     scale: number
 ): void => {
-    const { scaleX = 1, scaleY = 1 } = image;
-    const x = canvasInteger(crop.x);
-    const y = canvasInteger(crop.y);
-    const sourceWidth = canvasInteger(crop.width);
-    const sourceHeight = canvasInteger(crop.height);
-    const drawWidth = canvasInteger(crop.width * scale);
-    const drawHeight = canvasInteger(crop.height * scale);
-    const flipped = scaleX === -1 || scaleY === -1;
-    if (flipped) {
+    const { rotate = 0, scaleX = 1, scaleY = 1 } = image;
+    const angle = ((rotate % 360) + 360) % 360;
+    const swap = angle === 90 || angle === 270;
+    // Direction of each original image axis after flipping and rotating.
+    const directionX = angle === 180 || angle === 270 ? -scaleX : scaleX;
+    const directionY = angle === 90 || angle === 180 ? -scaleY : scaleY;
+    const x = cropAxis(swap ? crop.y : crop.x, swap ? crop.height : crop.width, image.naturalWidth, directionX, scale);
+    const y = cropAxis(swap ? crop.x : crop.y, swap ? crop.width : crop.height, image.naturalHeight, directionY, scale);
+    const transformed = swap || directionX === -1 || directionY === -1;
+    if (transformed) {
         context.save();
-        context.translate(scaleX === -1 ? drawWidth : 0, scaleY === -1 ? drawHeight : 0);
-        context.scale(scaleX, scaleY);
+        if (swap) context.transform(0, 1, 1, 0, 0, 0);
+        context.translate(x.offset, y.offset);
+        context.scale(directionX, directionY);
     }
-    context.drawImage(
-        element,
-        scaleX === -1 ? image.naturalWidth - x - sourceWidth : x,
-        scaleY === -1 ? image.naturalHeight - y - sourceHeight : y,
-        sourceWidth,
-        sourceHeight,
-        0,
-        0,
-        drawWidth,
-        drawHeight
-    );
-    if (flipped) context.restore();
+    context.drawImage(element, x.start, y.start, x.size, y.size, 0, 0, x.drawSize, y.drawSize);
+    if (transformed) context.restore();
+};
+
+const cropAxis = (position: number, length: number, extent: number, direction: number, scale: number) => {
+    const start = canvasInteger(position);
+    const size = canvasInteger(length);
+    const drawSize = canvasInteger(length * scale);
+    return {
+        start: direction === -1 ? extent - start - size : start,
+        size,
+        drawSize,
+        offset: direction === -1 ? drawSize : 0
+    };
 };
 
 const isDirectCrop = (source: Cropper.CanvasData, image: Cropper.ImageData, crop: Cropper.Data): boolean => {
     const { naturalWidth, naturalHeight, rotate = 0, scaleX = 1, scaleY = 1 } = image;
     const { x, y, width, height } = crop;
+    const swap = Math.abs(rotate % 180) === 90;
     return (
-        rotate === 0 &&
+        rotate % 90 === 0 &&
         Math.abs(scaleX) === 1 &&
         Math.abs(scaleY) === 1 &&
-        source.naturalWidth === naturalWidth &&
-        source.naturalHeight === naturalHeight &&
+        source.naturalWidth === (swap ? naturalHeight : naturalWidth) &&
+        source.naturalHeight === (swap ? naturalWidth : naturalHeight) &&
         // Cropper.js centers its source draw at a half pixel for odd image dimensions.
         naturalWidth % 2 === 0 &&
         naturalHeight % 2 === 0 &&
@@ -83,8 +88,8 @@ const isDirectCrop = (source: Cropper.CanvasData, image: Cropper.ImageData, crop
         y >= 0 &&
         width > 0 &&
         height > 0 &&
-        x + width <= naturalWidth &&
-        y + height <= naturalHeight
+        x + width <= source.naturalWidth &&
+        y + height <= source.naturalHeight
     );
 };
 
