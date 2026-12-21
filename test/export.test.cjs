@@ -142,6 +142,64 @@ async function decodePixels(buffer, width, height) {
     return decoded.getImageData(0, 0, width, height).data;
 }
 
+test("exports a 64 × 64 crop of a 4096 × 2048 image rotated 90° using only the output canvas", async t => {
+    const source = createCanvas(4096, 2048);
+    source.getContext("2d").fillRect(3000, 1848, 64, 64);
+    const { window, element, export$, results } = mountExport(t, {
+        imageData: { width: 4096, naturalWidth: 4096, naturalHeight: 2048, aspectRatio: 2, rotate: 90 },
+        canvasData: { naturalWidth: 2048, naturalHeight: 4096, aspectRatio: 0.5 },
+        cropBoxData: { left: 136, top: 3000, width: 64, height: 64 }
+    });
+    const allocations = trackExportCanvases(t, window, element, source);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.deepEqual(
+        allocations.map(canvas => [canvas.width, canvas.height]),
+        [[64, 64]]
+    );
+    assert.equal(results[0].ok, true);
+    const pixels = await decodePixels(Buffer.from(await results[0].blob.arrayBuffer()), 64, 64);
+    assert.deepEqual(Buffer.from(pixels), Buffer.alloc(64 * 64 * 4, Buffer.from([0, 0, 0, 255])));
+});
+
+for (const [rotate, scaleX, borderRadius] of [
+    [90, 1, 0],
+    [180, 1, 0],
+    [270, 1, 0],
+    [-90, -1, "5px 0 2px 0"]
+]) {
+    test(`exports a ${rotate}° PNG crop matching Cropper.js with one canvas`, async t => {
+        const source = createCanvas(32, 24);
+        const context = source.getContext("2d");
+        const pixels = context.createImageData(32, 24);
+        pixels.data.set(pixels.data.map((_, i) => (i % 4 === 3 ? 255 : i % 251)));
+        context.putImageData(pixels, 0, 0);
+
+        const [naturalWidth, naturalHeight] = rotate === 180 ? [32, 24] : [24, 32];
+        const { window, element, export$, results, cropper } = mountExport(t, {
+            props: { borderRadius },
+            imageData: { width: 32, naturalWidth: 32, naturalHeight: 24, aspectRatio: 4 / 3, rotate, scaleX },
+            canvasData: { naturalWidth, naturalHeight, aspectRatio: naturalWidth / naturalHeight },
+            cropBoxData: { left: 3.75, top: 7.25, width: 13.5, height: 8.75 }
+        });
+        const allocations = trackExportCanvases(t, window, element, source);
+
+        export$.shamefullySendNext(null);
+        await setImmediate();
+
+        assert.deepEqual(
+            allocations.map(canvas => [canvas.width, canvas.height]),
+            [[13, 8]]
+        );
+        assert.equal(results[0].ok, true);
+        const actual = await decodePixels(Buffer.from(await results[0].blob.arrayBuffer()), 13, 8);
+        const expected = await decodePixels(cropper.getCroppedCanvas().toBuffer("image/png"), 13, 8);
+        assert.deepEqual(actual, expected);
+    });
+}
+
 test("exports the selected pixels from a rotated PNG crop", async t => {
     const source = createCanvas(8, 6);
     const context = source.getContext("2d");
@@ -270,7 +328,8 @@ test("releases slots immediately when a direct crop cannot get a canvas context"
 });
 
 for (const [label, imageChanges, boxChanges] of [
-    ["rotated", { rotate: 180 }, {}],
+    ["arbitrarily rotated", { rotate: 45 }, {}],
+    ["inconsistent rotated dimensions", { rotate: 90 }, {}],
     ["horizontally stretched", { scaleX: -2 }, {}],
     ["vertically compressed", { scaleY: 0.5 }, {}],
     ["out-of-bounds", {}, { left: -10 }],

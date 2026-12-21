@@ -242,8 +242,8 @@ for the failure reasons and how to retry.
 `pixel-budget-exceeded` means the original image, the transformed
 source canvas, or the selected crop exceeds 8,388,608 pixels. The check rounds
 fractional dimensions up and runs before allocating an export canvas. Crops fully
-inside an unrotated image can be drawn directly into the output canvas when
-both natural dimensions are even and each scale factor is 1 or -1. This
+inside the image can be drawn directly into the output canvas when the rotation
+is a multiple of 90°, both natural dimensions are even, and each scale factor is 1 or -1. This
 includes horizontal and vertical flips and crops with rounded corners.
 When the direct path is unavailable, Cropper.js can use a source canvas as
 well as the output canvas. Together they can hold up to 16,777,216
