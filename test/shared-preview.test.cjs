@@ -135,3 +135,61 @@ test("removes active owners in reverse mount order without searching the preview
     assert.equal(findIndex.mock.callCount(), 0);
     assert.equal(preview.textContent, "Original");
 });
+
+test("removes covered owners without searching or shifting attachments", t => {
+    const { document } = new JSDOM('<div style="width: 100px"><button>Original</button></div>').window;
+    const preview = document.querySelector("div");
+    const original = preview.firstChild;
+    const covered = Array.from({ length: 10 }, (_, index) => attach(preview, index)).reverse();
+    const visible = attach(preview, covered.length);
+    const active = visible.active;
+    const image = preview.firstChild;
+    preview.setAttribute("style", "width: 50px");
+
+    const { findIndex, splice } = Array.prototype;
+    const search = t.mock.fn(findIndex);
+    const remove = t.mock.fn(splice);
+    try {
+        Array.prototype.findIndex = search;
+        Array.prototype.splice = remove;
+        covered.forEach(handle => {
+            handle.release();
+            assert.equal(visible.active, active);
+            assert.equal(preview.firstChild, image);
+            assert.equal(preview.getAttribute("style"), "width: 50px");
+        });
+    } finally {
+        Array.prototype.splice = splice;
+        Array.prototype.findIndex = findIndex;
+    }
+    assert.equal(search.mock.callCount(), 0);
+    assert.equal(remove.mock.callCount(), 0);
+
+    visible.release();
+    assert.equal(preview.firstChild, original);
+    assert.equal(preview.getAttribute("style"), "width: 100px");
+    assert.equal(preview.cropperPreview, undefined);
+});
+
+test("resumes the nearest remaining owner after removing middle attachments", () => {
+    const { document } = new JSDOM("<div>Original</div>").window;
+    const preview = document.querySelector("div");
+    const first = attach(preview, 0);
+    const image = preview.firstChild;
+    preview.setAttribute("style", "width: 75px");
+    const second = attach(preview, 1);
+    const third = attach(preview, 2);
+    const visible = attach(preview, 3);
+    assert.deepEqual(first.active, []);
+
+    second.release();
+    third.release();
+    visible.release();
+    assert.deepEqual(first.active, [preview]);
+    assert.equal(preview.firstChild, image);
+    assert.equal(preview.getAttribute("style"), "width: 75px");
+
+    first.release();
+    assert.equal(preview.textContent, "Original");
+    assert.equal(preview.getAttribute("style"), null);
+});
