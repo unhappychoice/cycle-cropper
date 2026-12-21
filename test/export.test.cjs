@@ -118,6 +118,30 @@ for (const [borderRadius, cropBoxHeight, outputHeight] of [
     });
 }
 
+test("rounds only the bottom-right corner of an exported PNG when the other radii are zero", async t => {
+    const source = createCanvas(64, 48);
+    source.getContext("2d").fillRect(0, 0, 64, 48);
+    const { window, element, export$, results } = mountExport(t, {
+        props: { borderRadius: "0 0 12px 0" },
+        imageData: { width: 64, naturalWidth: 64, naturalHeight: 48, aspectRatio: 4 / 3 },
+        canvasData: { naturalWidth: 64, naturalHeight: 48, aspectRatio: 4 / 3 },
+        cropBoxData: { left: 0, top: 0, width: 64, height: 48 }
+    });
+    const allocations = trackExportCanvases(t, window, element, source);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.equal(allocations.length, 1);
+    assert.equal(results[0].ok, true);
+    const pixels = await decodePixels(Buffer.from(await results[0].blob.arrayBuffer()), 64, 48);
+    const alpha = (x, y) => pixels[(y * 64 + x) * 4 + 3];
+    assert.equal(alpha(0, 0), 255);
+    assert.equal(alpha(63, 0), 255);
+    assert.equal(alpha(0, 47), 255);
+    assert.equal(alpha(63, 47), 0);
+});
+
 function trackExportCanvases(t, window, element, source) {
     const allocations = [];
     const createElement = window.document.createElement.bind(window.document);
