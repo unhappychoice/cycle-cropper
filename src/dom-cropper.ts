@@ -1,6 +1,6 @@
 import Cropper from "cropperjs";
 import type { CropperRuntime } from "./cropper-runtime";
-import { attachPreviews, ownsPreview, resolvePreviews, restorePreviews, PreviewElement } from "./cropper-preview";
+import { attachPreviews, resolvePreviews, PreviewElement, PreviewHandle } from "./cropper-preview";
 
 export const reportCropperError = (element: HTMLImageElement, options: Cropper.Options, detail: unknown): void => {
     if (options.error) element.addEventListener("error", options.error as EventListener, { once: true });
@@ -12,15 +12,14 @@ type ImageConstructor<T> = new (element: HTMLImageElement, options: Cropper.Opti
 const NativeCropper: ImageConstructor<Cropper> = Cropper;
 const RuntimeCropper = NativeCropper as ImageConstructor<CropperRuntime>;
 
+const emptyPreviews = Object.freeze([]);
+
 export class DOMCropper extends RuntimeCropper {
-    declare private attachedPreviews?: PreviewElement[];
-    declare private activePreviews?: readonly PreviewElement[];
+    declare private previewHandle?: PreviewHandle;
     private resizeMeasurement: Cropper.ContainerData | undefined;
 
     get previews(): readonly PreviewElement[] {
-        return (this.activePreviews ??= Object.freeze(
-            this.attachedPreviews?.filter(element => ownsPreview(element, this)) ?? []
-        ));
+        return this.previewHandle?.active ?? emptyPreviews;
     }
 
     override enable(): this {
@@ -28,10 +27,6 @@ export class DOMCropper extends RuntimeCropper {
         super.enable();
         if (wasDisabled && !this.disabled && this.previews.length) this.preview();
         return this;
-    }
-
-    invalidatePreviews(): void {
-        delete this.activePreviews;
     }
 
     build(): void {
@@ -99,15 +94,11 @@ export class DOMCropper extends RuntimeCropper {
         };
         this.viewBoxImage = createImage();
         this.viewBox.appendChild(this.viewBoxImage);
-        this.attachedPreviews = attachPreviews(previews, this, createImage);
-        this.invalidatePreviews();
+        this.previewHandle = attachPreviews(previews, this, createImage);
     }
 
     resetPreview(): void {
-        const elements = this.attachedPreviews ?? [];
-        this.attachedPreviews = [];
-        this.invalidatePreviews();
-        restorePreviews(elements, this);
+        this.previewHandle?.release();
     }
 
     private renderResize(measurement: Cropper.ContainerData): void {

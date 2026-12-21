@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { attachPreviews } = require("../dist/cropper-preview");
 const { JSDOM } = require("jsdom");
 const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
@@ -89,22 +90,45 @@ function moveCropBox(cropper) {
     cropper.setCropBoxData({ left: left - 5 });
 }
 
+test("releasing a covered attachment twice leaves the active preview intact", () => {
+    const { document } = new JSDOM('<div style="width: 100px"><button>Original</button></div>').window;
+    const preview = document.querySelector("div");
+    const original = preview.firstChild;
+    const covered = attach(preview, 0);
+    const visible = attach(preview, 1);
+    const active = visible.active;
+    const image = preview.firstChild;
+
+    covered.release();
+    covered.release();
+    assert.deepEqual(covered.active, []);
+    assert.equal(visible.active, active);
+    assert.deepEqual(active, [preview]);
+    assert.equal(preview.firstChild, image);
+
+    visible.release();
+    visible.release();
+    assert.deepEqual(visible.active, []);
+    assert.equal(preview.firstChild, original);
+    assert.equal(preview.getAttribute("style"), "width: 100px");
+    assert.equal(preview.cropperPreview, undefined);
+});
+
+function attach(preview, index) {
+    const owner = { viewBoxImage: { src: `/image-${index}.png` }, preview() {} };
+    return attachPreviews([preview], owner, () => preview.ownerDocument.createElement("img"));
+}
+
 test("removes active owners in reverse mount order without searching the preview stack", t => {
-    const { attachPreviews, restorePreviews } = require("../dist/cropper-preview");
     const { document } = new JSDOM("<div>Original</div>").window;
     const preview = document.querySelector("div");
-    const owners = Array.from({ length: 10 }, (_, index) => ({
-        viewBoxImage: { src: `/image-${index}.png` },
-        invalidatePreviews() {},
-        preview() {}
-    }));
-    owners.forEach(owner => attachPreviews([preview], owner, () => document.createElement("img")));
+    const handles = Array.from({ length: 10 }, (_, index) => attach(preview, index));
 
     const original = Array.prototype.findIndex;
     const findIndex = t.mock.fn(original);
     try {
         Array.prototype.findIndex = findIndex;
-        owners.reverse().forEach(owner => restorePreviews([preview], owner));
+        handles.reverse().forEach(handle => handle.release());
     } finally {
         Array.prototype.findIndex = original;
     }
