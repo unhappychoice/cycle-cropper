@@ -574,6 +574,44 @@ test("replays a taken cropper only while mounted and completes after two mounts"
     assert.equal(completions, 3);
 });
 
+test("resets take and drop counts after unsubscribing from both streams", async () => {
+    const { props$, sinks, croppers } = setup();
+    const taken$ = sinks.cropper$.take(2);
+    const dropped$ = sinks.cropper$.drop(1);
+    const taken = [];
+    const dropped = [];
+    let completions = 0;
+    const listenTake = () => taken$.subscribe({ next: cropper => taken.push(cropper), complete: () => completions++ });
+    const listenDrop = () => dropped$.subscribe({ next: cropper => dropped.push(cropper) });
+    const takeSubscription = listenTake();
+    const dropSubscription = listenDrop();
+
+    props$.shamefullySendNext({});
+    mountImage(sinks, {});
+    assert.deepEqual(taken, [croppers[0]]);
+    assert.deepEqual(dropped, []);
+    takeSubscription.unsubscribe();
+    dropSubscription.unsubscribe();
+    // xstream stops the outer stream and its producer on successive ticks.
+    await setTimeout(0);
+    await setTimeout(0);
+    unmountImage(sinks);
+
+    listenTake();
+    listenDrop();
+    mountImage(sinks, {});
+    assert.deepEqual(taken, [croppers[0], croppers[1]]);
+    assert.deepEqual(dropped, []);
+    assert.equal(completions, 0);
+
+    unmountImage(sinks);
+    mountImage(sinks, {});
+    assert.deepEqual(taken, croppers);
+    assert.deepEqual(dropped, [croppers[2]]);
+    assert.equal(completions, 1);
+    sinks.dispose();
+});
+
 test("drops only live croppers and clears remembered replay on unmount", () => {
     const { props$, sinks, croppers } = setup();
     const remembered$ = sinks.cropper$.drop(1).remember();
