@@ -9,5 +9,28 @@
     },
     "options": {
         "denyWarnings": true
-    }
+    },
+    "overrides": [
+        {
+            "files": ["test/**/*.cjs", ".github/scripts/**/*.cjs"],
+            "env": {
+                "node": true
+            },
+            "rules": {
+                "no-undef": "error"
+            }
+        },
+        {
+            "files": [
+                "test/readme.test.cjs",
+                "test/render.cjs",
+                "test/siblings.test.cjs",
+                "test/trusted-types.cjs",
+                "test/fixtures/trusted-types.cjs"
+            ],
+            "env": {
+                "browser": true
+            }
+        }
+    ]
 }
