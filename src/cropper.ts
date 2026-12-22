@@ -91,6 +91,10 @@ export const createCropper = (
         appliedImage = undefined;
         reportedLoadError = false;
         cropper = new ImageCropper(element, cropperOptions);
+        // Let the model finish mounting before the error callback can emit a fallback image.
+        queueMicrotask(() => {
+            if (!destroyed) reportCropperError(element, cropperOptions, error);
+        });
     }
 
     cropper.setCanvasData = whenReady(cropper.setCanvasData);

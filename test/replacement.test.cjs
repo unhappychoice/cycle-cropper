@@ -539,16 +539,19 @@ test("exposes geometry as the image becomes ready and a crop is selected or clea
     assert.equal(cropper.getCanvasData().naturalWidth, 320);
 });
 
-test("readies a valid replacement on the same element after mounting with a malformed JPEG", async t => {
+test("reports a malformed initial JPEG and readies the error callback fallback on the same element", async t => {
     const { document, CropperComponent } = setupDOM(t);
     const Cropper = require("cropperjs");
     const destroy = t.mock.method(Cropper.prototype, "destroy");
     const element = document.querySelector("#cropper-image");
     const replacements$ = Stream.never();
+    const validUrl =
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
+    const error = t.mock.fn(() => replacements$.shamefullySendNext(validUrl));
     const sinks = CropperComponent({
         DOM: {},
         image$: Stream.merge(Stream.of("data:image/jpeg;base64,A"), replacements$),
-        props$: Stream.of({ checkOrientation: true })
+        props$: Stream.of({ checkOrientation: true, error })
     });
     const croppers = [];
     const errors = [];
@@ -565,14 +568,17 @@ test("readies a valid replacement on the same element after mounting with a malf
     assert.equal(cropper, element.cropper);
     assert.equal(ready.mock.callCount(), 0);
 
-    const validUrl =
-        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
-    replacements$.shamefullySendNext(validUrl);
+    await Promise.resolve();
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].this, element);
+    assert.equal(error.mock.calls[0].arguments[0].detail.name, "InvalidCharacterError");
     await Promise.resolve();
     assert.equal(element.src, validUrl);
     finishLoading(cropper, 320, 240);
     assert.equal(ready.mock.callCount(), 1);
     assert.equal(cropper.ready, true);
+    assert.equal(error.mock.callCount(), 1);
+    assert.deepEqual(errors, []);
 });
 
 test("disposes safely from the clone load error callback", async t => {
