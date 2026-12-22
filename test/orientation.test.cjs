@@ -14,7 +14,7 @@ test("keeps bounded live chunks while reading a fragmented JPEG for correction",
     const fetch = t.mock.method(globalThis, "fetch", async () => new Response(jpeg, { headers }));
     const read = () => new Promise(resolve => requestOrientation("https://images.test/photo.jpg", "omit", resolve));
     const contiguous = await read();
-    assert.deepEqual(contiguous, Uint8Array.from(jpeg).buffer);
+    assert.deepEqual(contiguous.buffer, Uint8Array.from(jpeg).buffer);
 
     let offset = 0;
     let retained;
@@ -76,7 +76,7 @@ test("preserves the entire JPEG when the orientation value spans chunks", async 
 
     const result = await new Promise(resolve => requestOrientation("photo.jpg", "omit", resolve));
 
-    assert.deepEqual(Buffer.from(result), jpeg);
+    assert.deepEqual(Buffer.from(result.buffer), jpeg);
 });
 
 test("respects both ends of an offset first chunk when reading a split EXIF header", async t => {
@@ -86,7 +86,7 @@ test("respects both ends of an offset first chunk when reading a split EXIF head
 
     const result = await new Promise(resolve => requestOrientation("photo.jpg", "omit", resolve));
 
-    assert.deepEqual(Buffer.from(result), Buffer.concat([first, app1]));
+    assert.deepEqual(Buffer.from(result.buffer), Buffer.concat([first, app1]));
 });
 
 for (const [name, marker] of [
@@ -115,7 +115,7 @@ for (const [name, marker] of [
                 assert.equal(reader.releaseLock.mock.callCount(), 1);
                 assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true);
                 const [result] = complete.mock.calls[0].arguments;
-                if (marker === app1) assert.deepEqual(Buffer.from(result), jpeg);
+                if (marker === app1) assert.deepEqual(Buffer.from(result.buffer), jpeg);
                 else assert.equal(result, null);
             });
         }

@@ -1,8 +1,14 @@
+export interface OrientationEntry {
+    offset: number;
+    littleEndian: boolean;
+    orientation: number;
+}
+
 export const createOrientationScanner = () => {
     let offset = 0;
 
     // Resume at the first incomplete marker before appending the incoming chunk.
-    return (prefix: Uint8Array, chunk: Uint8Array): boolean | undefined => {
+    return (prefix: Uint8Array, chunk: Uint8Array): OrientationEntry | false | undefined => {
         const size = prefix.length + chunk.length;
         const byte = (index: number) => (index < prefix.length ? prefix[index]! : chunk[index - prefix.length]!);
         const word = (index: number) => (byte(index) << 8) | byte(index + 1);
@@ -32,7 +38,8 @@ export const createOrientationScanner = () => {
             // Cropper.js only inspects the first APP1 segment.
             if (marker === 0xe1) {
                 if (offset + 2 + length > size) return undefined;
-                return exifNeedsCorrection(exifPayload(prefix, chunk, offset + 4, length - 2));
+                const start = offset + 4;
+                return findOrientation(exifPayload(prefix, chunk, start, length - 2), start);
             }
             offset += 2 + length;
         }
@@ -52,7 +59,7 @@ const exifPayload = (prefix: Uint8Array, chunk: Uint8Array, start: number, lengt
     return new DataView(payload.buffer);
 };
 
-const exifNeedsCorrection = (payload: DataView): boolean => {
+const findOrientation = (payload: DataView, start: number): OrientationEntry | false => {
     const tiff = 6;
     if (payload.byteLength < tiff + 8 || payload.getUint32(0) !== 0x45786966) return false;
 
@@ -70,7 +77,10 @@ const exifNeedsCorrection = (payload: DataView): boolean => {
         const entry = directory + 2 + index * 12;
         if (entry + 2 > payload.byteLength) return false;
         if (payload.getUint16(entry, littleEndian) === 0x0112) {
-            return entry + 10 <= payload.byteLength && payload.getUint16(entry + 8, littleEndian) > 1;
+            const value = entry + 8;
+            if (value + 2 > payload.byteLength) return false;
+            const orientation = payload.getUint16(value, littleEndian);
+            return orientation > 1 && { offset: start + value, littleEndian, orientation };
         }
     }
     return false;
