@@ -90,6 +90,54 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
     }
 });
 
+for (const direct of [false, true]) {
+    test(
+        `exports protocol-relative images replaced via ${direct ? "replace()" : "image$"}`,
+        { timeout: 30000 },
+        async t => {
+            const { browser, url } = await startBrowser(t);
+            const page = await browser.newPage();
+            const canvas = createCanvas(160, 120);
+            const context = canvas.getContext("2d");
+            context.fillStyle = "red";
+            context.fillRect(0, 0, 160, 120);
+            const original = canvas.toBuffer("image/png");
+            await page.route(`${url}/original.png`, route =>
+                route.fulfill({ contentType: "image/png", body: original })
+            );
+            context.fillStyle = "blue";
+            context.fillRect(0, 0, 160, 120);
+            await page.route("http://cdn.example.com/photo.png*", route =>
+                route.fulfill({
+                    headers: { "Access-Control-Allow-Origin": "*" },
+                    contentType: "image/png",
+                    body: canvas.toBuffer("image/png")
+                })
+            );
+            await page.goto(url);
+            await page.evaluate(() => window.mountCropper(undefined, false, "#app", "/original.png"));
+            await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+            await page.evaluate(
+                direct => window.cropperTest.replaceImage("//cdn.example.com/photo.png", direct),
+                direct
+            );
+            await page.waitForFunction(() => window.cropperTest.readyCount() === 2);
+            await page.evaluate(() => window.cropperTest.exportPNG());
+            await page.waitForFunction(() => window.cropperTest.result());
+            const png = await page.evaluate(async () => {
+                const result = window.cropperTest.result();
+                if (!result.ok) return result;
+                const image = await createImageBitmap(result.blob);
+                const context = document.createElement("canvas").getContext("2d");
+                context.drawImage(image, 0, 0);
+                image.close();
+                return { type: result.blob.type, pixel: Array.from(context.getImageData(0, 0, 1, 1).data) };
+            });
+            assert.deepEqual(png, { type: "image/png", pixel: [0, 0, 255, 255] });
+        }
+    );
+}
+
 test("keyboard cropping follows focus inside a shadow root", { timeout: 30000 }, async t => {
     const { browser, url } = await startBrowser(t);
     const page = await browser.newPage({ viewport: { width: 176, height: 480 } });

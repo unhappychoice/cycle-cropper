@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { setImmediate } = require("node:timers/promises");
+const { JSDOM } = require("jsdom");
 const Cropper = require("cropperjs");
 const { default: Stream } = require("xstream");
 const { mountImage } = require("./image-lifecycle.cjs");
@@ -13,7 +14,7 @@ test("passes saved crop data to the first load and clears it on replacement", as
         loads.push({ url, data: this.options.data });
     });
 
-    const element = createImageElement();
+    const element = createImageElement(t);
     const image$ = Stream.create();
     const props$ = Stream.create();
     const sinks = CropperComponent({
@@ -35,8 +36,8 @@ test("passes saved crop data to the first load and clears it on replacement", as
     await Promise.resolve();
 
     assert.deepEqual(loads, [
-        { url: "first.png", data: savedCrop },
-        { url: "second.png", data: null }
+        { url: "https://example.test/photos/first.png", data: savedCrop },
+        { url: "https://example.test/photos/second.png", data: null }
     ]);
     assert.equal(instances.length, 1);
 });
@@ -51,14 +52,14 @@ test("keeps the cropper available when the image URL arrives before mount and pr
         props$
     });
 
-    mountImage(sinks, createImageElement());
+    mountImage(sinks, createImageElement(t));
     assert.equal(load.mock.callCount(), 0);
     props$.shamefullySendNext({ data: savedCrop });
     const instances = [];
     sinks.cropper$.addListener({ next: cropper => instances.push(cropper) });
 
     assert.equal(load.mock.callCount(), 1);
-    assert.deepEqual(load.mock.calls[0].arguments, ["first.png"]);
+    assert.deepEqual(load.mock.calls[0].arguments, ["https://example.test/photos/first.png"]);
     assert.deepEqual(instances, [load.mock.calls[0].this]);
     assert.deepEqual(instances[0].options.data, savedCrop);
 });
@@ -91,7 +92,7 @@ test("exports from the first cropper after waiting for an image with saved crop 
         export$
     });
     const results = [];
-    mountImage(sinks, createImageElement());
+    mountImage(sinks, createImageElement(t));
     sinks.exportResult$.addListener({ next: result => results.push(result) });
 
     export$.shamefullySendNext(null);
@@ -105,14 +106,8 @@ test("exports from the first cropper after waiting for an image with saved crop 
     ]);
 });
 
-function createImageElement() {
-    return {
-        tagName: "IMG",
-        getAttribute(name) {
-            return this[name];
-        },
-        setAttribute(name, value) {
-            this[name] = value;
-        }
-    };
+function createImageElement(t) {
+    const { window } = new JSDOM('<base href="/photos/">', { url: "https://example.test/" });
+    t.after(() => window.close());
+    return window.document.createElement("img");
 }
