@@ -108,7 +108,9 @@ const restorePreview = (entry: Attachment, resumed: Set<PreviewCropper>): void =
         activeAttachments.set(element, previous);
         delete previous.owner.cached;
         restoreStyle(element, previous.style);
-        previous.image.src = previous.owner.cropper.viewBoxImage.src;
+        const { referrerPolicy, src } = previous.owner.cropper.viewBoxImage;
+        previous.image.referrerPolicy = referrerPolicy;
+        previous.image.src = src;
         element.replaceChildren(previous.image);
         resumed.add(previous.owner.cropper);
         return;
