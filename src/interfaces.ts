@@ -41,7 +41,7 @@ type CropperEventTarget = (EventTarget & { cropper: CropperInstance | undefined 
 type ReadyEvent = Omit<CustomEvent<null>, "currentTarget"> & {
     currentTarget: CropperEventTarget;
 };
-type CropperErrorEvent = Omit<Cropper.ErrorEvent, "currentTarget"> & {
+type CropperErrorEvent = (Event | CustomEvent<unknown>) & {
     currentTarget: CropperEventTarget;
 };
 
