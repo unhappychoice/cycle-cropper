@@ -32,6 +32,65 @@ export class DOMCropper extends RuntimeCropper {
         return this;
     }
 
+    // These Cropper.js 1.7.0 hooks set the policy before each image starts loading.
+    override clone(): void {
+        const { element, options, url } = this;
+        const location = element.ownerDocument.location;
+        const origin = url.match(/^(\w+:)\/\/([^:/?#]*):?(\d*)/i);
+        const crossOriginRequest =
+            options.checkCrossOrigin &&
+            origin &&
+            (origin[1] !== location.protocol || origin[2] !== location.hostname || origin[3] !== location.port);
+        this.crossOrigin = element.crossOrigin || (crossOriginRequest ? "anonymous" : null);
+        this.crossOriginUrl = crossOriginRequest ? timestampUrl(url) : url;
+
+        const image = this.createDerivedImage(element.alt || "The image to crop", this.crossOrigin);
+        this.image = image;
+        image.onload = this.start.bind(this);
+        if (typeof options.error === "function")
+            element.addEventListener("error", options.error as EventListener, { once: true });
+        image.onerror = error => {
+            element.dispatchEvent(new CustomEvent("error", { detail: error, bubbles: true, cancelable: true }));
+            this.stop();
+        };
+        image.classList.add("cropper-hide");
+        image.src = this.crossOriginUrl;
+        element.parentNode!.insertBefore(image, element.nextSibling);
+    }
+
+    override start(): void {
+        const { image, element } = this;
+        if (!image) return;
+        image.onload = null;
+        image.onerror = null;
+        this.sizing = true;
+
+        const document = element.ownerDocument;
+        const isIOSWebKit = /(?:iPad|iPhone|iPod).*?AppleWebKit/i.test(document.defaultView?.navigator.userAgent ?? "");
+        const sizingImage = this.createDerivedImage("");
+        this.sizingImage = sizingImage;
+        sizingImage.onload = () => {
+            this.finishSizing(sizingImage.width, sizingImage.height);
+            if (!isIOSWebKit) sizingImage.remove();
+        };
+        sizingImage.src = image.src;
+        if (!isIOSWebKit) {
+            sizingImage.style.cssText =
+                "left:0;max-height:none!important;max-width:none!important;min-height:0!important;" +
+                "min-width:0!important;opacity:0;image-orientation:0deg;position:absolute;top:0;z-index:-1";
+            (document.body || document.documentElement).appendChild(sizingImage);
+        }
+    }
+
+    updateReplacementReferrerPolicy(image: HTMLImageElement): void {
+        const { referrerPolicy } = this.element;
+        image.referrerPolicy = referrerPolicy;
+        this.viewBoxImage.referrerPolicy = referrerPolicy;
+        this.previews.forEach(preview => {
+            preview.getElementsByTagName("img")[0]!.referrerPolicy = referrerPolicy;
+        });
+    }
+
     build(): void {
         const { image } = this;
         if (!this.sized || this.ready || !image) return;
@@ -81,20 +140,26 @@ export class DOMCropper extends RuntimeCropper {
 
         const canvasData = this.getCanvasData();
         const cropBoxData = this.getCropBoxData();
-        this.renderResize(current);
-        // Cropper.js initCanvas ignores scaling and rotations other than quarter turns.
-        this.renderCanvas(false, true);
-        const ratio = resizeRatio(previous, this.containerData);
-        this.setCanvasData(scaleBox(canvasData, ratio));
-        this.setCropBoxData(scaleBox(cropBoxData, ratio));
+        // Cropper.js calls output synchronously during render and both geometry updates.
+        const output = this.output;
+        this.output = () => {};
+        try {
+            this.renderResize(current);
+            // Cropper.js initCanvas ignores scaling and rotations other than quarter turns.
+            this.renderCanvas(false, true);
+            const ratio = resizeRatio(previous, this.containerData);
+            this.setCanvasData(scaleBox(canvasData, ratio));
+            this.setCropBoxData(scaleBox(cropBoxData, ratio));
+        } finally {
+            this.output = output;
+        }
+        this.output();
     }
 
     initPreview(previews: PreviewElement[]): void {
         const createImage = () => {
-            const image = this.element.ownerDocument.createElement("img");
-            if (this.crossOrigin) image.crossOrigin = this.crossOrigin;
+            const image = this.createDerivedImage(this.element.alt || "The image to preview", this.crossOrigin);
             image.src = this.crossOrigin ? this.crossOriginUrl : this.url;
-            image.alt = this.element.alt || "The image to preview";
             return image;
         };
         this.viewBoxImage = createImage();
@@ -104,6 +169,26 @@ export class DOMCropper extends RuntimeCropper {
 
     resetPreview(): void {
         this.previewHandle?.release();
+    }
+
+    private createDerivedImage(alt: string, crossOrigin?: HTMLImageElement["crossOrigin"]): HTMLImageElement {
+        const image = this.element.ownerDocument.createElement("img");
+        image.referrerPolicy = this.element.referrerPolicy;
+        if (crossOrigin) image.crossOrigin = crossOrigin;
+        image.alt = alt;
+        return image;
+    }
+
+    private finishSizing(naturalWidth: number, naturalHeight: number): void {
+        this.imageData = Object.assign(this.imageData ?? {}, {
+            naturalWidth,
+            naturalHeight,
+            aspectRatio: naturalWidth / naturalHeight
+        });
+        this.initialImageData = { ...this.imageData };
+        this.sizing = false;
+        this.sized = true;
+        this.build();
     }
 
     private renderResize(measurement: Cropper.ContainerData): void {
@@ -137,18 +222,41 @@ export class DOMCropper extends RuntimeCropper {
         this.render();
         this.ready = true;
         this.setDragMode(options.dragMode);
-        // Defer event binding until the automatic box gives way to the saved selection.
-        const deferBinding = options.data && queuedRatio !== undefined;
-        if (!deferBinding) this.bind();
-        if (options.autoCrop) this.crop();
-        if (deferBinding) this.bind();
-        this.setData(options.data!);
+        this.bind();
+        this.initializeCrop();
 
         if (typeof options.ready === "function")
             element.addEventListener("ready", options.ready as EventListener, { once: true });
         element.dispatchEvent(new CustomEvent("ready", { bubbles: true, cancelable: true }));
     }
+
+    private initializeCrop(): void {
+        const { autoCrop, data } = this.options;
+        if (!autoCrop || !data) {
+            if (autoCrop) this.crop();
+            if (data) this.setData(data);
+            return;
+        }
+
+        // Both crop() and setData() can output intermediate selections, including during transforms.
+        const output = this.output;
+        this.output = () => {};
+        try {
+            this.crop();
+            this.setData(data);
+        } finally {
+            this.output = output;
+        }
+        this.output();
+    }
 }
+
+const timestampUrl = (url: string): string => {
+    const hashIndex = url.indexOf("#");
+    const base = hashIndex === -1 ? url : url.slice(0, hashIndex);
+    const hash = hashIndex === -1 ? "" : url.slice(hashIndex);
+    return `${base}${base.includes("?") ? "&" : "?"}timestamp=${Date.now()}${hash}`;
+};
 
 const effectiveSize = (size: number, minimum: number | undefined, fallback: number) => {
     const configured = Number(minimum);

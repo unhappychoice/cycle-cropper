@@ -23,7 +23,7 @@ export const correctedJpegUrl = ({ buffer, offset, littleEndian }: OrientedJpeg)
 
 export const requestOrientation = (
     url: string,
-    credentials: RequestCredentials,
+    options: Pick<RequestInit, "credentials" | "referrerPolicy">,
     complete: (jpeg?: OrientedJpeg | null) => void
 ): (() => void) => {
     const controller = new AbortController();
@@ -37,16 +37,16 @@ export const requestOrientation = (
         complete(jpeg);
     };
     const deadline = setTimeout(() => finish(), orientationTimeoutMs);
-    readOrientation(url, credentials, controller.signal).then(finish, () => finish());
+    readOrientation(url, options, controller.signal).then(finish, () => finish());
     return cancel;
 };
 
 const readOrientation = async (
     url: string,
-    credentials: RequestCredentials,
+    options: Pick<RequestInit, "credentials" | "referrerPolicy">,
     signal: AbortSignal
 ): Promise<OrientedJpeg | null | undefined> => {
-    const response = await fetch(url, { credentials, signal });
+    const response = await fetch(url, { ...options, signal });
     if (!response.ok) return;
     const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
     if (!response.body || (!url.startsWith("blob:") && mediaType !== "image/jpeg")) return;
@@ -73,6 +73,10 @@ const readOrientation = async (
             entry ??= scan(bytes.subarray(0, start), value);
             if (entry === false) return null;
 
+            if (start === 0 && canReuseChunk(value)) {
+                bytes = value;
+                continue;
+            }
             if (size > bytes.length) {
                 const capacity = Math.min(orientationMaxBytes, Math.max(size, bytes.length * 2));
                 const expanded = new Uint8Array(capacity);
@@ -85,4 +89,13 @@ const readOrientation = async (
         reader.releaseLock();
     }
     return undefined;
+};
+
+const canReuseChunk = (chunk: Uint8Array): chunk is Uint8Array<ArrayBuffer> => {
+    const { buffer, byteLength } = chunk;
+    return (
+        buffer instanceof ArrayBuffer &&
+        byteLength === buffer.byteLength &&
+        !("resizable" in buffer && buffer.resizable)
+    );
 };
