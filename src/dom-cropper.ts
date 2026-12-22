@@ -36,9 +36,7 @@ export class DOMCropper extends RuntimeCropper {
         let previews: PreviewElement[];
         try {
             previews = resolvePreviews(this.element.ownerDocument, this.options.preview);
-            if (previews.some(preview => preview.contains(this.element))) {
-                throw new Error("A preview target cannot contain the cropper source element.");
-            }
+            validatePreviews(previews, this.element);
         } catch (error) {
             this.stop();
             reportCropperError(this.element, this.options, error);
@@ -144,6 +142,19 @@ export class DOMCropper extends RuntimeCropper {
         element.dispatchEvent(new CustomEvent("ready", { bubbles: true, cancelable: true }));
     }
 }
+
+const validatePreviews = (previews: PreviewElement[], source: HTMLImageElement): void => {
+    if (previews.some(preview => preview.contains(source))) {
+        throw new Error("A preview target cannot contain the cropper source element.");
+    }
+    if (previews.length < 2) return;
+    const targets = new Set(previews);
+    previews.forEach(preview => {
+        for (let parent = preview.parentElement; parent; parent = parent.parentElement) {
+            if (targets.has(parent)) throw new Error("A preview target cannot contain another preview target.");
+        }
+    });
+};
 
 const effectiveSize = (size: number, minimum: number | undefined, fallback: number) => {
     const configured = Number(minimum);
