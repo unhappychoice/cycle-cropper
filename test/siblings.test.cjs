@@ -1,30 +1,18 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { JSDOM } = require("jsdom");
+const { installDOMGlobals } = require("./dom-globals.cjs");
 const Stream = require("xstream").default;
+const { finishLoading } = require("./image-lifecycle.cjs");
 
 test("sibling croppers bind independently without image lookups during DOM updates", async context => {
     const { window } = new JSDOM('<div id="app"></div>', { url: "https://example.test/", pretendToBeVisual: true });
     await new Promise(resolve => window.addEventListener("load", resolve));
 
-    const browserGlobals = {
-        window,
-        document: window.document,
-        MutationObserver: window.MutationObserver,
-        CustomEvent: window.CustomEvent
-    };
-    const previousGlobals = Object.getOwnPropertyDescriptors(global);
-    Object.assign(global, browserGlobals);
+    installDOMGlobals(context, window, "MutationObserver", "CustomEvent");
     require.extensions[".css"] = () => {};
     context.after(() => {
-        Object.keys(browserGlobals).forEach(name => {
-            delete global[name];
-            if (previousGlobals[name]) {
-                Object.defineProperty(global, name, previousGlobals[name]);
-            }
-        });
         delete require.extensions[".css"];
-        window.close();
     });
 
     const { div, p, makeDOMDriver } = require("@cycle/dom");
@@ -82,14 +70,8 @@ test("sibling croppers bind independently without image lookups during DOM updat
             urls
         );
 
-        // jsdom does not decode images. Supply the load events and size Cropper.js waits for.
         const setData = croppers.map(cropper => context.mock.method(cropper, "setData"));
-        croppers.forEach(cropper => {
-            cropper.image.dispatchEvent(new window.Event("load"));
-            cropper.sizingImage.width = 100;
-            cropper.sizingImage.height = 100;
-            cropper.sizingImage.dispatchEvent(new window.Event("load"));
-        });
+        croppers.forEach(cropper => finishLoading(cropper, 100, 100));
         croppers.forEach(cropper => assert.equal(cropper.ready, true));
         setData.forEach(method =>
             assert.deepEqual(

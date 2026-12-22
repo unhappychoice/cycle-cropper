@@ -1,5 +1,5 @@
 import type Cropper from "cropperjs";
-import type { DOMCropper } from "./dom-cropper";
+import type { CropperRuntime } from "./cropper-runtime";
 
 type PreviewData = {
     width: number;
@@ -11,8 +11,18 @@ type PreviewData = {
 // Cropper.js uses this property to scale the preview during rendering.
 export type PreviewElement = HTMLElement & { cropperPreview?: PreviewData };
 
+type PreviewCropper = Pick<CropperRuntime, "preview" | "viewBoxImage">;
+
+type Owner = {
+    cropper: PreviewCropper;
+    cached?: readonly PreviewElement[];
+};
+
 type Attachment = {
-    owner: DOMCropper;
+    element: PreviewElement;
+    previous: Attachment | undefined;
+    next: Attachment | undefined;
+    owner: Owner;
     image: HTMLImageElement;
     style: string | null;
 };
@@ -26,80 +36,95 @@ export const overlapsCropper = (target: PreviewElement): boolean => {
     return Array.from(target.querySelectorAll("*")).some(node => cropperRoots.has(node));
 };
 
-const attachments = new WeakMap<PreviewElement, Attachment[]>();
+const activeAttachments = new WeakMap<PreviewElement, Attachment>();
 
-export const ownsPreview = (element: PreviewElement, owner: DOMCropper): boolean =>
-    activeAttachment(attachments.get(element))?.owner === owner;
-
-export const attachPreviews = (
-    elements: PreviewElement[],
-    owner: DOMCropper,
-    createImage: () => HTMLImageElement
-): PreviewElement[] => {
-    elements.forEach(element => {
-        if (attachments.has(element)) return;
-        element.cropperPreview = {
-            width: element.offsetWidth,
-            height: element.offsetHeight,
-            style: element.getAttribute("style"),
-            children: Array.from(element.childNodes)
-        };
-        attachments.set(element, []);
-    });
-    elements.forEach(element => {
-        const stack = attachments.get(element)!;
-        const active = activeAttachment(stack);
-        if (active) {
-            active.style = element.getAttribute("style");
-            restoreStyle(element, element.cropperPreview!.style);
-        }
-        const image = createImage();
-        image.style.cssText =
-            "display:block;width:100%;height:auto;min-width:0!important;min-height:0!important;" +
-            "max-width:none!important;max-height:none!important;image-orientation:0deg!important;";
-        stack.push({ owner, image, style: element.getAttribute("style") });
-        active?.owner.invalidatePreviews();
-        element.replaceChildren(image);
-    });
-    return elements;
+export type PreviewHandle = {
+    readonly active: readonly PreviewElement[];
+    release(): void;
 };
 
-export const restorePreviews = (elements: PreviewElement[], owner: DOMCropper): void => {
-    const resumed = new Set<DOMCropper>();
-    elements.forEach(element => {
-        const stack = attachments.get(element)!;
-        const wasActive = ownsPreview(element, owner);
-        stack.splice(
-            stack.findIndex(attachment => attachment.owner === owner),
-            1
-        );
-        if (!wasActive) return;
-
-        const active = activeAttachment(stack);
-        if (active) {
-            active.owner.invalidatePreviews();
-            restoreStyle(element, active.style);
-            active.image.src = active.owner.viewBoxImage.src;
-            element.replaceChildren(active.image);
-            resumed.add(active.owner);
-            return;
+export const attachPreviews = (
+    targets: PreviewElement[],
+    cropper: PreviewCropper,
+    createImage: () => HTMLImageElement
+): PreviewHandle => {
+    const owner: Owner = { cropper };
+    const elements = [...targets];
+    elements.forEach(savePreview);
+    let attached = elements.map(element => attachPreview(element, owner, createImage));
+    return {
+        get active() {
+            return (owner.cached ??= Object.freeze(attached.filter(entry => !entry.next).map(entry => entry.element)));
+        },
+        release() {
+            if (!attached.length) return;
+            const released = attached;
+            attached = [];
+            delete owner.cached;
+            const resumed = new Set<PreviewCropper>();
+            released.forEach(entry => restorePreview(entry, resumed));
+            resumed.forEach(cropper => cropper.preview());
         }
+    };
+};
 
-        const data = element.cropperPreview!;
-        restoreStyle(element, data.style);
-        element.replaceChildren(...data.children);
-        delete element.cropperPreview;
-        attachments.delete(element);
-    });
-    resumed.forEach(cropper => cropper.preview());
+const savePreview = (element: PreviewElement): void => {
+    if (activeAttachments.has(element)) return;
+    element.cropperPreview = {
+        width: element.offsetWidth,
+        height: element.offsetHeight,
+        style: element.getAttribute("style"),
+        children: Array.from(element.childNodes)
+    };
+};
+
+const attachPreview = (element: PreviewElement, owner: Owner, createImage: () => HTMLImageElement): Attachment => {
+    const active = activeAttachments.get(element);
+    if (active) {
+        active.style = element.getAttribute("style");
+        restoreStyle(element, element.cropperPreview!.style);
+    }
+    const image = createImage();
+    image.style.cssText =
+        "display:block;width:100%;height:auto;min-width:0!important;min-height:0!important;" +
+        "max-width:none!important;max-height:none!important;image-orientation:0deg!important;";
+    const entry = { element, owner, image, style: element.getAttribute("style"), previous: active, next: undefined };
+    if (active) active.next = entry;
+    activeAttachments.set(element, entry);
+    delete active?.owner.cached;
+    element.replaceChildren(image);
+    return entry;
+};
+
+const restorePreview = (entry: Attachment, resumed: Set<PreviewCropper>): void => {
+    const { element, previous, next } = entry;
+    if (previous) previous.next = next;
+    if (next) {
+        next.previous = previous;
+        return;
+    }
+
+    if (previous) {
+        activeAttachments.set(element, previous);
+        delete previous.owner.cached;
+        restoreStyle(element, previous.style);
+        previous.image.src = previous.owner.cropper.viewBoxImage.src;
+        element.replaceChildren(previous.image);
+        resumed.add(previous.owner.cropper);
+        return;
+    }
+
+    const data = element.cropperPreview!;
+    restoreStyle(element, data.style);
+    element.replaceChildren(...data.children);
+    delete element.cropperPreview;
+    activeAttachments.delete(element);
 };
 
 const restoreStyle = (element: PreviewElement, style: string | null): void => {
     if (style === null) element.removeAttribute("style");
     else element.setAttribute("style", style);
 };
-
-const activeAttachment = (stack: Attachment[] = []): Attachment | undefined => stack[stack.length - 1];
 
 export const resolvePreviews = (document: Document, preview: Cropper.Options["preview"]): PreviewElement[] => {
     if (typeof preview === "string") return preview ? Array.from(document.querySelectorAll(preview)) : [];
