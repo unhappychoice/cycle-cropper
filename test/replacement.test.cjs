@@ -880,18 +880,46 @@ test("removes both sizing images and their callbacks on teardown", async t => {
     }
 });
 
-test("applies saved crop data when the first image becomes ready", t => {
+test("exports the restored selection from the first crop notification", async t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
-    const { image$, currentCropper } = setup(t, undefined, { data: savedCrop, autoCrop: true });
+    const export$ = Stream.never();
+    const { window, image$, sinks, currentCropper } = setup(t, export$, { data: savedCrop, autoCrop: true });
+    t.after(() => sinks.dispose());
     assert.equal(currentCropper(), undefined);
 
+    const results = [];
+    sinks.exportResult$.addListener({ next: result => results.push(result) });
+    const crops = [];
+    sinks.crop$.addListener({
+        next: ({ detail: { x, y, width, height } }) => {
+            crops.push({ x, y, width, height });
+            if (crops.length === 1) export$.shamefullySendNext(null);
+        }
+    });
     image$.shamefullySendNext("first.png");
     const cropper = currentCropper();
+    trackExportCanvases(t, window, cropper.image, () => createCanvas(320, 240));
     finishLoading(cropper, 320, 240);
 
     assert.equal(cropper.ready, true);
     const { x, y, width, height } = cropper.getData(true);
     assert.deepEqual({ x, y, width, height }, savedCrop);
+    await setImmediate();
+    assert.equal(results[0].ok, true);
+    await decodePixels(results[0].blob, savedCrop.width, savedCrop.height);
+    assert.deepEqual(crops, [savedCrop]);
+});
+
+test("emits a single initial crop after applying saved rotation and scaling", t => {
+    const data = { x: 20, y: 60, width: 100, height: 80, rotate: 90, scaleX: -1, scaleY: 1 };
+    const { sinks, currentCropper } = setup(t, undefined, { initialImage: "first.png", autoCrop: true, data });
+    t.after(() => sinks.dispose());
+    const crops = [];
+    sinks.crop$.addListener({ next: ({ detail }) => crops.push(detail) });
+
+    finishLoading(currentCropper(), 320, 240);
+
+    assert.deepEqual(crops, [data]);
 });
 
 test("restores a saved rectangle manually after the image is ready with autoCrop disabled", t => {
@@ -928,6 +956,7 @@ test("preserves the saved rectangle in the first crop and ready callback with a 
     finishLoading(currentCropper(), 320, 240);
 
     assert.equal(currentCropper().options.aspectRatio, 1);
+    assert.equal(crops.length, 1);
     assert.partialDeepStrictEqual(crops[0], savedCrop);
     assert.partialDeepStrictEqual(ready.mock.calls[0].result, savedCrop);
 });

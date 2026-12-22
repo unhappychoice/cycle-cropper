@@ -45,6 +45,7 @@ export interface CropperRuntime extends Cropper {
     uncreate(): void;
     bind(): void;
     render(): void;
+    output(): void;
     preview(): void;
 }
 
