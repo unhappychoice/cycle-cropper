@@ -73,6 +73,10 @@ const readOrientation = async (
             entry ??= scan(bytes.subarray(0, start), value);
             if (entry === false) return null;
 
+            if (start === 0 && canReuseChunk(value)) {
+                bytes = value;
+                continue;
+            }
             if (size > bytes.length) {
                 const capacity = Math.min(orientationMaxBytes, Math.max(size, bytes.length * 2));
                 const expanded = new Uint8Array(capacity);
@@ -85,4 +89,13 @@ const readOrientation = async (
         reader.releaseLock();
     }
     return undefined;
+};
+
+const canReuseChunk = (chunk: Uint8Array): chunk is Uint8Array<ArrayBuffer> => {
+    const { buffer, byteLength } = chunk;
+    return (
+        buffer instanceof ArrayBuffer &&
+        byteLength === buffer.byteLength &&
+        !("resizable" in buffer && buffer.resizable)
+    );
 };
