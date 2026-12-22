@@ -3,7 +3,7 @@ import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
 import { createExporter } from "./exporter";
 import { intent } from "./intent";
-import { CropperInstance, ExportResult, Sinks, Sources } from "./interfaces";
+import { CropperInstance, EventSinks, ExportResult, Sinks, Sources } from "./interfaces";
 import { model, State } from "./model";
 import { createMountedStream, MountedValue } from "./mounted-stream";
 import { view } from "./view";
@@ -33,26 +33,13 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
             .remember(),
         isDisposed
     );
-    const crop$ = state$
-        .filter(currentState)
-        .map(state => state.crop$)
-        .flatten();
-    const cropEnd$ = state$
-        .filter(currentState)
-        .map(state => state.cropEnd$)
-        .flatten();
-    const cropMove$ = state$
-        .filter(currentState)
-        .map(state => state.cropMove$)
-        .flatten();
-    const cropStart$ = state$
-        .filter(currentState)
-        .map(state => state.cropStart$)
-        .flatten();
-    const zoom$ = state$
-        .filter(currentState)
-        .map(state => state.zoom$)
-        .flatten();
+    const currentEvent = <T>(select: (events: EventSinks) => Stream<T>) =>
+        state$.filter(currentState).map(select).flatten();
+    const crop$ = currentEvent(state => state.crop$);
+    const cropEnd$ = currentEvent(state => state.cropEnd$);
+    const cropMove$ = currentEvent(state => state.cropMove$);
+    const cropStart$ = currentEvent(state => state.cropStart$);
+    const zoom$ = currentEvent(state => state.zoom$);
     const exportCrop = createExporter();
     const exports$ = (sources.export$ || Stream.empty())
         .endWhen(disposed$)
