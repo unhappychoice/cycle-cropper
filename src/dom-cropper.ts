@@ -80,8 +80,8 @@ export class DOMCropper extends RuntimeCropper {
         const cropBoxData = this.getCropBoxData();
         this.renderResize(current);
         const ratio = resizeRatio(previous, this.containerData);
-        this.setCanvasData(scaleBox(canvasData, ratio));
-        this.setCropBoxData(scaleBox(cropBoxData, ratio));
+        if (hasBox(canvasData)) this.setCanvasData(scaleBox(canvasData, ratio));
+        if (hasBox(cropBoxData)) this.setCropBoxData(scaleBox(cropBoxData, ratio));
     }
 
     initPreview(previews: PreviewElement[]): void {
@@ -155,6 +155,9 @@ const resizeRatio = (previous: Cropper.ContainerData, current: Cropper.Container
     const ratioY = current.height / previous.height;
     return Math.abs(ratioX - 1) > Math.abs(ratioY - 1) ? ratioX : ratioY;
 };
+
+const hasBox = (box: Partial<Cropper.CropBoxData>): box is Cropper.CropBoxData =>
+    box.left !== undefined && box.top !== undefined && box.width !== undefined && box.height !== undefined;
 
 const scaleBox = ({ left, top, width, height }: Cropper.CropBoxData, ratio: number): Cropper.CropBoxData => ({
     left: left * ratio,

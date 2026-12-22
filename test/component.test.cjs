@@ -527,6 +527,21 @@ test("rejects oversized export geometry before capture and allows retry at the l
     assert.deepEqual(results.at(-1), { ok: true, blob });
 });
 
+test("skips PNG capture when geometry is incomplete", async t => {
+    const export$ = Stream.never();
+    const { cropper, sinks } = mountForExport(t, export$);
+    const getCanvas = t.mock.method(cropper, "getCroppedCanvas", () => null);
+    const results = capture(sinks.exportResult$);
+
+    cropper.getCanvasData.mock.mockImplementationOnce(() => ({ naturalWidth: 320 }));
+    cropper.getImageData.mock.mockImplementationOnce(() => ({}));
+    Array.from({ length: 2 }, () => export$.shamefullySendNext(null));
+    await setImmediate();
+
+    assert.deepEqual(results, Array(2).fill({ ok: false, reason: "not-ready" }));
+    assert.equal(getCanvas.mock.callCount(), 0);
+});
+
 test("rejects invalid transformed image dimensions before capturing the PNG", async t => {
     const export$ = Stream.never();
     const { cropper, sinks } = mountForExport(t, export$);

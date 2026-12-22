@@ -1,6 +1,7 @@
 import { DOMSource, VNode } from "@cycle/dom";
 import Cropper from "cropperjs";
 import Stream from "xstream";
+import type { CropperMethod } from "./cropper-methods";
 
 export interface Sources {
     DOM: DOMSource;
@@ -25,11 +26,7 @@ export interface Sinks {
 export type CropperInstance = {
     [Method in Exclude<keyof Cropper, "getData">]: Method extends "getCroppedCanvas"
         ? (options?: Cropper.GetCroppedCanvasOptions) => HTMLCanvasElement | null
-        : Method extends "getCanvasData" | "getCropBoxData" | "getImageData" | "getContainerData"
-          ? () => Partial<ReturnType<Cropper[Method]>>
-          : Cropper[Method] extends (...args: infer Args) => Cropper
-            ? (...args: Args) => CropperInstance
-            : Cropper[Method];
+        : CropperMethod<Method, CropperInstance>;
 } & {
     /** Omits `rotate` when `rotatable` is false and `scaleX` and `scaleY` when `scalable` is false. */
     getData(rounded?: boolean): CropData;

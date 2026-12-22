@@ -101,3 +101,17 @@ test("rebuilds usable geometry after a container dimension collapses to zero", t
         assert.deepEqual(cropper.getCropBoxData(), selection);
     }
 });
+
+test("restores the canvas without setting a missing crop box on resize", t => {
+    const size = { width: 320, height: 240 };
+    const { cropper, resize } = mountCropper(t, size, { autoCrop: false });
+    const setCropBox = t.mock.method(cropper, "setCropBoxData");
+    cropper.zoomTo(2);
+    size.width *= 2;
+    size.height *= 2;
+    resize();
+
+    assert.equal(cropper.getCanvasData().width, 1280);
+    assert.equal(setCropBox.mock.callCount(), 0);
+    assert.deepEqual(cropper.getCropBoxData(), {});
+});
