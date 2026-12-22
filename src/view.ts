@@ -1,10 +1,12 @@
 import { div, img, p, VNode } from "@cycle/dom";
-import Stream from "xstream";
+import Stream, { Subscription } from "xstream";
+import type { State } from "./model";
+import type { CropperOptions } from "./options";
 
 export const view = (
     imageSelector: string,
     onImageElement: (element: HTMLImageElement | undefined) => void,
-    onCropKey?: (event: KeyboardEvent) => void
+    keyboard?: { handleCropKey: (event: KeyboardEvent) => void; state$: Stream<State> }
 ): Stream<VNode> => {
     const image = div(".cropper-container", { key: imageSelector }, [
         img(imageSelector, {
@@ -14,13 +16,14 @@ export const view = (
             }
         })
     ]);
-    if (!onCropKey) return Stream.of(image);
+    if (!keyboard) return Stream.of(image);
 
     const instructionsId = `${imageSelector.slice(1)}-keyboard-instructions`;
     const handleKey = (event: KeyboardEvent) => {
         const control = event.currentTarget as HTMLElement;
         const root = control.getRootNode();
-        if (event.target === control && "activeElement" in root && root.activeElement === control) onCropKey(event);
+        if (event.target === control && "activeElement" in root && root.activeElement === control)
+            keyboard.handleCropKey(event);
     };
     return Stream.of(
         div(".cropper-with-keyboard", { key: imageSelector }, [
@@ -38,14 +41,32 @@ export const view = (
                         destroy: (vnode: VNode) => (vnode.elm as HTMLElement).removeEventListener("keydown", handleKey)
                     }
                 },
-                [
-                    p(
-                        `#${instructionsId}`,
-                        "Press Enter to create a selection. Use arrow keys to move it. Hold Shift and press Right or Down to enlarge it, or Left or Up to shrink it."
-                    )
-                ]
+                [instructions(instructionsId, keyboard.state$)]
             ),
             image
         ])
     );
 };
+
+const instructions = (id: string, state$: Stream<State>): VNode => {
+    let subscription: Subscription;
+    return p(`#${id}`, {
+        hook: {
+            insert: ({ elm }: VNode) => {
+                subscription = state$.subscribe({
+                    next: ({ cropper }) => ((elm as HTMLElement).textContent = instructionText(cropper?.options))
+                });
+            },
+            destroy: () => subscription.unsubscribe()
+        }
+    });
+};
+
+const instructionText = (options?: CropperOptions): string =>
+    [
+        "Press Enter to create a selection.",
+        options?.cropBoxMovable && "Use arrow keys to move it.",
+        options?.cropBoxResizable && "Hold Shift and press Right or Down to enlarge it, or Left or Up to shrink it."
+    ]
+        .filter(Boolean)
+        .join(" ");

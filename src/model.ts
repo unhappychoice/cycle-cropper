@@ -3,11 +3,9 @@ import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, isReplacementReady } from "./cropper";
 import type { CropperRuntime } from "./cropper-runtime";
 import { Actions } from "./intent";
-import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, Props, Sinks, ZoomEvent } from "./interfaces";
+import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, EventSinks, Props, ZoomEvent } from "./interfaces";
 import { handleCropKey } from "./keyboard";
 import { CropperOptions, toCropperOptions } from "./options";
-
-type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
 export interface State extends EventSinks {
     cropper: CropperRuntime | undefined;
@@ -138,7 +136,9 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
             while (pendingRatio !== undefined && cropper?.ready && !cropper.disabled) {
                 const ratio = pendingRatio;
                 pendingRatio = undefined;
-                if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
+                if (Object.is(ratio, cropper.options.aspectRatio)) continue;
+                rebaseCropBoxDrag(cropper);
+                cropper.setAspectRatio(ratio);
             }
         } finally {
             eventDepth--;
@@ -154,7 +154,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         }
     };
     const crop = (e: CropEvent) => {
-        // Cropper emits the initial crop before ready. Applying the queued ratio emits the updated crop.
+        // A newer ratio can be queued while another crop event is being delivered.
         if (pendingRatio !== undefined && !Object.is(pendingRatio, cropper?.options.aspectRatio)) return;
         emit(crop$, e);
     };
@@ -212,4 +212,16 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         cropStart$,
         zoom$
     };
+};
+
+const rebaseCropBoxDrag = (cropper: CropperRuntime) => {
+    if (!cropper.cropBoxDragStartData) return;
+    // Cropper.js snapshots the box on the next move and measures displacement from the pointer start.
+    cropper.cropBoxDragStartData = null;
+    const { pointers } = cropper;
+    Object.keys(pointers).forEach(key => {
+        const pointer = pointers[key]!;
+        pointer.startX = pointer.endX;
+        pointer.startY = pointer.endY;
+    });
 };

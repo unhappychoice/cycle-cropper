@@ -14,7 +14,7 @@ export interface CropperRuntime extends Cropper {
     reloading: boolean;
 
     url: string;
-    crossOrigin?: string;
+    crossOrigin?: HTMLImageElement["crossOrigin"];
     crossOriginUrl: string;
     image?: HTMLImageElement | null;
     sizingImage?: HTMLImageElement;
@@ -31,14 +31,13 @@ export interface CropperRuntime extends Cropper {
     containerData: Cropper.ContainerData;
     cropBoxData: CropBox;
 
-    pointers: Record<number, unknown>;
+    pointers: Record<string, { startX: number; startY: number; endX: number; endY: number }>;
     action: string;
     cropping: boolean;
     cropBoxDragStartData: Cropper.CropBoxData | null;
     cropBoxDragStartAction: string;
 
     load(url: string): void;
-    read(buffer: ArrayBuffer): void;
     clone(): void;
     start(): void;
     stop(): void;
