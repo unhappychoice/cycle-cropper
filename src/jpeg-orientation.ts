@@ -1,17 +1,27 @@
+export interface OrientationEntry {
+    offset: number;
+    littleEndian: boolean;
+    orientation: number;
+}
+
 export const createOrientationScanner = () => {
     let offset = 0;
 
-    // Each call receives the full response so far. Resume at the first incomplete marker.
-    return (bytes: DataView): boolean | undefined => {
+    // Resume at the first incomplete marker before appending the incoming chunk.
+    return (prefix: Uint8Array, chunk: Uint8Array): OrientationEntry | false | undefined => {
+        const size = prefix.length + chunk.length;
+        const byte = (index: number) => (index < prefix.length ? prefix[index]! : chunk[index - prefix.length]!);
+        const word = (index: number) => (byte(index) << 8) | byte(index + 1);
+
         if (offset === 0) {
-            if (bytes.byteLength < 2) return undefined;
-            if (bytes.getUint16(0) !== 0xffd8) return false;
+            if (size < 2) return undefined;
+            if (word(0) !== 0xffd8) return false;
             offset = 2;
         }
 
-        while (offset + 2 <= bytes.byteLength) {
-            if (bytes.getUint8(offset) !== 0xff) return false;
-            const marker = bytes.getUint8(offset + 1);
+        while (offset + 2 <= size) {
+            if (byte(offset) !== 0xff) return false;
+            const marker = byte(offset + 1);
             if (marker === 0xff) {
                 offset++;
                 continue;
@@ -21,14 +31,15 @@ export const createOrientationScanner = () => {
                 offset += 2; // TEM has no length field.
                 continue;
             }
-            if (offset + 4 > bytes.byteLength) return undefined;
-            const length = bytes.getUint16(offset + 2);
+            if (offset + 4 > size) return undefined;
+            const length = word(offset + 2);
             if (length < 2) return false;
 
             // Cropper.js only inspects the first APP1 segment.
             if (marker === 0xe1) {
-                if (offset + 2 + length > bytes.byteLength) return undefined;
-                return exifNeedsCorrection(new DataView(bytes.buffer, bytes.byteOffset + offset + 4, length - 2));
+                if (offset + 2 + length > size) return undefined;
+                const start = offset + 4;
+                return findOrientation(exifPayload(prefix, chunk, start, length - 2), start);
             }
             offset += 2 + length;
         }
@@ -36,7 +47,19 @@ export const createOrientationScanner = () => {
     };
 };
 
-const exifNeedsCorrection = (payload: DataView): boolean => {
+const exifPayload = (prefix: Uint8Array, chunk: Uint8Array, start: number, length: number): DataView => {
+    const offset = start - prefix.length;
+    if (offset >= 0) return new DataView(chunk.buffer, chunk.byteOffset + offset, length);
+
+    // Only join the split APP1 payload, whose length is bounded by its 16-bit length field.
+    const payload = new Uint8Array(length);
+    const first = prefix.subarray(start);
+    payload.set(first);
+    payload.set(chunk.subarray(0, length - first.length), first.length);
+    return new DataView(payload.buffer);
+};
+
+const findOrientation = (payload: DataView, start: number): OrientationEntry | false => {
     const tiff = 6;
     if (payload.byteLength < tiff + 8 || payload.getUint32(0) !== 0x45786966) return false;
 
@@ -54,7 +77,10 @@ const exifNeedsCorrection = (payload: DataView): boolean => {
         const entry = directory + 2 + index * 12;
         if (entry + 2 > payload.byteLength) return false;
         if (payload.getUint16(entry, littleEndian) === 0x0112) {
-            return entry + 10 <= payload.byteLength && payload.getUint16(entry + 8, littleEndian) > 1;
+            const value = entry + 8;
+            if (value + 2 > payload.byteLength) return false;
+            const orientation = payload.getUint16(value, littleEndian);
+            return orientation > 1 && { offset: start + value, littleEndian, orientation };
         }
     }
     return false;
