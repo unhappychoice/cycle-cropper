@@ -17,6 +17,8 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     const { CropperComponent } = require("..");
     const image$ = Stream.never();
     const ratio$ = Stream.never();
+    const showThird$ = Stream.never().startWith(true);
+    const thirdProps$ = Stream.never().startWith({ cropBoxResizable: false });
     const croppers = [];
     const crops = [];
     let onCrop;
@@ -25,6 +27,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
             const components = [
                 { keyboard: true, aspectRatio: 2, minCropBoxWidth: 60 },
                 { keyboard: true, cropBoxMovable: false, cropBoxResizable: false },
+                { keyboard: true },
                 {}
             ].map(({ keyboard, ...props }, index) => {
                 const sinks = CropperComponent({
@@ -32,7 +35,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
                     keyboard,
                     image$: index === 0 ? image$.startWith("/first.png") : Stream.of("/other.png"),
                     aspectRatio$: index === 0 ? ratio$ : undefined,
-                    props$: Stream.of({ autoCrop: false, viewMode: 1, ...props })
+                    props$: index === 2 ? thirdProps$ : Stream.of({ autoCrop: false, viewMode: 1, ...props })
                 });
                 sinks.cropper$.addListener({ next: cropper => (croppers[index] = cropper) });
                 if (index === 0)
@@ -45,7 +48,11 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
                 t.after(sinks.dispose);
                 return sinks.DOM;
             });
-            return { DOM: Stream.combine(...components).map(children => div(children)) };
+            return {
+                DOM: Stream.combine(showThird$, ...components).map(([show, first, second, third, last]) =>
+                    div(show ? [first, second, third, last] : [first, second, last])
+                )
+            };
         },
         { DOM: makeDOMDriver("#app") }
     );
@@ -53,19 +60,30 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     await setImmediate();
 
     const controls = document.querySelectorAll(".cropper-keyboard-control");
-    assert.equal(controls.length, 2);
-    const [first, second] = controls;
+    assert.equal(controls.length, 3);
+    const [first, second, third] = controls;
     const [cropper, locked] = croppers;
     const key = (control, key, modifiers) =>
         !control.dispatchEvent(
             new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers })
         );
     const create = () => key(first, "Enter");
-    [first, second].forEach(control => {
+    controls.forEach(control => {
         assert.equal(control.tabIndex, 0);
         assert.equal(control.getAttribute("aria-label"), "Crop selection");
-        assert.match(document.getElementById(control.getAttribute("aria-describedby")).textContent, /Enter.*Shift/);
     });
+    const enter = "Press Enter to create a selection.";
+    const move = "Use arrow keys to move it.";
+    const resize = "Hold Shift and press Right or Down to enlarge it, or Left or Up to shrink it.";
+    const assertInstructions = (control, ...steps) => {
+        const description = document.getElementById(control.getAttribute("aria-describedby"));
+        assert.equal(description, control.querySelector("p"));
+        assert.equal(control.textContent, steps.join(" "));
+        assert.equal(description.textContent, control.textContent);
+    };
+    assertInstructions(first, enter, move, resize);
+    assertInstructions(second, enter);
+    assertInstructions(third, enter, move);
     assert.notEqual(first.getAttribute("aria-describedby"), second.getAttribute("aria-describedby"));
     first.focus();
     assert.equal(create(), false);
@@ -153,6 +171,24 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     assert.equal(key(second, "ArrowDown", { shiftKey: true }), false);
     assert.deepEqual(locked.getCropBoxData(), box);
 
+    third.focus();
+    assert.equal(key(third, "ArrowLeft"), true);
+    assert.equal(key(third, "ArrowDown", shift), false);
+    thirdProps$.shamefullySendNext({ cropBoxMovable: false });
+    assertInstructions(third, enter, move);
+    showThird$.shamefullySendNext(false);
+    await setImmediate();
+    showThird$.shamefullySendNext(true);
+    await setImmediate();
+    const remounted = document.querySelectorAll(".cropper-keyboard-control")[2];
+    assert.notEqual(remounted, third);
+    assertInstructions(remounted, enter, resize);
+    decode(croppers[2]);
+    remounted.focus();
+    assert.equal(key(remounted, "ArrowLeft"), false);
+    assert.equal(key(remounted, "ArrowDown", shift), true);
+
+    second.focus();
     locked.destroy();
     assert.equal(document.activeElement, second);
     assert.equal(key(second, "Enter"), false);
