@@ -28,7 +28,8 @@ export const createCropper = (
 ) => {
     const { error, ready } = options;
     let initialData = options.data;
-    let appliedImage = initialImage;
+    const initialImageUrl = initialImage && resolveImageUrl(element.ownerDocument, initialImage);
+    let appliedImage = initialImageUrl;
     let reportedLoadError = false;
     let replacementScheduled = false;
     let handlingLoadError = false;
@@ -50,7 +51,7 @@ export const createCropper = (
 
     const applyImage = (image: string): void => {
         const { disabled } = cropper;
-        if (!image || disabled || appliedImage === image) return;
+        if (!image || disabled || appliedImage === resolveImageUrl(element.ownerDocument, image)) return;
 
         try {
             cropper.replace(image);
@@ -62,7 +63,7 @@ export const createCropper = (
     const cropperOptions = {
         ...options,
         ready(this: HTMLImageElement, event) {
-            if (appliedImage === initialImage) initialData = undefined;
+            if (appliedImage === initialImageUrl) initialData = undefined;
             ready?.call(this, event);
         },
         error(this: HTMLImageElement, event: Event) {
@@ -139,10 +140,11 @@ export const createCropper = (
         } else {
             sameSizeReplacements.delete(this);
         }
+        const resolvedUrl = resolveImageUrl(element.ownerDocument, url);
         const result = replaceInPlace ? replace.call(this, url, hasSameSize) : reloadImage(this, replace, url);
         // Cropper clears data in replace() before the asynchronous load builds the crop box.
-        if (!replaceInPlace && url === initialImage && initialData) this.options.data = initialData;
-        appliedImage = url;
+        if (!replaceInPlace && resolvedUrl === initialImageUrl && initialData) this.options.data = initialData;
+        appliedImage = resolvedUrl;
         if (image) stopObservingReplacement = observeReplacement(image, cropperOptions.error, element);
         return result;
     };
@@ -298,6 +300,7 @@ const cancelSizing = <T>(instance: CropperRuntime, cancel: () => T): T => {
 };
 
 const resolveImageUrl = (document: Document, url: string): string => {
+    if (!document || url.startsWith("data:")) return url;
     const link = document.createElement("a");
     link.href = url;
     return link.href;
@@ -333,7 +336,7 @@ class ImageCropper extends DOMCropper {
         }
 
         const { ownerDocument } = element;
-        const resolvedUrl = url.startsWith("data:") ? url : resolveImageUrl(ownerDocument, url);
+        const resolvedUrl = resolveImageUrl(ownerDocument, url);
         if (exceedsInlineJpegLimit(resolvedUrl)) {
             options.checkOrientation = false;
             try {

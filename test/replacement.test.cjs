@@ -8,16 +8,16 @@ const { JSDOM } = require("jsdom");
 const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
 
-function setupDOM(t) {
-    const { window } = new JSDOM('<div><img id="cropper-image"></div>', { pretendToBeVisual: true });
+function setupDOM(t, url) {
+    const { window } = new JSDOM('<div><img id="cropper-image"></div>', { pretendToBeVisual: true, url });
     installDOMGlobals(t, window, "CustomEvent");
     const { document } = window;
     const { CropperComponent } = require("..");
     return { window, document, CropperComponent };
 }
 
-const setup = (t, export$, { initialImage, aspectRatio$, ...props } = {}) => {
-    const { window, document, CropperComponent } = setupDOM(t);
+const setup = (t, export$, { initialImage, aspectRatio$, documentUrl, ...props } = {}) => {
+    const { window, document, CropperComponent } = setupDOM(t, documentUrl);
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
     const error = t.mock.fn();
@@ -146,6 +146,34 @@ for (const target of ["selector", "element"]) {
         }
     });
 }
+
+test("reloads a relative image after navigation and preserves the crop on repeated emissions", async t => {
+    const { window, image$, currentCropper, sinks } = setup(t, undefined, {
+        documentUrl: "https://example.test/editor/one/",
+        checkCrossOrigin: false,
+        initialImage: "photo.png"
+    });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    const first = cropper.image;
+    assert.equal(first.src, "https://example.test/editor/one/photo.png");
+    finishLoading(cropper, 320, 240);
+
+    window.history.pushState(null, "", "/editor/two/");
+    image$.shamefullySendNext("photo.png");
+    await Promise.resolve();
+    const second = cropper.image;
+    assert.notEqual(second, first);
+    assert.equal(second.src, "https://example.test/editor/two/photo.png");
+    finishLoading(cropper, 320, 240);
+    cropper.crop().setCropBoxData({ left: 20, top: 10, width: 100, height: 80 });
+    const box = cropper.getCropBoxData();
+
+    image$.shamefullySendNext("photo.png");
+    await Promise.resolve();
+    assert.equal(cropper.image, second);
+    assert.deepEqual(cropper.getCropBoxData(), box);
+});
 
 test("restores a streamed image after an imperative replacement and skips duplicates", async t => {
     const { element, image$, currentCropper } = setup(t);
