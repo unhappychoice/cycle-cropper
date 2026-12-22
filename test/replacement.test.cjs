@@ -2,7 +2,8 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { finishLoading, mountImage, unmountImage } = require("./image-lifecycle.cjs");
 const { setImmediate, setTimeout } = require("node:timers/promises");
-const { createCanvas, loadImage } = require("@napi-rs/canvas");
+const { createCanvas } = require("@napi-rs/canvas");
+const { trackExportCanvases, decodePixels } = require("./export-canvas.cjs");
 const { JSDOM } = require("jsdom");
 const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
@@ -399,21 +400,7 @@ test("waits for a same-size replacement before exporting the original crop", asy
         complete: { get: () => complete },
         naturalWidth: { value: 320 }
     });
-    const canvases = new WeakMap();
-    const prototype = window.HTMLCanvasElement.prototype;
-    t.mock.method(prototype, "getContext", function () {
-        const canvas = createCanvas(this.width, this.height);
-        canvases.set(this, canvas);
-        return {
-            drawImage(image, ...rectangle) {
-                assert.equal(image, clone);
-                canvas.getContext("2d").drawImage(currentSrc === firstURL ? first : second, ...rectangle);
-            }
-        };
-    });
-    t.mock.method(prototype, "toBlob", function (callback, type) {
-        callback(new Blob([canvases.get(this).toBuffer(type)], { type }));
-    });
+    trackExportCanvases(t, window, clone, image => (image.currentSrc === firstURL ? first : second));
     const results = [];
     sinks.exportResult$.addListener({ next: result => results.push(result) });
     const requestExport = async () => {
@@ -422,6 +409,11 @@ test("waits for a same-size replacement before exporting the original crop", asy
         assert.equal(results.length, 1);
         return results.pop();
     };
+
+    const original = await requestExport();
+    assert.equal(original.ok, true);
+    const originalPixels = await decodePixels(original.blob, 40, 50);
+    assert.deepEqual(Buffer.from(originalPixels), Buffer.alloc(40 * 50 * 4, Buffer.from([0, 0, 0, 255])));
 
     cropper.replace(secondURL, true);
     assert.equal(element.src, secondURL);
@@ -438,14 +430,8 @@ test("waits for a same-size replacement before exporting the original crop", asy
     const result = await requestExport();
     assert.equal(result.ok, true);
     assert.equal(ready.mock.callCount(), 1);
-    const png = await loadImage(Buffer.from(await result.blob.arrayBuffer()));
-    assert.deepEqual([png.width, png.height], [40, 50]);
-    const output = createCanvas(png.width, png.height).getContext("2d");
-    output.drawImage(png, 0, 0);
-    assert.deepEqual(
-        Buffer.from(output.getImageData(0, 0, 40, 50).data),
-        Buffer.alloc(40 * 50 * 4, Buffer.from([0, 255, 0, 255]))
-    );
+    const pixels = await decodePixels(result.blob, 40, 50);
+    assert.deepEqual(Buffer.from(pixels), Buffer.alloc(40 * 50 * 4, Buffer.from([0, 255, 0, 255])));
 });
 
 test("reports only the current same-size failure and retries its URL", async t => {
