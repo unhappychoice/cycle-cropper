@@ -1,0 +1,52 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { createExporter } = require("../dist/exporter");
+
+test("exporters track pending PNGs independently and release each slot only once", async () => {
+    const callbacks = [];
+    const cropper = makeCropper(callback => callbacks.push(callback));
+    const exportCrop = createExporter();
+    const otherExport = createExporter();
+    const first = resultOf(exportCrop(cropper));
+    const second = resultOf(exportCrop(cropper));
+    const other = resultOf(otherExport(cropper));
+    assert.equal(callbacks.length, 3);
+
+    const blob = new Blob([], { type: "image/png" });
+    callbacks[0](blob);
+    callbacks[0](null);
+    const retry = resultOf(exportCrop(cropper));
+    assert.deepEqual(await resultOf(exportCrop(cropper)), { ok: false, reason: "busy" });
+
+    callbacks[1](null);
+    callbacks[2](blob);
+    callbacks[3](blob);
+    assert.deepEqual(await first, { ok: true, blob });
+    assert.deepEqual(await second, { ok: false, reason: "encoding-failed" });
+    assert.deepEqual(await other, { ok: true, blob });
+    assert.deepEqual(await retry, { ok: true, blob });
+});
+
+test("rejects oversized crops before requesting a fallback canvas", async t => {
+    const cropper = makeCropper();
+    cropper.getData = () => ({ width: 4096, height: 2048.1 });
+    const render = t.mock.method(cropper, "getCroppedCanvas");
+    const exportCrop = createExporter();
+
+    assert.deepEqual(await resultOf(exportCrop(cropper)), { ok: false, reason: "pixel-budget-exceeded" });
+    assert.equal(render.mock.callCount(), 0);
+});
+
+function makeCropper(toBlob) {
+    return {
+        getCanvasData: () => ({ naturalWidth: 64, naturalHeight: 64 }),
+        getImageData: () => ({ naturalWidth: 64, naturalHeight: 64 }),
+        getCropBoxData: () => ({ width: 32, height: 32 }),
+        getData: () => ({ width: 32, height: 32 }),
+        getCroppedCanvas: () => ({ toBlob })
+    };
+}
+
+function resultOf(stream) {
+    return new Promise((next, error) => stream.addListener({ next, error }));
+}

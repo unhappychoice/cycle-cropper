@@ -1,6 +1,6 @@
 import Cropper from "cropperjs";
 import type { CropperRuntime } from "./cropper-runtime";
-import { attachPreviews, ownsPreview, resolvePreviews, restorePreviews, PreviewElement } from "./cropper-preview";
+import { attachPreviews, resolvePreviews, PreviewElement, PreviewHandle } from "./cropper-preview";
 
 export const reportCropperError = (element: HTMLImageElement, options: Cropper.Options, detail: unknown): void => {
     if (options.error) element.addEventListener("error", options.error as EventListener, { once: true });
@@ -12,26 +12,24 @@ type ImageConstructor<T> = new (element: HTMLImageElement, options: Cropper.Opti
 const NativeCropper: ImageConstructor<Cropper> = Cropper;
 const RuntimeCropper = NativeCropper as ImageConstructor<CropperRuntime>;
 
+const emptyPreviews = Object.freeze([]);
+
 export class DOMCropper extends RuntimeCropper {
-    declare private attachedPreviews?: PreviewElement[];
-    declare private activePreviews?: readonly PreviewElement[];
+    declare private previewHandle?: PreviewHandle;
     private resizeMeasurement: Cropper.ContainerData | undefined;
 
     get previews(): readonly PreviewElement[] {
-        return (this.activePreviews ??= Object.freeze(
-            this.attachedPreviews?.filter(element => ownsPreview(element, this)) ?? []
-        ));
+        return this.previewHandle?.active ?? emptyPreviews;
     }
 
     override enable(): this {
         const wasDisabled = this.disabled;
         super.enable();
-        if (wasDisabled && !this.disabled && this.previews.length) this.preview();
+        if (wasDisabled && !this.disabled) {
+            if (this.options.responsive) this.resize();
+            if (this.previews.length) this.preview();
+        }
         return this;
-    }
-
-    invalidatePreviews(): void {
-        delete this.activePreviews;
     }
 
     build(): void {
@@ -107,15 +105,11 @@ export class DOMCropper extends RuntimeCropper {
         };
         this.viewBoxImage = createImage();
         this.viewBox.appendChild(this.viewBoxImage);
-        this.attachedPreviews = attachPreviews(previews, this, createImage);
-        this.invalidatePreviews();
+        this.previewHandle = attachPreviews(previews, this, createImage);
     }
 
     resetPreview(): void {
-        const elements = this.attachedPreviews ?? [];
-        this.attachedPreviews = [];
-        this.invalidatePreviews();
-        restorePreviews(elements, this);
+        this.previewHandle?.release();
     }
 
     private renderResize(measurement: Cropper.ContainerData): void {
@@ -144,15 +138,16 @@ export class DOMCropper extends RuntimeCropper {
         options.aspectRatio = Math.max(0, options.aspectRatio) || NaN;
         options.viewMode = (Math.max(0, Math.min(3, Math.round(options.viewMode))) || 0) as Cropper.ViewMode;
 
-        const queuedRatio = options.data ? options.getPendingRatio?.() : undefined;
+        const queuedRatio = options.getPendingRatio?.();
         if (queuedRatio !== undefined) options.aspectRatio = queuedRatio;
         this.render();
         this.ready = true;
         this.setDragMode(options.dragMode);
         // Defer event binding until the automatic box gives way to the saved selection.
-        if (queuedRatio === undefined) this.bind();
+        const deferBinding = options.data && queuedRatio !== undefined;
+        if (!deferBinding) this.bind();
         if (options.autoCrop) this.crop();
-        if (queuedRatio !== undefined) this.bind();
+        if (deferBinding) this.bind();
         this.setData(options.data!);
 
         if (typeof options.ready === "function")

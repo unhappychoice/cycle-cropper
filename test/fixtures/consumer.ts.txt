@@ -3,6 +3,9 @@ import { setupReusable } from "@cycle/run";
 import { CropperComponent, Props, Sinks, Sources } from "cycle-cropper";
 import xs from "xstream";
 
+// @ts-expect-error Omit checkOrientation to use the default.
+export const undefinedOrientationProps: Props = { checkOrientation: undefined };
+
 export const setupConsumer = (inputs?: Omit<Sources, "DOM">) => {
     const {
         sources: { DOM },

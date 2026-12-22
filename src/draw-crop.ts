@@ -14,7 +14,7 @@ export const drawCrop = (
     const { image: element, options } = cropper;
     if (!element || !isDirectCrop(source, image, crop)) return;
 
-    const { x, y, width, height } = crop;
+    const { width, height } = crop;
     const aspectRatio = width / height;
     const outputWidth = Math.min(width, height * aspectRatio);
     const outputHeight = outputWidth < height * aspectRatio ? width / aspectRatio : height;
@@ -25,17 +25,7 @@ export const drawCrop = (
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Could not create a 2D canvas context");
     if (canvas.width && canvas.height) {
-        context.drawImage(
-            element,
-            canvasInteger(x),
-            canvasInteger(y),
-            canvasInteger(width),
-            canvasInteger(height),
-            0,
-            0,
-            canvasInteger(width * scale),
-            canvasInteger(height * scale)
-        );
+        drawSelection(context, element, image, crop, scale);
         if (options.borderRadius) {
             applyRoundedMask(context, outputWidth, outputHeight, options.borderRadius, outputWidth / cropBoxWidth);
         }
@@ -43,15 +33,54 @@ export const drawCrop = (
     return canvas;
 };
 
+const drawSelection = (
+    context: CanvasRenderingContext2D,
+    element: HTMLImageElement,
+    image: Cropper.ImageData,
+    crop: Cropper.Data,
+    scale: number
+): void => {
+    const { rotate = 0, scaleX = 1, scaleY = 1 } = image;
+    const angle = ((rotate % 360) + 360) % 360;
+    const swap = angle === 90 || angle === 270;
+    // Direction of each original image axis after flipping and rotating.
+    const directionX = angle === 180 || angle === 270 ? -scaleX : scaleX;
+    const directionY = angle === 90 || angle === 180 ? -scaleY : scaleY;
+    const x = cropAxis(swap ? crop.y : crop.x, swap ? crop.height : crop.width, image.naturalWidth, directionX, scale);
+    const y = cropAxis(swap ? crop.x : crop.y, swap ? crop.width : crop.height, image.naturalHeight, directionY, scale);
+    const transformed = swap || directionX === -1 || directionY === -1;
+    if (transformed) {
+        context.save();
+        if (swap) context.transform(0, 1, 1, 0, 0, 0);
+        context.translate(x.offset, y.offset);
+        context.scale(directionX, directionY);
+    }
+    context.drawImage(element, x.start, y.start, x.size, y.size, 0, 0, x.drawSize, y.drawSize);
+    if (transformed) context.restore();
+};
+
+const cropAxis = (position: number, length: number, extent: number, direction: number, scale: number) => {
+    const start = canvasInteger(position);
+    const size = canvasInteger(length);
+    const drawSize = canvasInteger(length * scale);
+    return {
+        start: direction === -1 ? extent - start - size : start,
+        size,
+        drawSize,
+        offset: direction === -1 ? drawSize : 0
+    };
+};
+
 const isDirectCrop = (source: Cropper.CanvasData, image: Cropper.ImageData, crop: Cropper.Data): boolean => {
     const { naturalWidth, naturalHeight, rotate = 0, scaleX = 1, scaleY = 1 } = image;
     const { x, y, width, height } = crop;
+    const swap = Math.abs(rotate % 180) === 90;
     return (
-        rotate === 0 &&
-        scaleX === 1 &&
-        scaleY === 1 &&
-        source.naturalWidth === naturalWidth &&
-        source.naturalHeight === naturalHeight &&
+        rotate % 90 === 0 &&
+        Math.abs(scaleX) === 1 &&
+        Math.abs(scaleY) === 1 &&
+        source.naturalWidth === (swap ? naturalHeight : naturalWidth) &&
+        source.naturalHeight === (swap ? naturalWidth : naturalHeight) &&
         // Cropper.js centers its source draw at a half pixel for odd image dimensions.
         naturalWidth % 2 === 0 &&
         naturalHeight % 2 === 0 &&
@@ -59,8 +88,8 @@ const isDirectCrop = (source: Cropper.CanvasData, image: Cropper.ImageData, crop
         y >= 0 &&
         width > 0 &&
         height > 0 &&
-        x + width <= naturalWidth &&
-        y + height <= naturalHeight
+        x + width <= source.naturalWidth &&
+        y + height <= source.naturalHeight
     );
 };
 

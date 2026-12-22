@@ -30,3 +30,6 @@ setup.sh
 tslint.json
 
 npm-debug.log
+
+# documentation site
+docs/.vitepress/

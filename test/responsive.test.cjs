@@ -2,15 +2,18 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { JSDOM } = require("jsdom");
 const { setImmediate } = require("node:timers/promises");
-const { createCanvas, loadImage } = require("@napi-rs/canvas");
+const { createCanvas } = require("@napi-rs/canvas");
 const { default: Stream } = require("xstream");
-const { mountImage } = require("./image-lifecycle.cjs");
+const { installDOMGlobals } = require("./dom-globals.cjs");
+const { trackExportCanvases, decodePixels } = require("./export-canvas.cjs");
+const { mountImage, finishLoading } = require("./image-lifecycle.cjs");
 
 function mountCropper(t, size, options) {
     const { window } = new JSDOM('<div><img src="/image.png"></div>', { pretendToBeVisual: true });
     const { document } = window;
-    const { CustomEvent } = globalThis;
-    Object.assign(globalThis, { window, document, CustomEvent: window.CustomEvent });
+    let sinks;
+    t.after(() => sinks?.dispose());
+    installDOMGlobals(t, window, "CustomEvent");
 
     const { CropperComponent } = require("..");
     const element = document.querySelector("img");
@@ -20,7 +23,7 @@ function mountCropper(t, size, options) {
     });
 
     const export$ = Stream.never();
-    const sinks = CropperComponent({
+    sinks = CropperComponent({
         DOM: {},
         image$: Stream.of("/image.png"),
         props$: Stream.of({ responsive: true, restore: true, checkOrientation: false, ...options }),
@@ -29,17 +32,7 @@ function mountCropper(t, size, options) {
     let cropper;
     sinks.cropper$.addListener({ next: value => (cropper = value) });
     mountImage(sinks, element);
-    t.after(() => {
-        sinks.dispose();
-        delete globalThis.window;
-        delete globalThis.document;
-        globalThis.CustomEvent = CustomEvent;
-        window.close();
-    });
-    cropper.image.dispatchEvent(new window.Event("load"));
-    cropper.sizingImage.width = 320;
-    cropper.sizingImage.height = 240;
-    cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    finishLoading(cropper, 320, 240);
     assert.equal(cropper.ready, true);
     return { window, cropper, sinks, export$, resize: () => window.dispatchEvent(new window.Event("resize")) };
 }
@@ -51,13 +44,7 @@ test("exports the restored selection from the first crop after a proportional re
     const selection = cropper.getData();
     const source = createCanvas(320, 240);
     source.getContext("2d").fillRect(40, 60, 80, 80);
-    const prototype = window.HTMLCanvasElement.prototype;
-    let output;
-    t.mock.method(prototype, "getContext", function () {
-        output = createCanvas(this.width, this.height);
-        return { drawImage: (_, ...args) => output.getContext("2d").drawImage(source, ...args) };
-    });
-    t.mock.method(prototype, "toBlob", (callback, type) => callback(new Blob([output.toBuffer(type)], { type })));
+    trackExportCanvases(t, window, cropper.image, () => source);
     const results = [];
     sinks.exportResult$.addListener({ next: result => results.push(result) });
     const crops = [];
@@ -76,14 +63,7 @@ test("exports the restored selection from the first crop after a proportional re
     assert.equal(results[0].ok, true);
     const { blob } = results[0];
     assert.equal(blob.type, "image/png");
-    const png = await loadImage(Buffer.from(await blob.arrayBuffer()));
-    assert.deepEqual([png.width, png.height], [80, 80]);
-    const decoded = createCanvas(80, 80).getContext("2d");
-    decoded.drawImage(png, 0, 0);
-    assert.deepEqual(
-        decoded.getImageData(0, 0, 80, 80).data,
-        source.getContext("2d").getImageData(40, 60, 80, 80).data
-    );
+    assert.deepEqual(await decodePixels(blob, 80, 80), source.getContext("2d").getImageData(40, 60, 80, 80).data);
 });
 
 test("publishes the automatic crop on resize when restoration is disabled", t => {
@@ -141,16 +121,33 @@ test("renders on window resize only when the effective container size changes", 
     assert.deepEqual(cropper.getCropBoxData(), { left: 50, top: 75, width: 100, height: 100 });
     assert.deepEqual(cropper.getData(), selection);
 
-    size.height = 300;
     cropper.disable();
+    size.height = 300;
     resize();
     assert.equal(render.mock.callCount(), 1);
 
     cropper.enable();
-    cropper.options.restore = false;
-    resize();
     assert.equal(render.mock.callCount(), 2);
     assert.deepEqual(cropper.getContainerData(), { width: 250, height: 300 });
+    assert.deepEqual(cropper.getData(), selection);
+
+    cropper.disable();
+    cropper.enable();
+    assert.equal(render.mock.callCount(), 2);
+});
+
+test("keeps the original dimensions on enable when responsive is false", t => {
+    const size = { width: 320, height: 240 };
+    const { cropper, resize } = mountCropper(t, size, { responsive: false });
+    const render = t.mock.method(cropper, "render");
+
+    cropper.disable();
+    size.height = 300;
+    resize();
+    cropper.enable();
+
+    assert.equal(render.mock.callCount(), 0);
+    assert.deepEqual(cropper.getContainerData(), { width: 320, height: 240 });
 });
 
 test("rebuilds usable geometry after a container dimension collapses to zero", t => {

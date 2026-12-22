@@ -8,10 +8,10 @@ const test = require("node:test");
 const { minVersion, satisfies } = require("semver");
 
 const root = path.resolve(__dirname, "..");
-const { devDependencies, peerDependencies } = require("../package.json");
+const { peerDependencies } = require("../package.json");
 const script = require.resolve("./peer-compatibility.cjs");
 
-test("peer checks isolate consumers and reuse only the configured cache across runs", t => {
+test("peer checks isolate consumers while sharing jsdom and reusing the configured cache", t => {
     assert.ok(require.resolve("cropperjs").startsWith(path.join(root, "node_modules") + path.sep));
     const cache = mkdtempSync(path.join(root, "node_modules", ".peer-cache-test-"));
     const cacheVariable = "PEER_COMPATIBILITY_NPM_CACHE";
@@ -30,10 +30,14 @@ test("peer checks isolate consumers and reuse only the configured cache across r
     const runtimeChecks = [];
     t.mock.method(childProcess, "execFileSync", (command, args, { cwd, env }) => {
         if (command === process.execPath) {
+            assert.deepEqual(args, ["render.cjs", require.resolve("jsdom")]);
+            assert.equal(env.NODE_PATH, "");
             const consumerRequire = createRequire(path.join(cwd, "render.cjs"));
             const packageRequire = createRequire(path.join(cwd, "node_modules", "cycle-cropper", "dist", "index.js"));
             [consumerRequire, packageRequire].forEach(resolveFrom => {
-                assert.throws(() => resolveFrom.resolve("cropperjs"), { code: "MODULE_NOT_FOUND" });
+                ["cropperjs", ...Object.keys(peerDependencies), "jsdom"].forEach(dependency => {
+                    assert.throws(() => resolveFrom.resolve(dependency), { code: "MODULE_NOT_FOUND" });
+                });
             });
             runtimeChecks.push(cwd);
             return;
@@ -58,7 +62,7 @@ test("peer checks isolate consumers and reuse only the configured cache across r
         assert.ok(existsSync(tarball));
         installs.forEach(previous => assert.equal(existsSync(previous), false));
         if (installs.length > 0) assert.ok(existsSync(path.join(expectedCache, "download")));
-        assert.ok(args.includes(`jsdom@${devDependencies.jsdom}`));
+        assert.ok(!args.some(arg => /^jsdom(@|$)/.test(arg)));
         assert.equal(args.includes("--prefer-offline"), expectedCache === cache);
         mkdirSync(expectedCache, { recursive: true });
         writeFileSync(path.join(expectedCache, "download"), "cached");
