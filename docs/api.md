@@ -98,6 +98,19 @@ coordinates and dimensions.
 same cropper instance. Call it once the image is ready to update the canvas
 position or size.
 
+### Cropper instance lifecycle
+
+New subscribers to `cropper$` immediately receive the current instance if one
+is mounted. Replacing the image through `image$` reuses that instance, so
+`cropper$` does not emit again for each URL. Use the `ready` callback in
+`props$` to act on each fully loaded replacement.
+
+Unmounting the image element or calling `cropper.destroy()` clears the current
+instance without emitting `undefined` on `cropper$`. Subscribers wait for the
+next mount. After `destroy()`, emitting another URL alone cannot recreate the
+cropper. Remount the image element to create a new instance with the latest
+nonempty URL from `image$`.
+
 ### PNG export results
 
 Subscribe to `exportResult$` before triggering `export$`. Without an `export$`
