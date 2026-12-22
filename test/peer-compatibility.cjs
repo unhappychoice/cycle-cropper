@@ -7,7 +7,7 @@ const { compare, minVersion, satisfies } = require("semver");
 const manifest = require("../package.json");
 
 const root = path.join(__dirname, "..");
-const jsdomVersion = manifest.devDependencies.jsdom;
+const jsdomPath = require.resolve("jsdom");
 const domRange = manifest.peerDependencies["@cycle/dom"];
 const domFixtures = ["22.2.0", "22.3.0", "22.4.0", "22.6.0", "22.7.0", "22.8.0", "23.0.0", "23.1.0"];
 const domMinimums = domRange.split("||").map(branch => minVersion(branch)?.version);
@@ -61,8 +61,7 @@ function installConsumer(cwd, tarball, domVersion, runVersion, stdio) {
             ...cacheFlags,
             tarball,
             `@cycle/dom@${domVersion}`,
-            `@cycle/run@${runVersion}`,
-            `jsdom@${jsdomVersion}`
+            `@cycle/run@${runVersion}`
         ],
         { cwd, env, stdio, encoding: "utf8" }
     );
@@ -93,11 +92,11 @@ try {
 }
 
 function checkConsumer(cwd) {
-    const options = { cwd, env, stdio: "inherit" };
+    const options = { cwd, env: { ...env, NODE_PATH: "" }, stdio: "inherit" };
     ["render.cjs", "tsconfig.json"].forEach(file => {
         copyFileSync(path.join(__dirname, file), path.join(cwd, file));
     });
     copyFileSync(path.join(__dirname, "fixtures", "consumer.ts.txt"), path.join(cwd, "consumer.ts"));
     execFileSync(compiler, ["-p", "tsconfig.json"], options);
-    execFileSync(process.execPath, ["render.cjs"], options);
+    execFileSync(process.execPath, ["render.cjs", jsdomPath], options);
 }
