@@ -132,6 +132,7 @@ export const createCropper = (
         const image = hasSameSize && this.ready ? this.image : undefined;
         const replaceInPlace = !!image;
         if (replaceInPlace) {
+            (this as DOMCropper).updateReplacementReferrerPolicy(image);
             // Cropper leaves this listener behind after a successful load.
             element.removeEventListener("error", cropperOptions.error);
             sameSizeReplacements.add(this);
@@ -143,7 +144,7 @@ export const createCropper = (
         // Cropper clears data in replace() before the asynchronous load builds the crop box.
         if (!replaceInPlace && resolvedUrl === initialImageUrl && initialData) this.options.data = initialData;
         appliedImage = resolvedUrl;
-        if (image) stopObservingReplacement = observeReplacement(image, this);
+        if (image) stopObservingReplacement = observeReplacement(this, image);
         return result;
     };
 
@@ -175,19 +176,21 @@ export const createCropper = (
     };
 };
 
-const observeReplacement = (image: HTMLImageElement, instance: CropperRuntime): (() => void) => {
+const observeReplacement = (cropper: CropperRuntime, image: HTMLImageElement): (() => void) => {
     const cleanup = () => {
         image.removeEventListener("load", loaded);
         image.removeEventListener("error", failed);
     };
     const loaded = () => {
-        if (image.complete && image.currentSrc === image.src) cleanup();
+        if (cropper.image !== image || !isReplacementReady(cropper)) return;
+        sameSizeReplacements.delete(cropper);
+        cleanup();
     };
     const failed = (event: Event) => {
         // A queued error from an earlier request can arrive while the new image is loading.
         if (!image.complete || image.naturalWidth > 0) return;
         cleanup();
-        reportCropperError(instance.element, instance.options, event);
+        reportCropperError(cropper.element, cropper.options, event);
     };
     image.addEventListener("load", loaded);
     image.addEventListener("error", failed);
@@ -345,6 +348,8 @@ class ImageCropper extends DOMCropper {
         }
 
         if (this.image) this.stop();
+        this.sized = false;
+        delete this.imageData;
         element.addEventListener("error", options.error as EventListener, { once: true });
         // Use a separate image so a pending event from an earlier URL cannot authorize this load.
         const original = ownerDocument.createElement("img");
@@ -398,7 +403,10 @@ class ImageCropper extends DOMCropper {
         }
         this.cancelOrientation = requestOrientation(
             requestUrl.href,
-            element.crossOrigin === "use-credentials" ? "include" : "same-origin",
+            {
+                credentials: element.crossOrigin === "use-credentials" ? "include" : "same-origin",
+                referrerPolicy: (element.referrerPolicy || "") as ReferrerPolicy
+            },
             jpeg => {
                 this.cancelOrientation = undefined;
                 this.reloading = false;

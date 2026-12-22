@@ -19,6 +19,7 @@ export interface CropperRuntime extends Cropper {
     image?: HTMLImageElement | null;
     sizingImage?: HTMLImageElement;
     imageData?: Partial<Cropper.ImageData>;
+    initialImageData?: Partial<Cropper.ImageData>;
 
     container: HTMLElement;
     cropper: HTMLElement;
@@ -44,6 +45,7 @@ export interface CropperRuntime extends Cropper {
     uncreate(): void;
     bind(): void;
     render(): void;
+    output(): void;
     preview(): void;
 }
 
