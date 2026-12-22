@@ -138,3 +138,18 @@ the corresponding sinks to handle those events.
   If both transforms are `false`, Cropper.js skips EXIF handling on mount and on
   image replacement via `image$`, even with `checkOrientation: true`.
 - `wheelZoomRation` is a deprecated alias for `wheelZoomRatio`. The alias applies when `wheelZoomRatio` is omitted or `undefined`.
+
+### Preview targets
+
+Set `preview` in `props$` to a CSS selector, an `HTMLElement`, an `HTMLElement[]`,
+or a `NodeListOf<HTMLElement>`. For example, `preview: ".preview"` uses every
+element with the `preview` class in the source image's document. No target may
+be the source image or one of its ancestors.
+See [preview troubleshooting](troubleshooting.md#why-does-the-cropper-fail-to-appear-when-i-set-preview)
+for an example layout.
+
+Use distinct targets such as `preview: "#avatar-preview"` and
+`preview: "#cover-preview"` to show two crops at once. If several croppers
+share a target, it shows the cropper that attached most recently. Disposing
+that component reveals the previous cropper's current image. When the last
+cropper detaches, the target regains its original child nodes and inline style.
