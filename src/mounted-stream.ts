@@ -37,9 +37,11 @@ export function createMountedStream<T>(
     StreamType: typeof Stream = Stream
 ): Stream<T> {
     let current: MountedValue<T>;
+    let execution = 0;
     const stream: MountedStream<T> = new StreamType<T>({
         _start: () => mounted$._add(listener),
         _stop: () => {
+            execution++;
             mounted$._remove(listener);
             current = undefined;
         }
@@ -48,8 +50,13 @@ export function createMountedStream<T>(
         _n: mounted => {
             if (isDisposed() || !isCurrentNotification(mounted)) return;
             current = mounted;
-            if (current !== undefined)
-                notifyMount(stream, current.value, () => isDisposed() || !isCurrentMount(mounted));
+            if (current === undefined) return;
+            const activeExecution = execution;
+            notifyMount(
+                stream,
+                current.value,
+                () => execution !== activeExecution || isDisposed() || !isCurrentMount(mounted)
+            );
         },
         _e: stream._e.bind(stream),
         _c: stream._c.bind(stream)
