@@ -71,16 +71,33 @@ test("renders on window resize only when the effective container size changes", 
     assert.deepEqual(cropper.getCropBoxData(), { left: 50, top: 75, width: 100, height: 100 });
     assert.deepEqual(cropper.getData(), selection);
 
-    size.height = 300;
     cropper.disable();
+    size.height = 300;
     resize();
     assert.equal(render.mock.callCount(), 1);
 
     cropper.enable();
-    cropper.options.restore = false;
-    resize();
     assert.equal(render.mock.callCount(), 2);
     assert.deepEqual(cropper.getContainerData(), { width: 250, height: 300 });
+    assert.deepEqual(cropper.getData(), selection);
+
+    cropper.disable();
+    cropper.enable();
+    assert.equal(render.mock.callCount(), 2);
+});
+
+test("keeps the original dimensions on enable when responsive is false", t => {
+    const size = { width: 320, height: 240 };
+    const { cropper, resize } = mountCropper(t, size, { responsive: false });
+    const render = t.mock.method(cropper, "render");
+
+    cropper.disable();
+    size.height = 300;
+    resize();
+    cropper.enable();
+
+    assert.equal(render.mock.callCount(), 0);
+    assert.deepEqual(cropper.getContainerData(), { width: 320, height: 240 });
 });
 
 test("rebuilds usable geometry after a container dimension collapses to zero", t => {

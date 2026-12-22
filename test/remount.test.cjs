@@ -721,8 +721,11 @@ test("replays a cropper before the stop signal only while mounted", () => {
 
 test("rebinds the cropper and its events when the image is remounted", async () => {
     const { image$, props$, sinks, croppers } = setup();
-    const events = [];
-    sinks.crop$.addListener({ next: event => events.push(event) });
+    const subscriptions = ["crop", "cropEnd", "cropMove", "cropStart", "zoom"].map(name => {
+        const events = [];
+        sinks[`${name}$`].addListener({ next: event => events.push(event) });
+        return { callback: name.toLowerCase(), events };
+    });
 
     const firstImage = {};
     const secondImage = {};
@@ -750,10 +753,13 @@ test("rebinds the cropper and its events when the image is remounted", async () 
     assert.equal(firstImage.src, "/first.png");
     assert.equal(secondImage.src, "/second.png");
 
-    const event = { type: "crop" };
-    firstCropper.options.crop({ type: "crop" });
-    secondCropper.options.crop(event);
-    assert.deepEqual(events, [event]);
+    subscriptions.forEach(({ callback, events }) => {
+        const event = { type: callback };
+        firstCropper.options[callback]({ type: callback });
+        secondCropper.options[callback](event);
+        assert.equal(events.length, 1, callback);
+        assert.strictEqual(events[0], event);
+    });
 });
 
 test("only recreates the cropper when the selected element changes", () => {
