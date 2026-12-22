@@ -257,6 +257,8 @@ const observeSizingErrors = (instance: CropperRuntime, clearAppliedImage: () => 
         start();
         const { sizingImage, image } = instance;
         if (!sizingImage) return;
+        // Without a layout box, Cropper.js reads intrinsic dimensions from width and height.
+        sizingImage.style.setProperty("display", "none", "important");
         sizingImage.onerror = error => {
             if (instance.sizing && instance.sizingImage === sizingImage) {
                 instance.uncreate();

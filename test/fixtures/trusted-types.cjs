@@ -60,6 +60,7 @@ window.mountCropper = (preview, keyboard = false, container = "#app") => {
             };
         },
         crop: () => instance.getData(true),
+        imageData: () => instance.getImageData(),
         exportPNG: () => {
             result = undefined;
             export$.shamefullySendNext(null);
