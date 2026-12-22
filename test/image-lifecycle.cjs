@@ -14,4 +14,13 @@ function unmountImage(sinks) {
     vnode.data.hook.destroy(vnode);
 }
 
-module.exports = { mountImage, unmountImage };
+function finishLoading(cropper, width, height) {
+    const { Event } = cropper.element.ownerDocument.defaultView;
+    cropper.image.dispatchEvent(new Event("load"));
+    const { sizingImage } = cropper;
+    sizingImage.width = width;
+    sizingImage.height = height;
+    sizingImage.dispatchEvent(new Event("load"));
+}
+
+module.exports = { mountImage, unmountImage, finishLoading };

@@ -20,10 +20,15 @@ yarn test
 `yarn lint` runs Oxlint on the TypeScript source, root declaration file, CommonJS
 tests, TypeScript type tests, and release scripts in `.github/scripts`. The rules
 in `.oxlintrc.json` apply locally and in CI, and lint warnings fail the check.
+Oxlint rejects undefined variables in CommonJS files. If a new test uses browser
+globals through jsdom or Playwright, add it to the browser override in `.oxlintrc.json`.
 `yarn format:check` checks those files with Prettier. Run `yarn format` to apply the
 formatting. `yarn test` builds the TypeScript package and runs the Node.js test
 suite with coverage thresholds. It also type-checks every `.ts` file directly in
 `test-typings/`. Name new type tests `*.types.ts` to match the existing files.
+For negative type tests, use `@ts-expect-error` with a description of the expected
+error. Oxlint rejects `@ts-ignore`, `@ts-nocheck`, and bare `@ts-expect-error` directives.
+
 Component tests live in
 [test/component.test.cjs](test/component.test.cjs).
 Run `yarn test:peer-compatibility` for the packed-package compatibility check,
@@ -31,6 +36,17 @@ which downloads peer dependencies from the npm registry.
 
 Run `yarn playwright install --only-shell chromium` once, then use
 `yarn test:browser` to exercise cropping under Trusted Types enforcement.
+
+## Publish the documentation
+
+The **Documentation** workflow builds the VitePress site on pull requests and
+pushes to `master` that change `docs/` or the workflow. It skips deployment
+until GitHub Pages uses GitHub Actions as its publishing source.
+
+1. In the repository, open **Settings → Pages**. Under **Build and deployment**,
+   set **Source** to **GitHub Actions**.
+2. Open **Actions → Documentation → Run workflow**, select `master`, and click
+   **Run workflow** to publish the current docs without another push.
 
 ## Package a release
 

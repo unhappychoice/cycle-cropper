@@ -1,2 +1,3 @@
 dist/
 .fusebox/
+docs/.vitepress/cache/
