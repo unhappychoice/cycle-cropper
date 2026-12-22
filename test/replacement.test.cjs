@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { finishLoading, mountImage, unmountImage } = require("./image-lifecycle.cjs");
 const { setImmediate, setTimeout } = require("node:timers/promises");
-const { createCanvas } = require("@napi-rs/canvas");
+const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { trackExportCanvases, decodePixels } = require("./export-canvas.cjs");
 const { JSDOM } = require("jsdom");
 const { installDOMGlobals } = require("./dom-globals.cjs");
@@ -224,7 +224,7 @@ test("disabling cancels the drag and lets a new finger resize without zooming", 
     const moves = [];
     sinks.cropMove$.addListener({ next: event => moves.push(event.detail.action) });
 
-    finishLoading(window, cropper, 320);
+    finishLoading(cropper, 320, 240);
     cropper.setCropBoxData({ left: 20, top: 10, width: 100, height: 80 });
     pointer(cropper.face, "pointerdown", 1, 50);
     pointer(document, "pointermove", 1, 60);
@@ -245,7 +245,7 @@ test("disabling removes the temporary modal overlay before a crop is drawn", t =
     const { window, sinks, currentCropper } = setup(t, undefined, { initialImage: "first.png" });
     t.after(sinks.dispose);
     const cropper = currentCropper();
-    finishLoading(window, cropper, 320);
+    finishLoading(cropper, 320, 240);
     touchPointer(window)(cropper.dragBox, "pointerdown", 1, 50);
     assert.ok(cropper.dragBox.classList.contains("cropper-modal"));
 
@@ -441,20 +441,21 @@ test("uses the latest cross-origin image in previews after an early same-size re
     }
 });
 
-test("waits for a same-size replacement before exporting the original crop", async t => {
+function setupPixelExport(t) {
     const firstURL = "https://example.test/first.png";
     const secondURL = "https://example.test/second.png";
     const export$ = Stream.never();
     const ready = t.mock.fn();
-    const { window, element, sinks, currentCropper } = setup(t, export$, { initialImage: firstURL, ready });
+    const { window, element, image$, sinks, currentCropper } = setup(t, export$, {
+        initialImage: firstURL,
+        checkCrossOrigin: false,
+        ready
+    });
     t.after(() => sinks.dispose());
     const cropper = currentCropper();
     finishLoading(cropper, 320, 240);
     assert.equal(ready.mock.callCount(), 1);
     cropper.crop().setData({ x: 20, y: 30, width: 40, height: 50 });
-    const cropBox = cropper.getCropBoxData();
-    const clone = cropper.image;
-
     const first = createCanvas(320, 240);
     const second = createCanvas(320, 240);
     first.getContext("2d").fillRect(0, 0, 320, 240);
@@ -462,15 +463,17 @@ test("waits for a same-size replacement before exporting the original crop", asy
     context.fillStyle = "#00ff00";
     context.fillRect(20, 30, 40, 50);
 
-    // Model a pending browser request that can still draw the previous decoded image.
-    let currentSrc = firstURL;
-    let complete = true;
-    Object.defineProperties(clone, {
-        currentSrc: { get: () => currentSrc },
-        complete: { get: () => complete },
-        naturalWidth: { value: 320 }
-    });
-    trackExportCanvases(t, window, clone, image => (image.currentSrc === firstURL ? first : second));
+    const captures = [];
+    trackExportCanvases(
+        t,
+        window,
+        () => cropper.image,
+        image => {
+            const currentSrc = image.currentSrc || image.src;
+            captures.push(currentSrc);
+            return currentSrc === firstURL ? first : second;
+        }
+    );
     const results = [];
     sinks.exportResult$.addListener({ next: result => results.push(result) });
     const requestExport = async () => {
@@ -480,6 +483,63 @@ test("waits for a same-size replacement before exporting the original crop", asy
         return results.pop();
     };
 
+    return { window, element, image$, sinks, cropper, ready, firstURL, secondURL, captures, requestExport };
+}
+
+async function assertGreenCrop(result) {
+    assert.equal(result.ok, true);
+    const pixels = await decodePixels(result.blob, 40, 50);
+    assert.deepEqual(Buffer.from(pixels), Buffer.alloc(40 * 50 * 4, Buffer.from([0, 255, 0, 255])));
+}
+
+for (const entryPoint of ["image$", "replace() in a crop listener"]) {
+    test(`blocks PNG capture while a replacement via ${entryPoint} is queued`, async t => {
+        const { image$, sinks, cropper, secondURL, captures, requestExport } = setupPixelExport(t);
+        let pending;
+        if (entryPoint === "image$") {
+            image$.shamefullySendNext(secondURL);
+            pending = requestExport();
+        } else {
+            sinks.crop$.take(1).addListener({
+                next() {
+                    cropper.replace(secondURL);
+                    pending = requestExport();
+                }
+            });
+            cropper.setData({ x: 21 });
+        }
+
+        assert.deepEqual(await pending, { ok: false, reason: "not-ready" });
+        assert.deepEqual(captures, []);
+        finishLoading(cropper, 320, 240);
+        cropper.crop().setData({ x: 20, y: 30, width: 40, height: 50 });
+        await assertGreenCrop(await requestExport());
+        assert.deepEqual(captures, [secondURL]);
+    });
+}
+
+test("allows exports after a queued replacement is superseded by the current image", async t => {
+    const { image$, firstURL, secondURL, captures, requestExport } = setupPixelExport(t);
+    image$.shamefullySendNext(secondURL);
+    image$.shamefullySendNext(firstURL);
+    await Promise.resolve();
+    assert.equal((await requestExport()).ok, true);
+    assert.deepEqual(captures, [firstURL]);
+});
+
+test("waits for a same-size replacement before exporting the original crop", async t => {
+    const { window, element, cropper, ready, firstURL, secondURL, requestExport } = setupPixelExport(t);
+    const cropBox = cropper.getCropBoxData();
+    const clone = cropper.image;
+
+    // Model a pending browser request that can still draw the previous decoded image.
+    let currentSrc = firstURL;
+    let complete = true;
+    Object.defineProperties(clone, {
+        currentSrc: { get: () => currentSrc },
+        complete: { get: () => complete },
+        naturalWidth: { value: 320 }
+    });
     const original = await requestExport();
     assert.equal(original.ok, true);
     const originalPixels = await decodePixels(original.blob, 40, 50);
@@ -498,10 +558,8 @@ test("waits for a same-size replacement before exporting the original crop", asy
 
     assert.deepEqual(cropper.getCropBoxData(), cropBox);
     const result = await requestExport();
-    assert.equal(result.ok, true);
     assert.equal(ready.mock.callCount(), 1);
-    const pixels = await decodePixels(result.blob, 40, 50);
-    assert.deepEqual(Buffer.from(pixels), Buffer.alloc(40 * 50 * 4, Buffer.from([0, 255, 0, 255])));
+    await assertGreenCrop(result);
 });
 
 test("reports only the current same-size failure and retries its URL", async t => {
@@ -1311,7 +1369,7 @@ Object.entries(firstDragReplacements).forEach(([entryPoint, requestReplacement])
 
 test("reports a malformed first streamed JPEG once and readies the fallback emitted by the error callback", async t => {
     const ready = t.mock.fn();
-    const { window, image$, sinks, currentCropper, error } = setup(t, undefined, { checkOrientation: true, ready });
+    const { image$, sinks, currentCropper, error } = setup(t, undefined, { checkOrientation: true, ready });
     t.after(() => sinks.dispose());
     const fallback = createCanvas(320, 240).toDataURL();
     error.mock.mockImplementationOnce(() => image$.shamefullySendNext(fallback));
@@ -1325,7 +1383,7 @@ test("reports a malformed first streamed JPEG once and readies the fallback emit
     await Promise.resolve();
     const cropper = currentCropper();
     assert.equal(cropper.image.src, fallback);
-    finishLoading(window, cropper, 320);
+    finishLoading(cropper, 320, 240);
     assert.equal(ready.mock.callCount(), 1);
     assert.equal(error.mock.callCount(), 1);
 });
@@ -1946,7 +2004,7 @@ test("keeps a new aspect ratio through movement and release of a dragStart face 
         offsetHeight: { value: 240 }
     });
     const cropper = currentCropper();
-    finishLoading(window, cropper, 320);
+    finishLoading(cropper, 320, 240);
     const pointer = (target, type, clientX) =>
         target.dispatchEvent(new window.PointerEvent(type, { bubbles: true, clientX, clientY: 100, pointerId: 1 }));
     const ratios = [];

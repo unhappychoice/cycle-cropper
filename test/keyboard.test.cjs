@@ -183,7 +183,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     const remounted = document.querySelectorAll(".cropper-keyboard-control")[2];
     assert.notEqual(remounted, third);
     assertInstructions(remounted, enter, resize);
-    decode(croppers[2]);
+    finishLoading(croppers[2], 320, 240);
     remounted.focus();
     assert.equal(key(remounted, "ArrowLeft"), false);
     assert.equal(key(remounted, "ArrowDown", shift), true);

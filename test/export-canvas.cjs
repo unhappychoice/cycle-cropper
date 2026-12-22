@@ -12,7 +12,7 @@ function trackExportCanvases(t, window, element, resolveSource) {
         const drawImage = context.drawImage.bind(context);
         context.drawImage = (image, ...rectangle) => {
             if (allocations.includes(image)) return drawImage(image, ...rectangle);
-            assert.equal(image, element);
+            assert.equal(image, typeof element === "function" ? element() : element);
             return drawImage(resolveSource(image), ...rectangle);
         };
         canvas.toBlob = (callback, type) => {
