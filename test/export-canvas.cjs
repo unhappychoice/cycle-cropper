@@ -1,6 +1,7 @@
-const { createCanvas } = require("@napi-rs/canvas");
+const assert = require("node:assert/strict");
+const { createCanvas, loadImage } = require("@napi-rs/canvas");
 
-function trackExportCanvases(t, window, element, source) {
+function trackExportCanvases(t, window, element, resolveSource) {
     const allocations = [];
     const createElement = window.document.createElement.bind(window.document);
     t.mock.method(window.document, "createElement", (tag, ...args) => {
@@ -9,11 +10,27 @@ function trackExportCanvases(t, window, element, source) {
         allocations.push(canvas);
         const context = canvas.getContext("2d");
         const drawImage = context.drawImage.bind(context);
-        context.drawImage = (image, ...rectangle) => drawImage(image === element ? source : image, ...rectangle);
-        canvas.toBlob = (callback, type) => callback(new Blob([canvas.toBuffer(type)], { type }));
+        context.drawImage = (image, ...rectangle) => {
+            if (allocations.includes(image)) return drawImage(image, ...rectangle);
+            assert.equal(image, element);
+            return drawImage(resolveSource(image), ...rectangle);
+        };
+        canvas.toBlob = (callback, type) => {
+            assert.equal(type, "image/png");
+            callback(new Blob([canvas.toBuffer(type)], { type }));
+        };
         return canvas;
     });
     return allocations;
 }
 
-module.exports = { trackExportCanvases };
+async function decodePixels(input, width, height) {
+    const buffer = Buffer.isBuffer(input) ? input : Buffer.from(await input.arrayBuffer());
+    const png = await loadImage(buffer);
+    assert.deepEqual([png.width, png.height], [width, height]);
+    const decoded = createCanvas(width, height).getContext("2d");
+    decoded.drawImage(png, 0, 0);
+    return decoded.getImageData(0, 0, width, height).data;
+}
+
+module.exports = { trackExportCanvases, decodePixels };
