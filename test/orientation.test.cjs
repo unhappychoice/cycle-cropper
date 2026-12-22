@@ -42,6 +42,40 @@ const comments = Buffer.concat([
 const app1 = Buffer.from("e100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex");
 const startOfScan = Buffer.from([0xda]);
 
+test("reuses a full JPEG chunk for correction without allocating or copying the payload", async t => {
+    const jpeg = new Uint8Array(8 * 1024 * 1024);
+    jpeg.set([0xff, 0xd8, 0xff, ...app1.subarray(0, -2)]);
+    jpeg.set([0xff, 0xd9], jpeg.length - 2);
+    mockJpegResponse(t, [jpeg]);
+    const set = t.mock.method(Uint8Array.prototype, "set");
+    const arrays = t.mock.method(globalThis, "Uint8Array");
+
+    const result = await new Promise(resolve => requestOrientation("photo.jpg", "omit", resolve));
+
+    assert.equal(result.orientation, 6);
+    assert.ok(arrays.mock.calls.every(call => call.result.byteLength < jpeg.byteLength));
+    assert.ok(set.mock.calls.every(call => call.arguments[0].length < jpeg.byteLength));
+    assert.ok(result.buffer === jpeg.buffer);
+});
+
+for (const [description, createChunk] of [
+    ["an offset view", size => new Uint8Array(size + 2).subarray(1, -1)],
+    ["a shared buffer", size => new Uint8Array(new SharedArrayBuffer(size))],
+    ["a resizable buffer", size => new Uint8Array(new ArrayBuffer(size, { maxByteLength: size * 2 }))]
+]) {
+    test(`isolates a JPEG received in ${description} before correction`, async t => {
+        const jpeg = Uint8Array.of(0xff, 0xd8, 0xff, ...app1);
+        const chunk = createChunk(jpeg.length);
+        chunk.set(jpeg);
+        mockJpegResponse(t, [chunk]);
+
+        const result = await new Promise(resolve => requestOrientation("photo.jpg", "omit", resolve));
+
+        assert.notEqual(result.buffer, chunk.buffer);
+        assert.deepEqual(result.buffer, jpeg.buffer);
+    });
+}
+
 for (const [description, split] of [
     ["in the first nonempty chunk", 0],
     ["across chunks", 3]
