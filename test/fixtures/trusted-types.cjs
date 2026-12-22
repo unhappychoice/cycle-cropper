@@ -8,7 +8,13 @@ const image = color =>
         `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${color}"/></svg>`
     )}`;
 
-window.mountCropper = (preview, keyboard = false, container = "#app", initialImage = image("red")) => {
+window.mountCropper = (
+    preview,
+    keyboard = false,
+    container = "#app",
+    checkOrientation = Boolean(preview),
+    initialImage = image("red")
+) => {
     const image$ = Stream.never();
     const export$ = Stream.never();
     const original = document.querySelector("#preview button");
@@ -29,7 +35,7 @@ window.mountCropper = (preview, keyboard = false, container = "#app", initialIma
                 props$: Stream.of({
                     preview,
                     checkCrossOrigin: true,
-                    checkOrientation: Boolean(preview),
+                    checkOrientation,
                     aspectRatio: keyboard ? 1 : undefined,
                     autoCrop: !keyboard,
                     ready: () => readyCount++,

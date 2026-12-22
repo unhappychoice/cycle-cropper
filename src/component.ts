@@ -51,40 +51,13 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
         .map(requests$ => (isDisposed() ? Stream.empty<ExportResult>() : flattenConcurrently(requests$)))
         .flatten();
 
-    const disconnectAspectRatio =
-        sources.aspectRatio$ && connectAspectRatio(state$.filter(currentState), sources.aspectRatio$);
     state$.addListener({});
 
     const dispose = () => {
         if (isDisposed()) return;
         disposeModel();
-        disconnectAspectRatio?.();
         disposed$.shamefullySendNext();
     };
 
     return { DOM: vdom$, cropper$, crop$, cropEnd$, cropMove$, cropStart$, zoom$, exportResult$, dispose };
-};
-
-const connectAspectRatio = (state$: Stream<State>, aspectRatio$: Stream<number>): (() => void) => {
-    let state: State | undefined;
-    let latestRatio: number | undefined;
-
-    const ratioSubscription = aspectRatio$.subscribe({
-        next: selection => {
-            const ratio = Math.max(0, selection) || NaN;
-            latestRatio = ratio;
-            state?.setAspectRatio(ratio);
-        }
-    });
-    const mountSubscription = state$.subscribe({
-        next: mounted => {
-            state = mounted;
-            if (latestRatio !== undefined) mounted.setAspectRatio(latestRatio);
-        }
-    });
-
-    return () => {
-        ratioSubscription.unsubscribe();
-        mountSubscription.unsubscribe();
-    };
 };
