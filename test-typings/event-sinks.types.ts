@@ -158,6 +158,8 @@ export const errorDetail: ErrorDetail = new Error("Image loading failed");
 
 export const lifecycleProps: Props = {
     ready(event) {
+        // @ts-expect-error Cropper options are not properties of the source image.
+        this.autoCropArea?.toFixed();
         event satisfies CustomEvent;
         const detail: null = event.detail;
         // @ts-expect-error The ready event has no crop dimensions.
@@ -171,12 +173,16 @@ export const lifecycleProps: Props = {
         // @ts-expect-error The cropped canvas can be unavailable.
         event.currentTarget?.cropper?.getCroppedCanvas().width.toFixed();
         return [
+            this.src,
+            this.naturalWidth,
             detail,
             event.currentTarget?.cropper?.getCropBoxData().width?.toFixed(),
             event.currentTarget?.cropper?.getCroppedCanvas()?.width
         ];
     },
     error(event) {
+        // @ts-expect-error Cropper options are not properties of the source image.
+        this.autoCropArea?.toFixed();
         // @ts-expect-error Native image errors have no detail.
         void event.detail;
         // @ts-expect-error Native image errors cannot be initialized as custom events.
@@ -193,6 +199,8 @@ export const lifecycleProps: Props = {
         // @ts-expect-error The cropped canvas can be unavailable.
         event.currentTarget?.cropper?.getCroppedCanvas().width.toFixed();
         return [
+            this.src,
+            this.naturalWidth,
             event.currentTarget?.cropper?.getCropBoxData().width?.toFixed(),
             event.currentTarget?.cropper?.getCroppedCanvas()?.width
         ];

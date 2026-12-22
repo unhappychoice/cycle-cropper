@@ -49,15 +49,23 @@ for (const [first, last, disabled] of [
         moveCropBox(covered);
         moveCropBox(covered);
         assert.equal(covered.previews, hiddenPreviews);
-        mounted[0].cropper.replace("/updated.png", true);
+        covered.element.referrerPolicy = "no-referrer";
+        covered.replace("/updated.png", true);
         assert.equal(visibleImage.style.transform, visibleTransform);
         assert.equal(visibleImage.src, "https://example.test/image-1.png");
 
+        const restoredPolicies = [];
+        const { set } = Object.getOwnPropertyDescriptor(window.HTMLImageElement.prototype, "src");
+        t.mock.setter(window.HTMLImageElement.prototype, "src", function (url) {
+            if (this === mounted[0].image) restoredPolicies.push(this.referrerPolicy);
+            set.call(this, url);
+        });
         if (disabled) {
             covered.setCropBoxData({ width: 100, height: 75 });
             covered.disable();
         }
         assert.doesNotThrow(() => mounted[first].sinks.dispose());
+        assert.deepEqual(restoredPolicies, last === 0 ? ["no-referrer"] : []);
         assert.deepEqual(mounted[first].cropper.previews, []);
         const remaining = mounted[last];
         const previews = remaining.cropper.previews;
