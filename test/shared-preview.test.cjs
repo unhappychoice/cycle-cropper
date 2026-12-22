@@ -1,8 +1,10 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { attachPreviews } = require("../dist/cropper-preview");
 const { JSDOM } = require("jsdom");
+const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
-const { mountImage } = require("./image-lifecycle.cjs");
+const { finishLoading, mountImage } = require("./image-lifecycle.cjs");
 
 for (const [first, last, disabled] of [
     [0, 1],
@@ -16,14 +18,7 @@ for (const [first, last, disabled] of [
             { url: "https://example.test/", pretendToBeVisual: true }
         );
         const { document } = window;
-        const { CustomEvent } = globalThis;
-        Object.assign(globalThis, { window, document, CustomEvent: window.CustomEvent });
-        t.after(() => {
-            delete globalThis.window;
-            delete globalThis.document;
-            globalThis.CustomEvent = CustomEvent;
-            window.close();
-        });
+        installDOMGlobals(t, window, "CustomEvent");
 
         const preview = document.querySelector(".preview");
         if (first === 0) preview.setAttribute("style", "width: 100px; height: 80px; overflow: hidden");
@@ -39,10 +34,7 @@ for (const [first, last, disabled] of [
             });
             mountImage(sinks, element);
             const { cropper } = element;
-            cropper.image.dispatchEvent(new window.Event("load"));
-            cropper.sizingImage.width = 320;
-            cropper.sizingImage.height = 240;
-            cropper.sizingImage.dispatchEvent(new window.Event("load"));
+            finishLoading(cropper, 320, 240);
             assert.equal(cropper.ready, true);
             assert.deepEqual(cropper.previews, [preview]);
             return { cropper, sinks, image: preview.firstElementChild, previews: cropper.previews };
@@ -97,3 +89,107 @@ function moveCropBox(cropper) {
     const { left } = cropper.getCropBoxData();
     cropper.setCropBoxData({ left: left - 5 });
 }
+
+test("releasing a covered attachment twice leaves the active preview intact", () => {
+    const { document } = new JSDOM('<div style="width: 100px"><button>Original</button></div>').window;
+    const preview = document.querySelector("div");
+    const original = preview.firstChild;
+    const covered = attach(preview, 0);
+    const visible = attach(preview, 1);
+    const active = visible.active;
+    const image = preview.firstChild;
+
+    covered.release();
+    covered.release();
+    assert.deepEqual(covered.active, []);
+    assert.equal(visible.active, active);
+    assert.deepEqual(active, [preview]);
+    assert.equal(preview.firstChild, image);
+
+    visible.release();
+    visible.release();
+    assert.deepEqual(visible.active, []);
+    assert.equal(preview.firstChild, original);
+    assert.equal(preview.getAttribute("style"), "width: 100px");
+    assert.equal(preview.cropperPreview, undefined);
+});
+
+function attach(preview, index) {
+    const owner = { viewBoxImage: { src: `/image-${index}.png` }, preview() {} };
+    return attachPreviews([preview], owner, () => preview.ownerDocument.createElement("img"));
+}
+
+test("removes active owners in reverse mount order without searching the preview stack", t => {
+    const { document } = new JSDOM("<div>Original</div>").window;
+    const preview = document.querySelector("div");
+    const handles = Array.from({ length: 10 }, (_, index) => attach(preview, index));
+
+    const original = Array.prototype.findIndex;
+    const findIndex = t.mock.fn(original);
+    try {
+        Array.prototype.findIndex = findIndex;
+        handles.reverse().forEach(handle => handle.release());
+    } finally {
+        Array.prototype.findIndex = original;
+    }
+    assert.equal(findIndex.mock.callCount(), 0);
+    assert.equal(preview.textContent, "Original");
+});
+
+test("removes covered owners without searching or shifting attachments", t => {
+    const { document } = new JSDOM('<div style="width: 100px"><button>Original</button></div>').window;
+    const preview = document.querySelector("div");
+    const original = preview.firstChild;
+    const covered = Array.from({ length: 10 }, (_, index) => attach(preview, index)).reverse();
+    const visible = attach(preview, covered.length);
+    const active = visible.active;
+    const image = preview.firstChild;
+    preview.setAttribute("style", "width: 50px");
+
+    const { findIndex, splice } = Array.prototype;
+    const search = t.mock.fn(findIndex);
+    const remove = t.mock.fn(splice);
+    try {
+        Array.prototype.findIndex = search;
+        Array.prototype.splice = remove;
+        covered.forEach(handle => {
+            handle.release();
+            assert.equal(visible.active, active);
+            assert.equal(preview.firstChild, image);
+            assert.equal(preview.getAttribute("style"), "width: 50px");
+        });
+    } finally {
+        Array.prototype.splice = splice;
+        Array.prototype.findIndex = findIndex;
+    }
+    assert.equal(search.mock.callCount(), 0);
+    assert.equal(remove.mock.callCount(), 0);
+
+    visible.release();
+    assert.equal(preview.firstChild, original);
+    assert.equal(preview.getAttribute("style"), "width: 100px");
+    assert.equal(preview.cropperPreview, undefined);
+});
+
+test("resumes the nearest remaining owner after removing middle attachments", () => {
+    const { document } = new JSDOM("<div>Original</div>").window;
+    const preview = document.querySelector("div");
+    const first = attach(preview, 0);
+    const image = preview.firstChild;
+    preview.setAttribute("style", "width: 75px");
+    const second = attach(preview, 1);
+    const third = attach(preview, 2);
+    const visible = attach(preview, 3);
+    assert.deepEqual(first.active, []);
+
+    second.release();
+    third.release();
+    visible.release();
+    assert.deepEqual(first.active, [preview]);
+    assert.equal(preview.firstChild, image);
+    assert.equal(preview.getAttribute("style"), "width: 75px");
+
+    first.release();
+    assert.equal(preview.textContent, "Original");
+    assert.equal(preview.getAttribute("style"), null);
+});
