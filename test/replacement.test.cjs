@@ -2787,8 +2787,20 @@ for (const [crossOrigin, query, credentials] of [
     });
 }
 
+test("loads the original JPEG when the EXIF response has no body", async t => {
+    const { cropper, error, finishImageLoad, ready, requests } = setupOrientationRequests(t);
+    requests[0].respond(null, { status: 204, headers: { "content-type": "image/jpeg" } });
+    await setImmediate();
+
+    assert.equal(new URL(cropper.image.src).pathname, "/initial.jpg");
+    finishImageLoad();
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(error.mock.callCount(), 0);
+});
+
 for (const { url, status, contentType, rotation } of [
     { url: "blob:null/oriented", status: 200, rotation: 90 },
+    { url: "https://example.test/oriented.jpg", status: 200, rotation: undefined },
     { url: "https://example.test/oriented.jpg", status: 200, contentType: "image/jpeg", rotation: 90 },
     { url: "https://example.test/oriented.jpg", status: 403, contentType: "image/jpeg", rotation: undefined },
     { url: "https://example.test/oriented.jpg", status: 404, contentType: "image/jpeg", rotation: undefined },
