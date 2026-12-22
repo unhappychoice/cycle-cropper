@@ -284,3 +284,47 @@ async function verifyInlineJpegReplacements(page) {
         }
     }
 }
+
+test("global image sizing preserves crop pixels and the original image budget", { timeout: 30000 }, async t => {
+    const { browser, url } = await startBrowser(t);
+    const page = await browser.newPage();
+    await page.goto(url);
+    await page.addStyleTag({ content: "body > img { width: 400px !important; height: auto !important; }" });
+    await page.evaluate(() => window.mountCropper());
+    await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+
+    const exportImage = async (canvas, type, count) => {
+        await page.evaluate(src => window.cropperTest.replaceImage(src, false), canvas.toDataURL(type));
+        await page.waitForFunction(count => window.cropperTest.readyCount() === count, count);
+        await page.evaluate(() => window.cropperTest.exportPNG());
+        await page.waitForFunction(() => window.cropperTest.result());
+        assert.equal(await page.locator("body > img").count(), 0);
+    };
+
+    const source = createCanvas(800, 600);
+    const context = source.getContext("2d");
+    context.fillStyle = "red";
+    context.fillRect(0, 0, 400, 600);
+    context.fillStyle = "blue";
+    context.fillRect(400, 0, 400, 600);
+    await exportImage(source, "image/png", 2);
+    const geometry = await page.evaluate(() => {
+        const { naturalWidth, naturalHeight } = window.cropperTest.imageData();
+        return [naturalWidth, naturalHeight];
+    });
+    assert.deepEqual(geometry, [800, 600]);
+    const pixels = await page.evaluate(async () => {
+        const image = await createImageBitmap(window.cropperTest.result().blob);
+        const context = document.createElement("canvas").getContext("2d");
+        context.drawImage(image, 0, 0, 2, 1);
+        image.close();
+        return Array.from(context.getImageData(0, 0, 2, 1).data);
+    });
+    assert.deepEqual(pixels, [255, 0, 0, 255, 0, 0, 255, 255]);
+
+    await exportImage(createCanvas(4000, 3000), "image/jpeg", 3);
+    assert.deepEqual(await page.evaluate(() => window.cropperTest.result()), {
+        ok: false,
+        reason: "pixel-budget-exceeded"
+    });
+});
