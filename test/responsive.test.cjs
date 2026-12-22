@@ -1,12 +1,15 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { JSDOM } = require("jsdom");
+const { installDOMGlobals } = require("./dom-globals.cjs");
+const { finishLoading } = require("./image-lifecycle.cjs");
 
 function mountCropper(t, size, options) {
     const { window } = new JSDOM('<div><img src="/image.png"></div>', { url: "https://example.test/" });
     const { document } = window;
-    const { CustomEvent } = globalThis;
-    Object.assign(globalThis, { window, document, CustomEvent: window.CustomEvent });
+    let cropper;
+    t.after(() => cropper?.destroy());
+    installDOMGlobals(t, window, "CustomEvent");
 
     const { DOMCropper } = require("../dist/dom-cropper");
     const element = document.querySelector("img");
@@ -15,23 +18,13 @@ function mountCropper(t, size, options) {
         offsetHeight: { configurable: true, get: () => size.height }
     });
 
-    const cropper = new DOMCropper(element, {
+    cropper = new DOMCropper(element, {
         responsive: true,
         restore: true,
         checkOrientation: false,
         ...options
     });
-    t.after(() => {
-        cropper.destroy();
-        delete globalThis.window;
-        delete globalThis.document;
-        globalThis.CustomEvent = CustomEvent;
-        window.close();
-    });
-    cropper.image.dispatchEvent(new window.Event("load"));
-    cropper.sizingImage.width = 320;
-    cropper.sizingImage.height = 240;
-    cropper.sizingImage.dispatchEvent(new window.Event("load"));
+    finishLoading(cropper, 320, 240);
     assert.equal(cropper.ready, true);
     return { cropper, resize: () => window.dispatchEvent(new window.Event("resize")) };
 }
@@ -78,16 +71,33 @@ test("renders on window resize only when the effective container size changes", 
     assert.deepEqual(cropper.getCropBoxData(), { left: 50, top: 75, width: 100, height: 100 });
     assert.deepEqual(cropper.getData(), selection);
 
-    size.height = 300;
     cropper.disable();
+    size.height = 300;
     resize();
     assert.equal(render.mock.callCount(), 1);
 
     cropper.enable();
-    cropper.options.restore = false;
-    resize();
     assert.equal(render.mock.callCount(), 2);
     assert.deepEqual(cropper.getContainerData(), { width: 250, height: 300 });
+    assert.deepEqual(cropper.getData(), selection);
+
+    cropper.disable();
+    cropper.enable();
+    assert.equal(render.mock.callCount(), 2);
+});
+
+test("keeps the original dimensions on enable when responsive is false", t => {
+    const size = { width: 320, height: 240 };
+    const { cropper, resize } = mountCropper(t, size, { responsive: false });
+    const render = t.mock.method(cropper, "render");
+
+    cropper.disable();
+    size.height = 300;
+    resize();
+    cropper.enable();
+
+    assert.equal(render.mock.callCount(), 0);
+    assert.deepEqual(cropper.getContainerData(), { width: 320, height: 240 });
 });
 
 test("rebuilds usable geometry after a container dimension collapses to zero", t => {

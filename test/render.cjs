@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { JSDOM } = require("jsdom");
+const { JSDOM } = require(process.argv[2]);
 const { default: xs } = require("xstream");
 
 async function main() {
