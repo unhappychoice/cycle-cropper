@@ -31,7 +31,7 @@ export interface CropperRuntime extends Cropper {
     containerData: Cropper.ContainerData;
     cropBoxData: CropBox;
 
-    pointers: Record<number, unknown>;
+    pointers: Record<string, { startX: number; startY: number; endX: number; endY: number }>;
     action: string;
     cropping: boolean;
     cropBoxDragStartData: Cropper.CropBoxData | null;

@@ -119,7 +119,9 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
             while (pendingRatio !== undefined && cropper?.ready && !cropper.disabled) {
                 const ratio = pendingRatio;
                 pendingRatio = undefined;
-                if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
+                if (Object.is(ratio, cropper.options.aspectRatio)) continue;
+                rebaseCropBoxDrag(cropper);
+                cropper.setAspectRatio(ratio);
             }
         } finally {
             eventDepth--;
@@ -193,4 +195,16 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         cropStart$,
         zoom$
     };
+};
+
+const rebaseCropBoxDrag = (cropper: CropperRuntime) => {
+    if (!cropper.cropBoxDragStartData) return;
+    // Cropper.js snapshots the box on the next move and measures displacement from the pointer start.
+    cropper.cropBoxDragStartData = null;
+    const { pointers } = cropper;
+    Object.keys(pointers).forEach(key => {
+        const pointer = pointers[key]!;
+        pointer.startX = pointer.endX;
+        pointer.startY = pointer.endY;
+    });
 };
