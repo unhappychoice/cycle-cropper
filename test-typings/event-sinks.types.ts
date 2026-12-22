@@ -19,6 +19,10 @@ export const defaultOrientationProps: Props = {};
 // @ts-expect-error Omit the optional orientation setting to use its default.
 export const undefinedOrientationProps: Props = { checkOrientation: undefined };
 
+export const legacyZoom: Props = { wheelZoomRation: 0.35, wheelZoomRatio: undefined };
+// @ts-expect-error A defined wheel zoom ratio must be a number.
+export const invalidZoom: Props = { wheelZoomRatio: "0.35" };
+
 export const cropWidth$: Stream<number> = sinks.crop$.map(event => event.detail.width);
 export const cropHeight$: Stream<number> = sinks.crop$.map(event => event.detail.height);
 export const cropEndAction$: Stream<Cropper.Action> = sinks.cropEnd$.map(event => event.detail.action);
