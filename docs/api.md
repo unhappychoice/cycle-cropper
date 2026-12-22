@@ -98,6 +98,19 @@ coordinates and dimensions.
 same cropper instance. Call it once the image is ready to update the canvas
 position or size.
 
+### Cropper instance lifecycle
+
+New subscribers to `cropper$` immediately receive the current instance if one
+is mounted. Replacing the image through `image$` reuses that instance, so
+`cropper$` does not emit again for each URL. Use the `ready` callback in
+`props$` to act on each fully loaded replacement.
+
+Unmounting the image element or calling `cropper.destroy()` clears the current
+instance without emitting `undefined` on `cropper$`. Subscribers wait for the
+next mount. After `destroy()`, emitting another URL alone cannot recreate the
+cropper. Remount the image element to create a new instance with the latest
+nonempty URL from `image$`.
+
 ### PNG export results
 
 Subscribe to `exportResult$` before triggering `export$`. Without an `export$`
@@ -138,3 +151,18 @@ the corresponding sinks to handle those events.
   If both transforms are `false`, Cropper.js skips EXIF handling on mount and on
   image replacement via `image$`, even with `checkOrientation: true`.
 - `wheelZoomRation` is a deprecated alias for `wheelZoomRatio`. The alias applies when `wheelZoomRatio` is omitted or `undefined`.
+
+### Preview targets
+
+Set `preview` in `props$` to a CSS selector, an `HTMLElement`, an `HTMLElement[]`,
+or a `NodeListOf<HTMLElement>`. For example, `preview: ".preview"` uses every
+element with the `preview` class in the source image's document. No target may
+be the source image or one of its ancestors.
+See [preview troubleshooting](troubleshooting.md#why-does-the-cropper-fail-to-appear-when-i-set-preview)
+for an example layout.
+
+Use distinct targets such as `preview: "#avatar-preview"` and
+`preview: "#cover-preview"` to show two crops at once. If several croppers
+share a target, it shows the cropper that attached most recently. Disposing
+that component reveals the previous cropper's current image. When the last
+cropper detaches, the target regains its original child nodes and inline style.

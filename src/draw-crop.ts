@@ -50,7 +50,8 @@ const drawSelection = (
     const directionY = angle === 90 || angle === 180 ? -scaleY : scaleY;
     const x = cropAxis(swap ? crop.y : crop.x, swap ? crop.height : crop.width, image.naturalWidth, directionX, scale);
     const y = cropAxis(swap ? crop.x : crop.y, swap ? crop.width : crop.height, image.naturalHeight, directionY, scale);
-    const transformed = swap || directionX === -1 || directionY === -1;
+    if (!x.size || !y.size) return;
+    const transformed = swap || x.offset !== 0 || y.offset !== 0;
     if (transformed) {
         context.save();
         if (swap) context.transform(0, 1, 1, 0, 0, 0);
@@ -62,14 +63,19 @@ const drawSelection = (
 };
 
 const cropAxis = (position: number, length: number, extent: number, direction: number, scale: number) => {
-    const start = canvasInteger(position);
-    const size = canvasInteger(length);
-    const drawSize = canvasInteger(length * scale);
+    const origin = Math.max(0, position);
+    const start = canvasInteger(origin);
+    const available = Math.min(length, extent - origin);
+    // Cropper.js rounds leading padding separately before the output canvas clips the draw.
+    const padding = canvasInteger(Math.max(0, -position) * scale);
+    const visible = canvasInteger(length * scale) - padding;
+    const size = Math.min(canvasInteger(available), visible);
+    const drawSize = Math.min(canvasInteger(available * scale), visible);
     return {
         start: direction === -1 ? extent - start - size : start,
         size,
         drawSize,
-        offset: direction === -1 ? drawSize : 0
+        offset: padding + (direction === -1 ? drawSize : 0)
     };
 };
 
@@ -86,12 +92,12 @@ const isDirectCrop = (source: NaturalSize, image: CropImage, crop: Cropper.Data)
         // Cropper.js centers its source draw at a half pixel for odd image dimensions.
         naturalWidth % 2 === 0 &&
         naturalHeight % 2 === 0 &&
-        x >= 0 &&
-        y >= 0 &&
         width > 0 &&
         height > 0 &&
-        x + width <= source.naturalWidth &&
-        y + height <= source.naturalHeight
+        x > -width &&
+        y > -height &&
+        x < source.naturalWidth &&
+        y < source.naturalHeight
     );
 };
 

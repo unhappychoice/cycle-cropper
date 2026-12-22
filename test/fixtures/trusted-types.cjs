@@ -8,7 +8,7 @@ const image = color =>
         `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${color}"/></svg>`
     )}`;
 
-window.mountCropper = (preview, keyboard = false, container = "#app") => {
+window.mountCropper = (preview, keyboard = false, container = "#app", checkOrientation = Boolean(preview)) => {
     const image$ = Stream.never();
     const export$ = Stream.never();
     const original = document.querySelector("#preview button");
@@ -28,7 +28,7 @@ window.mountCropper = (preview, keyboard = false, container = "#app") => {
                 image$: image$.startWith(image("red")),
                 props$: Stream.of({
                     preview,
-                    checkOrientation: Boolean(preview),
+                    checkOrientation,
                     aspectRatio: keyboard ? 1 : undefined,
                     autoCrop: !keyboard,
                     ready: () => readyCount++,
@@ -60,12 +60,23 @@ window.mountCropper = (preview, keyboard = false, container = "#app") => {
             };
         },
         crop: () => instance.getData(true),
+        imageData: () => instance.getImageData(),
         exportPNG: () => {
             result = undefined;
             export$.shamefullySendNext(null);
         },
         result: () => result,
         replace: () => image$.shamefullySendNext(image("blue")),
+        replaceOnCrop: () => {
+            sinks.crop$.take(1).addListener({
+                next: () => {
+                    instance.replace(image("blue"));
+                    window.cropperTest.exportPNG();
+                }
+            });
+            instance.move(1, 0);
+        },
+        restoreOriginal: () => image$.shamefullySendNext(image("red")),
         replaceImage: (url, direct) => (direct ? instance.replace(url) : image$.shamefullySendNext(url)),
         replaceSameSize: url => {
             instance.replace(url, true);

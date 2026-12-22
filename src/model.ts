@@ -3,11 +3,9 @@ import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, isReplacementReady } from "./cropper";
 import type { CropperRuntime } from "./cropper-runtime";
 import { Actions } from "./intent";
-import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, Props, Sinks, ZoomEvent } from "./interfaces";
+import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, EventSinks, Props, ZoomEvent } from "./interfaces";
 import { handleCropKey } from "./keyboard";
 import { CropperOptions, toCropperOptions } from "./options";
-
-type EventSinks = Omit<Sinks, "DOM" | "cropper$" | "exportResult$">;
 
 export interface State extends EventSinks {
     cropper: CropperRuntime | undefined;
@@ -23,8 +21,16 @@ export const model = (actions: Actions) => {
     const disposed$ = disposal$.take(1);
     const invalidated$ = Stream.never<typeof invalidated>();
     let disposed = false;
-    // Keep the mounted instance available even if an input error resets the fold.
+    // Keep a failed mount for cleanup, but stop forwarding selections to it.
     let mounted: State | undefined;
+    let inputsFailed = false;
+    let latestRatio: number | undefined;
+    const ratioSubscription = actions.onAspectRatioChanged$?.subscribe({
+        next: selection => {
+            latestRatio = Math.max(0, selection) || NaN;
+            if (!inputsFailed) mounted?.setAspectRatio(latestRatio);
+        }
+    });
     const destroyMounted = () => {
         const previous = mounted;
         mounted = undefined;
@@ -47,7 +53,13 @@ export const model = (actions: Actions) => {
         .startWith(undefined);
     const inputs$ = Stream.combine(image$, mount$);
     const activeInputs$ = Stream.of(inputs$)
-        .map(inputs => (disposed ? Stream.empty() : inputs))
+        .map(inputs => {
+            if (disposed) return Stream.empty();
+            return inputs.replaceError(error => {
+                inputsFailed = true;
+                throw error;
+            });
+        })
         .flatten()
         .endWhen(disposed$);
     const updates$ = Stream.merge(
@@ -77,7 +89,11 @@ export const model = (actions: Actions) => {
                     mounted = undefined;
                     invalidated$.shamefullySendNext(invalidated);
                 });
-                if (next.cropper) mounted = next;
+                if (next.cropper) {
+                    mounted = next;
+                    inputsFailed = false;
+                    if (latestRatio !== undefined) next.setAspectRatio(latestRatio);
+                }
                 return { state: next, element, hasMounted: hasMounted || element !== undefined };
             },
             { state: createState(), element: undefined as HTMLImageElement | undefined, hasMounted: false }
@@ -95,6 +111,7 @@ export const model = (actions: Actions) => {
         dispose() {
             if (disposed) return;
             disposed = true;
+            ratioSubscription?.unsubscribe();
             disposal$.shamefullySendNext();
             destroyMounted();
         }
@@ -119,7 +136,9 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
             while (pendingRatio !== undefined && cropper?.ready && !cropper.disabled) {
                 const ratio = pendingRatio;
                 pendingRatio = undefined;
-                if (!Object.is(ratio, cropper.options.aspectRatio)) cropper.setAspectRatio(ratio);
+                if (Object.is(ratio, cropper.options.aspectRatio)) continue;
+                rebaseCropBoxDrag(cropper);
+                cropper.setAspectRatio(ratio);
             }
         } finally {
             eventDepth--;
@@ -193,4 +212,16 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         cropStart$,
         zoom$
     };
+};
+
+const rebaseCropBoxDrag = (cropper: CropperRuntime) => {
+    if (!cropper.cropBoxDragStartData) return;
+    // Cropper.js snapshots the box on the next move and measures displacement from the pointer start.
+    cropper.cropBoxDragStartData = null;
+    const { pointers } = cropper;
+    Object.keys(pointers).forEach(key => {
+        const pointer = pointers[key]!;
+        pointer.startX = pointer.endX;
+        pointer.startY = pointer.endY;
+    });
 };

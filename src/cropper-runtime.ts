@@ -8,6 +8,7 @@ type RuntimeMethods = {
 
 export interface CropperRuntime extends RuntimeMethods {
     enable(): this;
+    disable(): this;
 
     element: HTMLImageElement;
     options: Required<Pick<Cropper.Options, "viewMode" | "dragMode" | "aspectRatio" | "initialAspectRatio">> &
@@ -21,11 +22,12 @@ export interface CropperRuntime extends RuntimeMethods {
     reloading: boolean;
 
     url: string;
-    crossOrigin?: string;
+    crossOrigin?: HTMLImageElement["crossOrigin"];
     crossOriginUrl: string;
     image?: HTMLImageElement | null;
     sizingImage?: HTMLImageElement;
     imageData?: Partial<Cropper.ImageData>;
+    initialImageData?: Partial<Cropper.ImageData>;
 
     container: HTMLElement;
     cropper: HTMLElement;
@@ -38,20 +40,20 @@ export interface CropperRuntime extends RuntimeMethods {
     containerData: Cropper.ContainerData;
     cropBoxData: CropBox;
 
-    pointers: Record<number, unknown>;
+    pointers: Record<string, { startX: number; startY: number; endX: number; endY: number }>;
     action: string;
     cropping: boolean;
     cropBoxDragStartData: Cropper.CropBoxData | null;
     cropBoxDragStartAction: string;
 
     load(url: string): void;
-    read(buffer: ArrayBuffer): void;
     clone(): void;
     start(): void;
     stop(): void;
     uncreate(): void;
     bind(): void;
     render(): void;
+    output(): void;
     preview(): void;
 }
 

@@ -12,14 +12,17 @@ export interface Sources {
     keyboard?: boolean;
 }
 
-export interface Sinks {
-    DOM: Stream<VNode>;
-    cropper$: Stream<CropperInstance>;
+export interface EventSinks {
     crop$: Stream<CropEvent>;
     cropEnd$: Stream<CropEndEvent>;
     cropMove$: Stream<CropMoveEvent>;
     cropStart$: Stream<CropStartEvent>;
     zoom$: Stream<ZoomEvent>;
+}
+
+export interface Sinks extends EventSinks {
+    DOM: Stream<VNode>;
+    cropper$: Stream<CropperInstance>;
     exportResult$: Stream<ExportResult>;
 }
 
@@ -38,7 +41,7 @@ type CropperEventTarget = (EventTarget & { cropper: CropperInstance | undefined 
 type ReadyEvent = Omit<CustomEvent<null>, "currentTarget"> & {
     currentTarget: CropperEventTarget;
 };
-type CropperErrorEvent = Omit<Cropper.ErrorEvent, "currentTarget"> & {
+type CropperErrorEvent = (Event | CustomEvent<unknown>) & {
     currentTarget: CropperEventTarget;
 };
 
@@ -75,9 +78,10 @@ export type ExportResult =
 
 type SinkEvents = "crop" | "cropend" | "cropmove" | "cropstart" | "zoom";
 
-export interface Props extends Omit<Cropper.Options, SinkEvents | "ready" | "error"> {
-    ready?(event: ReadyEvent): void;
-    error?(event: CropperErrorEvent): void;
+export interface Props extends Omit<Cropper.Options, SinkEvents | "ready" | "error" | "wheelZoomRatio"> {
+    ready?(this: HTMLImageElement, event: ReadyEvent): void;
+    error?(this: HTMLImageElement, event: CropperErrorEvent): void;
+    wheelZoomRatio?: number | undefined;
     /** @deprecated Misspelled alias of `wheelZoomRatio`, kept for backward compatibility. */
     wheelZoomRation?: number;
 }

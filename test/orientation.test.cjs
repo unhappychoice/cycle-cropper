@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { queryObjects } = require("node:v8");
 const { requestOrientation } = require("../dist/orientation");
+const requestOptions = { credentials: "omit", referrerPolicy: "no-referrer" };
 
 test("keeps bounded live chunks while reading a fragmented JPEG for correction", async t => {
     class Chunk extends Uint8Array {}
@@ -12,9 +13,12 @@ test("keeps bounded live chunks while reading a fragmented JPEG for correction",
     ]);
     const headers = { "content-type": "image/jpeg" };
     const fetch = t.mock.method(globalThis, "fetch", async () => new Response(jpeg, { headers }));
-    const read = () => new Promise(resolve => requestOrientation("https://images.test/photo.jpg", "omit", resolve));
+    const read = () =>
+        new Promise(resolve => requestOrientation("https://images.test/photo.jpg", requestOptions, resolve));
     const contiguous = await read();
-    assert.deepEqual(contiguous, Uint8Array.from(jpeg).buffer);
+    const { credentials, referrerPolicy } = fetch.mock.calls[0].arguments[1];
+    assert.deepEqual({ credentials, referrerPolicy }, requestOptions);
+    assert.deepEqual(contiguous.buffer, Uint8Array.from(jpeg).buffer);
 
     let offset = 0;
     let retained;
@@ -42,6 +46,40 @@ const comments = Buffer.concat([
 const app1 = Buffer.from("e100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex");
 const startOfScan = Buffer.from([0xda]);
 
+test("reuses a full JPEG chunk for correction without allocating or copying the payload", async t => {
+    const jpeg = new Uint8Array(8 * 1024 * 1024);
+    jpeg.set([0xff, 0xd8, 0xff, ...app1.subarray(0, -2)]);
+    jpeg.set([0xff, 0xd9], jpeg.length - 2);
+    mockJpegResponse(t, [jpeg]);
+    const set = t.mock.method(Uint8Array.prototype, "set");
+    const arrays = t.mock.method(globalThis, "Uint8Array");
+
+    const result = await new Promise(resolve => requestOrientation("photo.jpg", "omit", resolve));
+
+    assert.equal(result.orientation, 6);
+    assert.ok(arrays.mock.calls.every(call => call.result.byteLength < jpeg.byteLength));
+    assert.ok(set.mock.calls.every(call => call.arguments[0].length < jpeg.byteLength));
+    assert.ok(result.buffer === jpeg.buffer);
+});
+
+for (const [description, createChunk] of [
+    ["an offset view", size => new Uint8Array(size + 2).subarray(1, -1)],
+    ["a shared buffer", size => new Uint8Array(new SharedArrayBuffer(size))],
+    ["a resizable buffer", size => new Uint8Array(new ArrayBuffer(size, { maxByteLength: size * 2 }))]
+]) {
+    test(`isolates a JPEG received in ${description} before correction`, async t => {
+        const jpeg = Uint8Array.of(0xff, 0xd8, 0xff, ...app1);
+        const chunk = createChunk(jpeg.length);
+        chunk.set(jpeg);
+        mockJpegResponse(t, [chunk]);
+
+        const result = await new Promise(resolve => requestOrientation("photo.jpg", "omit", resolve));
+
+        assert.notEqual(result.buffer, chunk.buffer);
+        assert.deepEqual(result.buffer, jpeg.buffer);
+    });
+}
+
 for (const [description, split] of [
     ["in the first nonempty chunk", 0],
     ["across chunks", 3]
@@ -54,7 +92,7 @@ for (const [description, split] of [
         const set = t.mock.method(Uint8Array.prototype, "set");
         const arrays = t.mock.method(globalThis, "Uint8Array");
 
-        const result = await new Promise(resolve => requestOrientation("photo.jpg", "omit", resolve));
+        const result = await new Promise(resolve => requestOrientation("photo.jpg", requestOptions, resolve));
 
         assert.equal(result, null);
         assert.equal(reader.read.mock.callCount(), 2);
@@ -74,9 +112,9 @@ test("preserves the entire JPEG when the orientation value spans chunks", async 
     assert.ok(split > 0);
     mockJpegResponse(t, [Uint8Array.from(jpeg.subarray(0, split)), jpeg.subarray(split)]);
 
-    const result = await new Promise(resolve => requestOrientation("photo.jpg", "omit", resolve));
+    const result = await new Promise(resolve => requestOrientation("photo.jpg", requestOptions, resolve));
 
-    assert.deepEqual(Buffer.from(result), jpeg);
+    assert.deepEqual(Buffer.from(result.buffer), jpeg);
 });
 
 test("respects both ends of an offset first chunk when reading a split EXIF header", async t => {
@@ -84,9 +122,9 @@ test("respects both ends of an offset first chunk when reading a split EXIF head
     const first = prefix.subarray(1, 4);
     mockJpegResponse(t, [first, app1]);
 
-    const result = await new Promise(resolve => requestOrientation("photo.jpg", "omit", resolve));
+    const result = await new Promise(resolve => requestOrientation("photo.jpg", requestOptions, resolve));
 
-    assert.deepEqual(Buffer.from(result), Buffer.concat([first, app1]));
+    assert.deepEqual(Buffer.from(result.buffer), Buffer.concat([first, app1]));
 });
 
 for (const [name, marker] of [
@@ -106,7 +144,7 @@ for (const [name, marker] of [
                 const { reader, fetch } = mockJpegResponse(t, chunks);
                 const complete = t.mock.fn();
                 const expectedReads = marker === app1 ? chunks.length + 1 : chunks.length;
-                requestOrientation("photo.jpg", "omit", complete);
+                requestOrientation("photo.jpg", requestOptions, complete);
 
                 // Allow stream and parser continuations, but not a microtask per fill byte or segment.
                 for (let turn = 0; turn < 100 && !complete.mock.callCount(); turn++) await Promise.resolve();
@@ -115,7 +153,7 @@ for (const [name, marker] of [
                 assert.equal(reader.releaseLock.mock.callCount(), 1);
                 assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true);
                 const [result] = complete.mock.calls[0].arguments;
-                if (marker === app1) assert.deepEqual(Buffer.from(result), jpeg);
+                if (marker === app1) assert.deepEqual(Buffer.from(result.buffer), jpeg);
                 else assert.equal(result, null);
             });
         }

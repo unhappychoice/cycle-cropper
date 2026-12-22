@@ -14,33 +14,111 @@ const html = `<!doctype html>
 <div id="preview" style="width:100px;height:100px;overflow:hidden">Original <button>Preview</button></div>
 <script src="/app.js"></script>`;
 
-async function startBrowser(t) {
+test("replacement image requests inherit the mounted image referrer policy", { timeout: 30000 }, async t => {
+    const jpeg = createCanvas(32, 24).toBuffer("image/jpeg");
+    const requests = [];
+    const imageOrigin = await listen(t, (request, response) => {
+        requests.push({
+            url: request.url,
+            referrer: request.headers.referer,
+            destination: request.headers["sec-fetch-dest"]
+        });
+        response
+            .writeHead(200, {
+                "Content-Type": "image/jpeg",
+                "Access-Control-Allow-Origin": "*",
+                "Cache-Control": "no-store"
+            })
+            .end(jpeg);
+    });
+    const { browser, url } = await startBrowser(t, { "Referrer-Policy": "unsafe-url" });
+    const appUrl = url + "/cropper";
+    for (const checkOrientation of [true, false]) {
+        for (const policy of ["no-referrer", undefined]) {
+            const page = await browser.newPage();
+            await page.goto(appUrl);
+            await page.evaluate(check => window.mountCropper("#preview", false, undefined, check), checkOrientation);
+            await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+            const path = `/${checkOrientation}-${policy}.jpg`;
+            const imageAssignments = [
+                "source",
+                ...(checkOrientation ? ["preload"] : []),
+                "display",
+                "sizing",
+                "view-box",
+                "preview"
+            ];
+            await page.evaluate(
+                ({ url, policy, imageAssignments }) => {
+                    const source = document.querySelector("#app img.cropper-hidden");
+                    if (policy) source.referrerPolicy = policy;
+                    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+                    // Give each assignment its own URL so image caching cannot hide a request.
+                    Object.defineProperty(HTMLImageElement.prototype, "src", {
+                        ...src,
+                        set(value) {
+                            if (String(value).startsWith(url)) {
+                                const request = new URL(value);
+                                request.searchParams.set("assignment", imageAssignments.shift());
+                                value = request.href;
+                            }
+                            src.set.call(this, value);
+                        }
+                    });
+                    window.cropperTest.replaceImage(url, false);
+                },
+                { url: imageOrigin + path, policy, imageAssignments }
+            );
+            await page.waitForFunction(() => window.cropperTest.readyCount() === 2);
+            await page.waitForFunction(() =>
+                [...document.querySelectorAll(".cropper-canvas img, .cropper-view-box img, #preview img")].every(
+                    image => image.complete && image.naturalWidth > 0
+                )
+            );
+            const received = requests.filter(request => request.url.startsWith(path));
+            const assignmentIds = received
+                .filter(request => request.destination === "image")
+                .map(request => new URL(request.url, imageOrigin).searchParams.get("assignment"));
+            assert.deepEqual([...new Set(assignmentIds)].sort(), imageAssignments.sort());
+            assert.equal(received.filter(request => request.destination === "empty").length, Number(checkOrientation));
+            received.forEach(({ url, referrer }) => assert.equal(referrer, policy ? undefined : appUrl, url));
+            await page.close();
+        }
+    }
+});
+
+async function startBrowser(
+    t,
+    headers = {
+        "Content-Security-Policy": "require-trusted-types-for 'script'; trusted-types 'none'"
+    }
+) {
     const { outputFiles } = await build({
         entryPoints: [join(__dirname, "fixtures/trusted-types.cjs")],
         bundle: true,
         write: false
     });
     const css = readFileSync(require.resolve("cropperjs/dist/cropper.css"));
-    const server = createServer((request, response) => {
+    const url = await listen(t, (request, response) => {
         if (request.url === "/app.js") {
             response.writeHead(200, { "Content-Type": "application/javascript" }).end(outputFiles[0].contents);
         } else if (request.url === "/cropper.css") {
             response.writeHead(200, { "Content-Type": "text/css" }).end(css);
         } else {
-            response
-                .writeHead(200, {
-                    "Content-Type": "text/html",
-                    "Content-Security-Policy": "require-trusted-types-for 'script'; trusted-types 'none'"
-                })
-                .end(html);
+            response.writeHead(200, { "Content-Type": "text/html", ...headers }).end(html);
         }
     });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    return { browser, url };
+}
+
+async function listen(t, handler) {
+    const server = createServer(handler);
     server.listen(0, "127.0.0.1");
     t.after(() => server.close());
     await once(server, "listening");
-    const browser = await chromium.launch();
-    t.after(() => browser.close());
-    return { browser, url: `http://127.0.0.1:${server.address().port}` };
+    return `http://127.0.0.1:${server.address().port}`;
 }
 
 test("mounts, exports, replaces and restores previews with Trusted Types enforced", { timeout: 30000 }, async t => {
@@ -89,6 +167,80 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
         await page.close();
     }
 });
+
+test("keeps a loaded same-size replacement ready after a base URL change", { timeout: 30000 }, async t => {
+    const { browser, url } = await startBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 176, height: 480 } });
+    await page.route("**/editor/one/photo.png", route =>
+        route.fulfill({ contentType: "image/png", body: createCanvas(160, 120).toBuffer("image/png") })
+    );
+    await page.goto(`${url}/editor/one/`);
+    await page.evaluate(() => window.mountCropper(undefined, true));
+    await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+    const sources = await page.locator(".cropper-canvas img").evaluate(async image => {
+        window.cropperTest.replaceSameSize("photo.png");
+        await new Promise(resolve => image.addEventListener("load", resolve, { once: true }));
+        const base = document.createElement("base");
+        base.href = "/editor/two/";
+        document.head.append(base);
+        return [image.currentSrc, image.src];
+    });
+    assert.deepEqual(sources, [`${url}/editor/one/photo.png`, `${url}/editor/two/photo.png`]);
+    await saveWithKeyboard(page);
+    assert.equal(await page.evaluate(() => window.cropperTest.result().blob.type), "image/png");
+});
+
+for (const source of ["image$", "crop listener"]) {
+    test(`blocks PNG capture while a replacement from ${source} is queued`, { timeout: 30000 }, async t => {
+        const { browser, url } = await startBrowser(t);
+        const page = await browser.newPage();
+        await page.goto(url);
+        await page.evaluate(() => window.mountCropper());
+        await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+        const captures = await page.evaluate(source => {
+            const { cropperTest } = window;
+            const prototype = CanvasRenderingContext2D.prototype;
+            const drawImage = prototype.drawImage;
+            let count = 0;
+            prototype.drawImage = function (...args) {
+                count++;
+                return drawImage.apply(this, args);
+            };
+            if (source === "image$") {
+                cropperTest.replace();
+                cropperTest.exportPNG();
+            } else {
+                cropperTest.replaceOnCrop();
+            }
+            prototype.drawImage = drawImage;
+            return count;
+        }, source);
+        await page.waitForFunction(() => window.cropperTest.result());
+        assert.deepEqual(await page.evaluate(() => window.cropperTest.result()), { ok: false, reason: "not-ready" });
+        assert.equal(captures, 0);
+
+        await page.waitForFunction(() => window.cropperTest.readyCount() === 2);
+        await assertBlueExport(page);
+        await page.evaluate(() => {
+            window.cropperTest.restoreOriginal();
+            window.cropperTest.replace();
+        });
+        await assertBlueExport(page);
+        assert.equal(await page.evaluate(() => window.cropperTest.readyCount()), 2);
+    });
+}
+
+async function assertBlueExport(page) {
+    await page.evaluate(() => window.cropperTest.exportPNG());
+    await page.waitForFunction(() => window.cropperTest.result());
+    const pixel = await page.evaluate(async () => {
+        const bitmap = await createImageBitmap(window.cropperTest.result().blob);
+        const context = document.createElement("canvas").getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        return Array.from(context.getImageData(0, 0, 1, 1).data);
+    });
+    assert.deepEqual(pixel, [0, 0, 255, 255]);
+}
 
 test("keyboard cropping follows focus inside a shadow root", { timeout: 30000 }, async t => {
     const { browser, url } = await startBrowser(t);
@@ -284,3 +436,47 @@ async function verifyInlineJpegReplacements(page) {
         }
     }
 }
+
+test("global image sizing preserves crop pixels and the original image budget", { timeout: 30000 }, async t => {
+    const { browser, url } = await startBrowser(t);
+    const page = await browser.newPage();
+    await page.goto(url);
+    await page.addStyleTag({ content: "body > img { width: 400px !important; height: auto !important; }" });
+    await page.evaluate(() => window.mountCropper());
+    await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+
+    const exportImage = async (canvas, type, count) => {
+        await page.evaluate(src => window.cropperTest.replaceImage(src, false), canvas.toDataURL(type));
+        await page.waitForFunction(count => window.cropperTest.readyCount() === count, count);
+        await page.evaluate(() => window.cropperTest.exportPNG());
+        await page.waitForFunction(() => window.cropperTest.result());
+        assert.equal(await page.locator("body > img").count(), 0);
+    };
+
+    const source = createCanvas(800, 600);
+    const context = source.getContext("2d");
+    context.fillStyle = "red";
+    context.fillRect(0, 0, 400, 600);
+    context.fillStyle = "blue";
+    context.fillRect(400, 0, 400, 600);
+    await exportImage(source, "image/png", 2);
+    const geometry = await page.evaluate(() => {
+        const { naturalWidth, naturalHeight } = window.cropperTest.imageData();
+        return [naturalWidth, naturalHeight];
+    });
+    assert.deepEqual(geometry, [800, 600]);
+    const pixels = await page.evaluate(async () => {
+        const image = await createImageBitmap(window.cropperTest.result().blob);
+        const context = document.createElement("canvas").getContext("2d");
+        context.drawImage(image, 0, 0, 2, 1);
+        image.close();
+        return Array.from(context.getImageData(0, 0, 2, 1).data);
+    });
+    assert.deepEqual(pixels, [255, 0, 0, 255, 0, 0, 255, 255]);
+
+    await exportImage(createCanvas(4000, 3000), "image/jpeg", 3);
+    assert.deepEqual(await page.evaluate(() => window.cropperTest.result()), {
+        ok: false,
+        reason: "pixel-budget-exceeded"
+    });
+});
