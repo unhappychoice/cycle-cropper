@@ -2559,10 +2559,11 @@ function setupOrientationRequests(t, { initialImage = "initial.jpg", loadOrigina
     const ready = t.mock.fn();
     element.addEventListener("ready", ready);
 
-    const finishImageLoad = () => {
-        finishLoading(cropper, 320, 240);
+    const finishImageLoad = (width = 320, height = 240) => {
+        finishLoading(cropper, width, height);
         assert.equal(cropper.ready, true);
-        assert.equal(cropper.getImageData().naturalWidth, 320);
+        assert.equal(cropper.getImageData().naturalWidth, width);
+        assert.equal(cropper.getImageData().naturalHeight, height);
     };
 
     return { cropper, document, element, error, finishImageLoad, finishOriginalLoad, image$, ready, requests, window };
@@ -2680,6 +2681,30 @@ test("gates remote EXIF correction on the original image load", async t => {
     assert.equal(cropper.imageData.rotate, 90);
     finishImageLoad();
     assert.equal(ready.mock.callCount(), 2);
+});
+
+test("clears image geometry while probing a remote replacement and after failure", async t => {
+    const { cropper, error, finishImageLoad, finishOriginalLoad } = setupOrientationRequests(t);
+    t.mock.timers.tick(3000);
+    finishImageLoad();
+
+    const url = "https://images.test/retry.jpg";
+    error.mock.mockImplementation(() => cropper.getImageData());
+    cropper.replace(url);
+    assert.deepEqual(cropper.getImageData(), {});
+    finishOriginalLoad("error");
+    assert.deepEqual(error.mock.calls[0].result, {});
+    assert.deepEqual(cropper.getImageData(), {});
+
+    await Promise.resolve();
+    cropper.replace(url);
+    assert.equal(finishOriginalLoad("load"), url);
+    t.mock.timers.tick(3000);
+    finishImageLoad(640, 480);
+
+    const geometry = cropper.getImageData();
+    cropper.replace("same-size.jpg", true);
+    assert.deepEqual(cropper.getImageData(), geometry);
 });
 
 for (const firstFailure of ["mounted image", "probe"]) {

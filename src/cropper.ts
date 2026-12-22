@@ -355,6 +355,8 @@ class ImageCropper extends DOMCropper {
         }
 
         if (this.image) this.stop();
+        this.sized = false;
+        delete this.imageData;
         element.addEventListener("error", options.error as EventListener, { once: true });
         // Use a separate image so a pending event from an earlier URL cannot authorize this load.
         const original = ownerDocument.createElement("img");
