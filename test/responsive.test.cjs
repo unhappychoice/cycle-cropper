@@ -39,11 +39,32 @@ function mountCropper(t, size, options) {
 
 test("exports the restored selection from the first crop after a proportional resize", async t => {
     const size = { width: 320, height: 240 };
-    const { window, cropper, sinks, export$, resize } = mountCropper(t, size, { autoCropArea: 0.8 });
+    const mounted = mountCropper(t, size, { autoCropArea: 0.8 });
+    const { cropper } = mounted;
     cropper.setCropBoxData({ left: 40, top: 60, width: 80, height: 80 });
+    await verifyResizeExport(t, size, mounted);
+});
+
+test("preserves a zoomed-out selection and its first resize export in view mode 1", async t => {
+    const size = { width: 320, height: 240 };
+    const mounted = mountCropper(t, size, { viewMode: 1, autoCropArea: 0.8 });
+    const { cropper } = mounted;
+    cropper.setCropBoxData({ left: 10, top: 10, width: 80, height: 60 });
+    cropper.setCanvasData({ left: 10, top: 10, width: 160 });
+    const { x, y, width, height } = cropper.getData();
+    assert.deepEqual({ x, y, width, height }, { x: 0, y: 0, width: 160, height: 120 });
+
+    await verifyResizeExport(t, size, mounted);
+    assert.equal(cropper.getCanvasData().width, 320);
+    cropper.setCropBoxData({ left: 0, top: 0 });
+    assert.deepEqual(cropper.getCropBoxData(), { left: 20, top: 20, width: 160, height: 120 });
+});
+
+async function verifyResizeExport(t, size, { window, cropper, sinks, export$, resize }) {
     const selection = cropper.getData();
+    const { x, y, width, height } = selection;
     const source = createCanvas(320, 240);
-    source.getContext("2d").fillRect(40, 60, 80, 80);
+    source.getContext("2d").fillRect(x, y, width, height);
     trackExportCanvases(t, window, cropper.image, () => source);
     const results = [];
     sinks.exportResult$.addListener({ next: result => results.push(result) });
@@ -58,13 +79,17 @@ test("exports the restored selection from the first crop after a proportional re
     Object.assign(size, { width: 640, height: 480 });
     resize();
     assert.deepEqual(crops, [selection]);
+    assert.deepEqual(cropper.getData(), selection);
     await setImmediate();
     assert.equal(results.length, 1);
     assert.equal(results[0].ok, true);
     const { blob } = results[0];
     assert.equal(blob.type, "image/png");
-    assert.deepEqual(await decodePixels(blob, 80, 80), source.getContext("2d").getImageData(40, 60, 80, 80).data);
-});
+    assert.deepEqual(
+        await decodePixels(blob, width, height),
+        source.getContext("2d").getImageData(x, y, width, height).data
+    );
+}
 
 test("publishes the automatic crop on resize when restoration is disabled", t => {
     const size = { width: 320, height: 240 };
