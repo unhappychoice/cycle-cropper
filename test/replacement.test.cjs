@@ -411,6 +411,41 @@ test("ignores canvas updates before readiness and applies them after loading", a
     assert.deepEqual({ left, width, height }, { left: 10, width: 240, height: 180 });
 });
 
+for (const [checkCrossOrigin, crossOrigin, expected] of [
+    [true, null, "anonymous"],
+    [true, "use-credentials", "use-credentials"],
+    [false, null, null]
+]) {
+    test(`sets crossOrigin=${expected} before sizing initial and replacement images`, t => {
+        const { window, document, CropperComponent } = setupDOM(t, "https://app.test/");
+        const element = document.querySelector("#cropper-image");
+        if (crossOrigin) element.crossOrigin = crossOrigin;
+        const modes = new WeakMap();
+        const { set } = Object.getOwnPropertyDescriptor(window.HTMLImageElement.prototype, "src");
+        t.mock.setter(window.HTMLImageElement.prototype, "src", function (url) {
+            modes.set(this, this.crossOrigin);
+            set.call(this, url);
+        });
+
+        const sinks = CropperComponent({
+            DOM: {},
+            image$: Stream.of("https://images.test/initial.png"),
+            props$: Stream.of({ checkCrossOrigin, checkOrientation: false })
+        });
+        t.after(() => sinks.dispose());
+        mountImage(sinks, element);
+        const { cropper } = element;
+        finishLoading(cropper, 320, 240);
+        const initial = cropper.sizingImage;
+        assert.equal(modes.get(initial), expected);
+
+        cropper.replace("https://images.test/replacement.png");
+        finishLoading(cropper, 640, 480);
+        assert.notEqual(cropper.sizingImage, initial);
+        assert.equal(modes.get(cropper.sizingImage), expected);
+    });
+}
+
 test("uses the latest cross-origin image in previews after an early same-size replacement", t => {
     const firstURL = "https://example.test/first.png";
     const secondURL = "https://example.test/second.png";

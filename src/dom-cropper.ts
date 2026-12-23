@@ -67,7 +67,7 @@ export class DOMCropper extends RuntimeCropper {
 
         const document = element.ownerDocument;
         const isIOSWebKit = /(?:iPad|iPhone|iPod).*?AppleWebKit/i.test(document.defaultView?.navigator.userAgent ?? "");
-        const sizingImage = this.createDerivedImage("");
+        const sizingImage = this.createDerivedImage("", image.crossOrigin);
         this.sizingImage = sizingImage;
         sizingImage.onload = () => {
             this.finishSizing(sizingImage.width, sizingImage.height);
