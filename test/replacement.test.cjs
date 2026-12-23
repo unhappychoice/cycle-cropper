@@ -1008,6 +1008,34 @@ test("restores saved crop data on initial image retry and resets it on replaceme
     assert.deepEqual(cropper.getData(true), automaticCrop);
 });
 
+test("isolates sizing images and binds both handlers before requesting initial and replacement URLs", t => {
+    const { window, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
+    const cropper = currentCropper();
+    const requests = [];
+    const { set } = Object.getOwnPropertyDescriptor(window.HTMLImageElement.prototype, "src");
+    t.mock.setter(window.HTMLImageElement.prototype, "src", function (url) {
+        if (this === cropper.sizingImage) {
+            requests.push([
+                url,
+                this.style.display,
+                this.style.getPropertyPriority("display"),
+                typeof this.onload,
+                typeof this.onerror
+            ]);
+        }
+        set.call(this, url);
+    });
+
+    cropper.image.dispatchEvent(new window.Event("load"));
+    cropper.replace("replacement.png");
+    cropper.image.dispatchEvent(new window.Event("load"));
+
+    assert.deepEqual(requests, [
+        ["initial.png", "none", "important", "function", "function"],
+        ["replacement.png", "none", "important", "function", "function"]
+    ]);
+});
+
 test("cleans up a failed sizing attempt for the initial image", async t => {
     const { window, document, element, image$, currentCropper, error } = setup(t, undefined, {
         initialImage: "initial.png"

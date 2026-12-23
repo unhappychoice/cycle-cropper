@@ -1,6 +1,6 @@
 import Cropper from "cropperjs";
 import type { CropperRuntime } from "./cropper-runtime";
-import { DOMCropper, reportCropperError } from "./dom-cropper";
+import { cancelSizing, DOMCropper, reportCropperError } from "./dom-cropper";
 import type { CropperInstance as PublicCropperInstance } from "./interfaces";
 import type { CropperOptions } from "./options";
 import { correctedJpegUrl, exceedsInlineJpegLimit, requestOrientation } from "./orientation";
@@ -106,9 +106,6 @@ export const createCropper = (
     cropper.scaleX = whenReady(cropper.scaleX);
     cropper.scaleY = whenReady(cropper.scaleY);
     makeStopIdempotent(cropper);
-    observeSizingErrors(cropper, () => {
-        appliedImage = undefined;
-    });
     guardGetData(cropper);
     const replace = cropper.replace;
     cropper.replace = function replaceImage(url, hasSameSize) {
@@ -248,57 +245,6 @@ const makeStopIdempotent = (instance: CropperRuntime): void => {
     instance.stop = () => {
         if (instance.image) stop();
     };
-};
-
-const observeSizingErrors = (instance: CropperRuntime, clearAppliedImage: () => void): void => {
-    const start = instance.start.bind(instance);
-    // Cropper.js 1.7.0 handles clone errors but only listens for load during sizing.
-    instance.start = () => {
-        start();
-        const { sizingImage, image } = instance;
-        if (!sizingImage) return;
-        // Without a layout box, Cropper.js reads intrinsic dimensions from width and height.
-        sizingImage.style.setProperty("display", "none", "important");
-        sizingImage.onerror = error => {
-            if (instance.sizing && instance.sizingImage === sizingImage) {
-                instance.uncreate();
-                removeSizingImages(instance, sizingImage, image);
-                clearAppliedImage();
-                instance.element.dispatchEvent(
-                    new CustomEvent("error", { detail: error, bubbles: true, cancelable: true })
-                );
-            }
-        };
-    };
-    // The constructor can bind the original start handler before this observer is installed.
-    if (instance.image?.onload) {
-        instance.image.onload = instance.start;
-    }
-};
-
-const removeSizingImages = (
-    instance: CropperRuntime,
-    sizingImage: CropperRuntime["sizingImage"],
-    image: CropperRuntime["image"]
-): void => {
-    if (sizingImage) {
-        sizingImage.onerror = null;
-        sizingImage.remove();
-    }
-    image?.remove();
-    if (instance.image === image) {
-        instance.image = null;
-    }
-};
-
-const cancelSizing = <T>(instance: CropperRuntime, cancel: () => T): T => {
-    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
-    const { sizing, sizingImage, image } = instance;
-    try {
-        return cancel();
-    } finally {
-        if (sizing) removeSizingImages(instance, sizingImage, image);
-    }
 };
 
 const resolveImageUrl = (document: Document, url: string): string => {
