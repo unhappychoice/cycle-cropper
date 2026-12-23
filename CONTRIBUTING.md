@@ -18,10 +18,12 @@ yarn test
 ```
 
 `yarn lint` runs Oxlint on the TypeScript source, root declaration file, CommonJS
-tests, TypeScript type tests, and release scripts in `.github/scripts`. The rules
+tests, TypeScript type tests, release scripts in `.github/scripts`, and the
+VitePress configuration in `docs/.vitepress/config.mjs`. The rules
 in `.oxlintrc.json` apply locally and in CI, and lint warnings fail the check.
-Oxlint rejects undefined variables in CommonJS files. If a new test uses browser
-globals through jsdom or Playwright, add it to the browser override in `.oxlintrc.json`.
+Oxlint rejects undefined variables in CommonJS files and the VitePress config.
+If a new test uses browser globals through jsdom or Playwright, add it to the
+browser override in `.oxlintrc.json`.
 `yarn format:check` checks those files with Prettier. Run `yarn format` to apply the
 formatting. `yarn test` builds the TypeScript package and runs the Node.js test
 suite with coverage thresholds. It also type-checks every `.ts` file directly in

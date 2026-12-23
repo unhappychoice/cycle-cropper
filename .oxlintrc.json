@@ -12,7 +12,7 @@
     },
     "overrides": [
         {
-            "files": ["test/**/*.cjs", ".github/scripts/**/*.cjs"],
+            "files": ["test/**/*.cjs", ".github/scripts/**/*.cjs", "docs/.vitepress/config.mjs"],
             "env": {
                 "node": true
             },
