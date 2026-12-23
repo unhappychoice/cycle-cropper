@@ -1036,6 +1036,28 @@ test("isolates sizing images and binds both handlers before requesting initial a
     ]);
 });
 
+test("readies the cropper from a detached sizing image on iOS WebKit", t => {
+    const ready = t.mock.fn();
+    const { window, currentCropper, sinks } = setup(t, undefined, { initialImage: "initial.png", ready });
+    t.after(() => sinks.dispose());
+    t.mock.getter(window.navigator, "userAgent", () => "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15");
+    const cropper = currentCropper();
+
+    cropper.image.dispatchEvent(new window.Event("load"));
+    const { sizingImage } = cropper;
+    assert.equal(sizingImage.isConnected, false);
+    assert.equal(sizingImage.src, cropper.image.src);
+    assert.equal(ready.mock.callCount(), 0);
+
+    sizingImage.width = 640;
+    sizingImage.height = 480;
+    sizingImage.dispatchEvent(new window.Event("load"));
+
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(cropper.getImageData().naturalWidth, 640);
+    assert.equal(cropper.getImageData().naturalHeight, 480);
+});
+
 test("cleans up a failed sizing attempt for the initial image", async t => {
     const { window, document, element, image$, currentCropper, error } = setup(t, undefined, {
         initialImage: "initial.png"
