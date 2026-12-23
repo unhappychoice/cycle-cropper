@@ -80,7 +80,7 @@ const findOrientation = (payload: DataView, start: number): OrientationEntry | f
             const value = entry + 8;
             if (value + 2 > payload.byteLength) return false;
             const orientation = payload.getUint16(value, littleEndian);
-            return orientation > 1 && { offset: start + value, littleEndian, orientation };
+            return orientation >= 2 && orientation <= 8 && { offset: start + value, littleEndian, orientation };
         }
     }
     return false;
