@@ -69,17 +69,24 @@ export class DOMCropper extends RuntimeCropper {
         const isIOSWebKit = /(?:iPad|iPhone|iPod).*?AppleWebKit/i.test(document.defaultView?.navigator.userAgent ?? "");
         const sizingImage = this.createDerivedImage("");
         this.sizingImage = sizingImage;
-        sizingImage.onload = () => {
-            this.finishSizing(sizingImage.width, sizingImage.height);
-            if (!isIOSWebKit) sizingImage.remove();
-        };
-        sizingImage.src = image.src;
         if (!isIOSWebKit) {
             sizingImage.style.cssText =
                 "left:0;max-height:none!important;max-width:none!important;min-height:0!important;" +
                 "min-width:0!important;opacity:0;image-orientation:0deg;position:absolute;top:0;z-index:-1";
-            (document.body || document.documentElement).appendChild(sizingImage);
         }
+        // Without a layout box, width and height reflect the intrinsic dimensions.
+        sizingImage.style.setProperty("display", "none", "important");
+        sizingImage.onload = () => {
+            this.finishSizing(sizingImage.width, sizingImage.height);
+            if (!isIOSWebKit) sizingImage.remove();
+        };
+        sizingImage.onerror = error => {
+            if (!this.sizing || this.sizingImage !== sizingImage) return;
+            cancelSizing(this, () => this.uncreate());
+            reportCropperError(element, this.options, error);
+        };
+        if (!isIOSWebKit) (document.body || document.documentElement).appendChild(sizingImage);
+        sizingImage.src = image.src;
     }
 
     updateReplacementReferrerPolicy(image: HTMLImageElement): void {
@@ -248,6 +255,31 @@ export class DOMCropper extends RuntimeCropper {
         this.output();
     }
 }
+
+const removeSizingImages = (
+    instance: CropperRuntime,
+    sizingImage: CropperRuntime["sizingImage"],
+    image: CropperRuntime["image"]
+): void => {
+    if (sizingImage) {
+        sizingImage.onerror = null;
+        sizingImage.remove();
+    }
+    image?.remove();
+    if (instance.image === image) {
+        instance.image = null;
+    }
+};
+
+export const cancelSizing = <T>(instance: CropperRuntime, cancel: () => T): T => {
+    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
+    const { sizing, sizingImage, image } = instance;
+    try {
+        return cancel();
+    } finally {
+        if (sizing) removeSizingImages(instance, sizingImage, image);
+    }
+};
 
 const timestampUrl = (url: string): string => {
     const hashIndex = url.indexOf("#");
