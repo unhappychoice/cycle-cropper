@@ -1,5 +1,5 @@
 import Cropper from "cropperjs";
-import type { CropperRuntime } from "./cropper-runtime";
+import { CropperRuntime, rebaseCropBoxDrag } from "./cropper-runtime";
 import { attachPreviews, resolvePreviews, PreviewElement, PreviewHandle } from "./cropper-preview";
 
 export const reportCropperError = (element: HTMLImageElement, options: Cropper.Options, detail: unknown): void => {
@@ -133,6 +133,7 @@ export class DOMCropper extends RuntimeCropper {
         const current = this.measureContainer();
         if (current.width === previous.width && current.height === previous.height) return;
 
+        rebaseCropBoxDrag(this);
         if (!this.options.restore || previous.width === 0 || previous.height === 0) {
             this.renderResize(current);
             return;
