@@ -30,6 +30,7 @@ export const createCropper = (
     let initialData = options.data;
     const initialImageUrl = initialImage && resolveImageUrl(element.ownerDocument, initialImage);
     let appliedImage = initialImageUrl;
+    let initialLoadReplaced = false;
     let reportedLoadError = false;
     let replacementScheduled = false;
     let handlingLoadError = false;
@@ -94,7 +95,7 @@ export const createCropper = (
         cropper = new ImageCropper(element, cropperOptions);
         // Let the model finish mounting before the error callback can emit a fallback image.
         queueMicrotask(() => {
-            if (!destroyed) reportCropperError(element, cropperOptions, error);
+            if (!destroyed && !initialLoadReplaced) reportCropperError(element, cropperOptions, error);
         });
     }
 
@@ -129,6 +130,7 @@ export const createCropper = (
         pendingReplacements.delete(cropper);
         stopObservingReplacement?.();
         stopObservingReplacement = undefined;
+        initialLoadReplaced = true;
         appliedImage = undefined;
         reportedLoadError = false;
         const image = hasSameSize && this.ready ? this.image : undefined;

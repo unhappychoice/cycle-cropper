@@ -16,7 +16,7 @@ function setupDOM(t, url) {
     return { window, document, CropperComponent };
 }
 
-const setup = (t, export$, { initialImage, aspectRatio$, documentUrl, ...props } = {}) => {
+const setup = (t, export$, { initialImage, aspectRatio$, documentUrl, onMount, ...props } = {}) => {
     const { window, document, CropperComponent } = setupDOM(t, documentUrl);
     const element = document.querySelector("#cropper-image");
     const image$ = Stream.never();
@@ -32,6 +32,7 @@ const setup = (t, export$, { initialImage, aspectRatio$, documentUrl, ...props }
     sinks.cropper$.addListener({
         next: value => {
             cropper = value;
+            onMount?.(value);
         }
     });
     mountImage(sinks, element);
@@ -639,6 +640,42 @@ test("exposes geometry as the image becomes ready and a crop is selected or clea
 
     assert.deepEqual(cropper.clear().getCropBoxData(), {});
     assert.equal(cropper.getCanvasData().naturalWidth, 320);
+});
+
+const replacementUrl = "data:image/png;base64,AAA";
+
+const replaceMalformedImageOnMount = t =>
+    setup(t, undefined, {
+        initialImage: "data:image/jpeg;base64,A",
+        checkOrientation: true,
+        onMount: cropper => cropper.replace(replacementUrl)
+    });
+
+test("reports only the replacement failure when a mount subscriber replaces a malformed JPEG", async t => {
+    const { window, currentCropper, error } = replaceMalformedImageOnMount(t);
+    const clone = currentCropper().image;
+    await Promise.resolve();
+    assert.equal(error.mock.callCount(), 0);
+
+    const failure = new window.Event("error");
+    clone.dispatchEvent(failure);
+    clone.dispatchEvent(new window.Event("error"));
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].arguments[0].detail, failure);
+});
+
+test("deduplicates the URL after a mount subscriber replaces a malformed JPEG successfully", async t => {
+    const { currentCropper, image$, error } = replaceMalformedImageOnMount(t);
+    const cropper = currentCropper();
+    const clone = cropper.image;
+    await Promise.resolve();
+    finishLoading(cropper, 320, 240);
+
+    image$.shamefullySendNext(replacementUrl);
+    await Promise.resolve();
+    assert.equal(cropper.image, clone);
+    assert.equal(cropper.ready, true);
+    assert.equal(error.mock.callCount(), 0);
 });
 
 test("reports a malformed initial JPEG and readies the error callback fallback on the same element", async t => {
