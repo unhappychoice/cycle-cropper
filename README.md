@@ -247,8 +247,9 @@ for the failure reasons and how to retry.
 
 `pixel-budget-exceeded` means the original image, the transformed
 source canvas, or the selected crop exceeds 8,388,608 pixels. The check rounds
-fractional dimensions up and runs before allocating an export canvas. Crops that overlap
-the image can be drawn directly into the output canvas when the rotation
+fractional dimensions up and runs before allocating an export canvas. Crops entirely
+outside the image use only the transparent output canvas. Overlapping crops
+can be drawn directly into the output canvas when the rotation
 is a multiple of 90°, both natural dimensions are even, and each scale factor is 1 or -1. This
 includes horizontal and vertical flips and crops with rounded corners. Areas
 outside the image remain transparent.

@@ -164,6 +164,15 @@ test("exports a 64 × 64 crop of a 4096 × 2048 image rotated 90° using only th
 });
 
 for (const [rotate, scaleX, borderRadius, left = 3.75, top = 7.25] of [
+    [0, 1, 0, -14, 7.25],
+    [0, 1, 0, -13.5, 7.25],
+    [0, 1, 0, 32, 7.25],
+    [0, 1, 0, 33, 7.25],
+    [0, 1, 0, 3.75, -9],
+    [0, 1, 0, 3.75, -8.75],
+    [0, 1, 0, 3.75, 24],
+    [0, 1, 0, 3.75, 25],
+    [90, -1, "50%", 24, 7.25],
     [0, 1, 0, -3.75, 7.25],
     [0, 1, 0, 22.75, 7.25],
     [0, 1, 0, 31.75, 7.25],
@@ -333,19 +342,41 @@ test("releases slots immediately when a direct crop cannot get a canvas context"
     ]);
 });
 
-for (const [label, imageChanges, boxChanges] of [
-    ["arbitrarily rotated", { rotate: 45 }, {}],
-    ["inconsistent rotated dimensions", { rotate: 90 }, {}],
-    ["horizontally stretched", { scaleX: -2 }, {}],
-    ["vertically compressed", { scaleY: 0.5 }, {}],
-    ["fully outside", {}, { left: -50 }],
-    ["odd-sized source", { naturalHeight: 241 }, {}]
+test("exports a transparent PNG fully left of a large image with only the output canvas", async t => {
+    const { window, element, export$, results } = mountExport(t, {
+        props: { viewMode: 0 },
+        imageData: { width: 4096, naturalWidth: 4096, naturalHeight: 2048, aspectRatio: 2 },
+        canvasData: { naturalWidth: 4096, naturalHeight: 2048, aspectRatio: 2 },
+        cropBoxData: { left: -65, top: 0, width: 64, height: 64 }
+    });
+    const source = createCanvas(4096, 2048);
+    source.getContext("2d").fillRect(0, 0, 4096, 2048);
+    const allocations = trackExportCanvases(t, window, element, () => source);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.deepEqual(
+        allocations.map(canvas => [canvas.width, canvas.height]),
+        [[64, 64]]
+    );
+    assert.equal(results[0].ok, true);
+    const pixels = await decodePixels(results[0].blob, 64, 64);
+    assert.deepEqual(pixels, new Uint8ClampedArray(64 * 64 * 4));
+});
+
+for (const [label, imageChanges] of [
+    ["arbitrarily rotated", { rotate: 45 }],
+    ["inconsistent rotated dimensions", { rotate: 90 }],
+    ["horizontally stretched", { scaleX: -2 }],
+    ["vertically compressed", { scaleY: 0.5 }],
+    ["odd-sized source", { naturalHeight: 241 }]
 ]) {
     test(`uses Cropper.js for ${label} crops`, async t => {
         const { window, export$, results, cropper } = mountExport(t, {
             imageData: { width: 160, naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3, ...imageChanges },
             canvasData: { naturalWidth: 320, naturalHeight: imageChanges.naturalHeight ?? 240, aspectRatio: 4 / 3 },
-            cropBoxData: { left: 10, top: 20, width: 50, height: 30, ...boxChanges }
+            cropBoxData: { left: 10, top: 20, width: 50, height: 30 }
         });
         const fallback = t.mock.method(cropper, "getCroppedCanvas");
         const blob = new Blob(["crop"], { type: "image/png" });
