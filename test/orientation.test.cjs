@@ -1,16 +1,54 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { queryObjects } = require("node:v8");
-const { requestOrientation } = require("../dist/orientation");
+const { correctedJpegUrl, requestOrientation } = require("../dist/orientation");
 const requestOptions = { credentials: "omit", referrerPolicy: "no-referrer" };
+
+const bigEndianHeader = Buffer.from(
+    "ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000",
+    "hex"
+);
+const littleEndianHeader = Buffer.from(
+    "ffd8ffe1002245786966000049492a0008000000010012010300010000000600000000000000",
+    "hex"
+);
+
+for (const [order, header] of [
+    ["big", bigEndianHeader],
+    ["little", littleEndianHeader]
+]) {
+    for (const size of [40, 41]) {
+        test(`matches native and fallback Base64 for a ${size}-byte ${order}-endian JPEG`, t => {
+            const littleEndian = order === "little";
+            const jpeg = Buffer.alloc(size, 0xab);
+            jpeg.set(header);
+            jpeg.set([0xff, 0xd9], size - 2);
+            const correct = () => correctedJpegUrl({ buffer: jpeg.buffer.slice(0), offset: 30, littleEndian });
+
+            class Bytes extends Uint8Array {}
+            Bytes.prototype.toBase64 =
+                Uint8Array.prototype.toBase64 ??
+                function () {
+                    return Buffer.from(this).toString("base64");
+                };
+            t.mock.property(globalThis, "Uint8Array", Bytes);
+            const encode = t.mock.method(Bytes.prototype, "toBase64");
+            const fromCharCode = t.mock.method(String, "fromCharCode");
+            const url = correct();
+            assert.equal(encode.mock.callCount(), 1);
+            assert.equal(fromCharCode.mock.callCount(), 0);
+
+            Bytes.prototype.toBase64 = undefined;
+            assert.equal(correct(), url);
+            jpeg.set(littleEndian ? [1, 0] : [0, 1], 30);
+            assert.equal(url, "data:image/jpeg;base64," + jpeg.toString("base64"));
+        });
+    }
+}
 
 test("keeps bounded live chunks while reading a fragmented JPEG for correction", async t => {
     class Chunk extends Uint8Array {}
-    const jpeg = Buffer.concat([
-        Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000", "hex"),
-        Buffer.alloc(16384, 0xab),
-        Buffer.from("ffd9", "hex")
-    ]);
+    const jpeg = Buffer.concat([bigEndianHeader, Buffer.alloc(16384, 0xab), Buffer.from("ffd9", "hex")]);
     const headers = { "content-type": "image/jpeg" };
     const fetch = t.mock.method(globalThis, "fetch", async () => new Response(jpeg, { headers }));
     const read = () =>
