@@ -147,18 +147,12 @@ export class DOMCropper extends RuntimeCropper {
 
         const canvasData = this.getCanvasData();
         const cropBoxData = this.getCropBoxData();
-        // Cropper.js calls output synchronously during render and both geometry updates.
-        const output = this.output;
-        this.output = () => {};
-        try {
+        this.updateGeometry(() => {
             this.renderResize(current);
             const ratio = resizeRatio(previous, this.containerData);
             this.setCanvasData(scaleBox(canvasData, ratio));
             this.setCropBoxData(scaleBox(cropBoxData, ratio));
-        } finally {
-            this.output = output;
-        }
-        this.output();
+        });
     }
 
     initPreview(previews: PreviewElement[]): void {
@@ -243,12 +237,18 @@ export class DOMCropper extends RuntimeCropper {
             return;
         }
 
-        // Both crop() and setData() can output intermediate selections, including during transforms.
+        this.updateGeometry(() => {
+            this.crop();
+            this.setData(data);
+        });
+    }
+
+    private updateGeometry(update: () => void): void {
+        // Cropper.js calls output synchronously while applying intermediate geometry.
         const output = this.output;
         this.output = () => {};
         try {
-            this.crop();
-            this.setData(data);
+            update();
         } finally {
             this.output = output;
         }

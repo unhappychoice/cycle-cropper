@@ -66,6 +66,21 @@ test("exports the restored selection from the first crop after a proportional re
     assert.deepEqual(await decodePixels(blob, 80, 80), source.getContext("2d").getImageData(40, 60, 80, 80).data);
 });
 
+test("restores output without publishing a crop when geometry restoration throws", t => {
+    const size = { width: 320, height: 240 };
+    const { cropper } = mountCropper(t, size);
+    const output = t.mock.method(cropper, "output");
+    const error = new Error("Failed to restore the crop box");
+    t.mock.method(cropper, "setCropBoxData", () => {
+        throw error;
+    });
+
+    Object.assign(size, { width: 640, height: 480 });
+    assert.throws(() => cropper.resize(), error);
+    assert.equal(cropper.output, output);
+    assert.equal(output.mock.callCount(), 0);
+});
+
 test("publishes the automatic crop on resize when restoration is disabled", t => {
     const size = { width: 320, height: 240 };
     const { cropper, sinks, resize } = mountCropper(t, size, { restore: false, autoCropArea: 0.8 });
