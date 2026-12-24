@@ -8,12 +8,11 @@ const inlineJpegPayloadLimit = 4 * 1024 * 1024;
 export const exceedsInlineJpegLimit = (url: string): boolean =>
     url.length > inlineJpegPrefix.length + inlineJpegPayloadLimit && url.startsWith(inlineJpegPrefix);
 
-type OrientedJpeg = OrientationEntry & { buffer: ArrayBuffer };
+type OrientedJpeg = OrientationEntry & { bytes: Uint8Array };
 
 // Cropper.js scans for APP1 bytes even inside other segments. Reset only the validated entry.
-export const correctedJpegUrl = ({ buffer, offset, littleEndian }: OrientedJpeg): string => {
-    new DataView(buffer).setUint16(offset, 1, littleEndian);
-    const bytes = new Uint8Array(buffer);
+export const correctedJpegUrl = ({ bytes, offset, littleEndian }: OrientedJpeg): string => {
+    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).setUint16(offset, 1, littleEndian);
     if ("toBase64" in bytes && typeof bytes.toBase64 === "function") return inlineJpegPrefix + bytes.toBase64();
 
     const chunks: string[] = [];
@@ -62,11 +61,7 @@ const readOrientation = async (
         while (!signal.aborted) {
             const { done, value } = await reader.read();
             if (signal.aborted) return undefined;
-            if (done) {
-                if (!entry) return null;
-                const buffer = size === bytes.length ? bytes.buffer : bytes.buffer.slice(0, size);
-                return { ...entry, buffer };
-            }
+            if (done) return entry ? { ...entry, bytes: bytes.subarray(0, size) } : null;
             // Fetch exposes decoded bytes even when Content-Length describes the encoded body.
             size += value.byteLength;
             if (size > orientationMaxBytes) return undefined;
