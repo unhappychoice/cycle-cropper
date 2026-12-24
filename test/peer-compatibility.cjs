@@ -93,10 +93,9 @@ try {
 
 function checkConsumer(cwd) {
     const options = { cwd, env: { ...env, NODE_PATH: "" }, stdio: "inherit" };
-    ["render.cjs", "tsconfig.json"].forEach(file => {
+    ["consumer.ts", "render.cjs", "tsconfig.json"].forEach(file => {
         copyFileSync(path.join(__dirname, file), path.join(cwd, file));
     });
-    copyFileSync(path.join(__dirname, "fixtures", "consumer.ts.txt"), path.join(cwd, "consumer.ts"));
     execFileSync(compiler, ["-p", "tsconfig.json"], options);
     execFileSync(process.execPath, ["render.cjs", jsdomPath], options);
 }
