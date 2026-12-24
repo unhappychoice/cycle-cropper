@@ -24,7 +24,7 @@ const orientationTransforms: Record<number, [number, number, number]> = {
     8: [-90, 1, 1]
 };
 
-const corrected = (entry: OrientationEntry, buffer: ArrayBuffer): OrientationResult => {
+const corrected = (entry: OrientationEntry, bytes: Uint8Array): OrientationResult => {
     const [rotate, scaleX, scaleY] = orientationTransforms[entry.orientation]!;
     let url: string | undefined;
     return {
@@ -34,7 +34,7 @@ const corrected = (entry: OrientationEntry, buffer: ArrayBuffer): OrientationRes
         scaleY,
         // Encode only after cancellation checks and within the caller's image error handler.
         get url() {
-            return (url ??= correctedJpegUrl({ ...entry, buffer }));
+            return (url ??= correctedJpegUrl({ ...entry, bytes }));
         }
     };
 };
@@ -78,11 +78,7 @@ const readOrientation = async (
         while (!signal.aborted) {
             const { done, value } = await reader.read();
             if (signal.aborted) return unavailable;
-            if (done) {
-                if (!entry) return unchanged;
-                const buffer = size === bytes.length ? bytes.buffer : bytes.buffer.slice(0, size);
-                return corrected(entry, buffer);
-            }
+            if (done) return entry ? corrected(entry, bytes.subarray(0, size)) : unchanged;
             // Fetch exposes decoded bytes even when Content-Length describes the encoded body.
             size += value.byteLength;
             if (size > orientationMaxBytes) return unavailable;

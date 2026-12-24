@@ -6,12 +6,11 @@ const inlineJpegPayloadLimit = 4 * 1024 * 1024;
 export const exceedsInlineJpegLimit = (url: string): boolean =>
     url.length > inlineJpegPrefix.length + inlineJpegPayloadLimit && url.startsWith(inlineJpegPrefix);
 
-type OrientedJpeg = OrientationEntry & { buffer: ArrayBuffer };
+type OrientedJpeg = OrientationEntry & { bytes: Uint8Array };
 
 // Cropper.js scans for APP1 bytes even inside other segments. Reset only the validated entry.
-export const correctedJpegUrl = ({ buffer, offset, littleEndian }: OrientedJpeg): string => {
-    new DataView(buffer).setUint16(offset, 1, littleEndian);
-    const bytes = new Uint8Array(buffer);
+export const correctedJpegUrl = ({ bytes, offset, littleEndian }: OrientedJpeg): string => {
+    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).setUint16(offset, 1, littleEndian);
     if ("toBase64" in bytes && typeof bytes.toBase64 === "function") return inlineJpegPrefix + bytes.toBase64();
 
     const chunks: string[] = [];

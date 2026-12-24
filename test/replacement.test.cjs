@@ -3283,7 +3283,7 @@ test("bounds decoded EXIF bytes even when the encoded Content-Length is smaller"
     await setImmediate();
 
     assert.equal(encode.mock.callCount(), 1);
-    assert.equal(encode.mock.calls[0].arguments[0].buffer.byteLength, byteLimit);
+    assert.equal(encode.mock.calls[0].arguments[0].bytes.byteLength, byteLimit);
     assert.equal(new URL(cropper.image.src).pathname, "/within-limit.jpg");
     finishImageLoad();
 
