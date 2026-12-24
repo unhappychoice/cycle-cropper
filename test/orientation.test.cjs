@@ -60,7 +60,6 @@ for (const [order, header] of [
             const jpeg = Buffer.alloc(size, 0xab);
             jpeg.set(header);
             jpeg.set([0xff, 0xd9], size - 2);
-            const correct = () => jpegUrl.correctedJpegUrl({ buffer: jpeg.buffer.slice(0), offset: 30, littleEndian });
 
             class Bytes extends Uint8Array {}
             Bytes.prototype.toBase64 =
@@ -68,7 +67,11 @@ for (const [order, header] of [
                 function () {
                     return Buffer.from(this).toString("base64");
                 };
-            t.mock.property(globalThis, "Uint8Array", Bytes);
+            const correct = () => {
+                const bytes = new Bytes(size + 2).subarray(1, -1);
+                bytes.set(jpeg);
+                return jpegUrl.correctedJpegUrl({ bytes, offset: 30, littleEndian });
+            };
             const encode = t.mock.method(Bytes.prototype, "toBase64");
             const fromCharCode = t.mock.method(String, "fromCharCode");
             const url = correct();
@@ -121,6 +124,36 @@ const comments = Buffer.concat([
 const app1 = Buffer.from("e100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex");
 const startOfScan = Buffer.from([0xda]);
 
+test("encodes a fragmented 7 MiB JPEG directly from the accumulation buffer at EOF", async t => {
+    const jpeg = Buffer.alloc(7 * 1024 * 1024, 0xab);
+    jpeg.set(bigEndianHeader);
+    jpeg.set([0xff, 0xd9], jpeg.length - 2);
+    const chunkSize = 64 * 1024;
+    const chunks = Array.from({ length: jpeg.length / chunkSize }, (_, i) =>
+        jpeg.subarray(i * chunkSize, (i + 1) * chunkSize)
+    );
+    mockJpegResponse(t, chunks);
+    const slice = t.mock.method(ArrayBuffer.prototype, "slice");
+    const set = t.mock.method(Uint8Array.prototype, "set");
+    const encode = t.mock.method(jpegUrl, "correctedJpegUrl");
+
+    const result = await request();
+    const accumulator = set.mock.calls.at(-1).this;
+    assert.equal(slice.mock.callCount(), 0);
+    assert.ok(accumulator.length > jpeg.length);
+    assert.equal(result.rotate, 90);
+    const expected = correctedUrl(jpeg);
+    assert.ok(result.url === expected);
+    const [entry] = encode.mock.calls[0].arguments;
+    assert.ok(entry.bytes.buffer === accumulator.buffer);
+    assert.equal(entry.bytes.length, jpeg.length);
+    if (entry.bytes.toBase64) {
+        entry.bytes.set(bigEndianHeader);
+        entry.bytes.toBase64 = undefined;
+        assert.ok(jpegUrl.correctedJpegUrl(entry) === expected);
+    }
+});
+
 test("reuses a full JPEG chunk for correction without allocating or copying the payload", async t => {
     const jpeg = new Uint8Array(8 * 1024 * 1024);
     jpeg.set([0xff, 0xd8, 0xff, ...app1.subarray(0, -2)]);
@@ -132,11 +165,11 @@ test("reuses a full JPEG chunk for correction without allocating or copying the 
     const encode = t.mock.method(jpegUrl, "correctedJpegUrl", () => "encoded");
     const result = await request();
     assert.equal(result.url, "encoded");
-    const { buffer } = encode.mock.calls[0].arguments[0];
+    const { bytes } = encode.mock.calls[0].arguments[0];
 
     assert.ok(arrays.mock.calls.every(call => call.result.byteLength < jpeg.byteLength));
     assert.ok(set.mock.calls.every(call => call.arguments[0].length < jpeg.byteLength));
-    assert.ok(buffer === jpeg.buffer);
+    assert.ok(bytes.buffer === jpeg.buffer);
 });
 
 for (const [description, createChunk] of [
@@ -153,10 +186,10 @@ for (const [description, createChunk] of [
         const encode = t.mock.method(jpegUrl, "correctedJpegUrl", () => "encoded");
         const result = await request();
         assert.equal(result.url, "encoded");
-        const { buffer } = encode.mock.calls[0].arguments[0];
+        const { bytes } = encode.mock.calls[0].arguments[0];
 
-        assert.notEqual(buffer, chunk.buffer);
-        assert.deepEqual(buffer, jpeg.buffer);
+        assert.notEqual(bytes.buffer, chunk.buffer);
+        assert.deepEqual(bytes, jpeg);
     });
 }
 
