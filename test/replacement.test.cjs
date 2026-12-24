@@ -70,6 +70,27 @@ test("emits the cropper before the initial image has a canvas and reports an emp
     assert.deepEqual(cropBoxes, [{}]);
 });
 
+for (const [suffix, expected] of [
+    ["#section?part=1", "?timestamp=123456789#section?part=1"],
+    ["?size=large#section", "?size=large&timestamp=123456789#section"]
+]) {
+    test(`places the cross-origin timestamp before the fragment in photo.jpg${suffix}`, t => {
+        const url = "https://images.test/photo.jpg";
+        t.mock.method(Date, "now", () => 123456789);
+        const { document, element, sinks, currentCropper } = setup(t, undefined, {
+            documentUrl: "https://example.test/",
+            initialImage: url + suffix
+        });
+        t.after(() => sinks.dispose());
+
+        finishLoading(currentCropper(), 320, 240);
+
+        assert.equal(element.src, url + suffix);
+        assert.equal(document.querySelector(".cropper-canvas img").src, url + expected);
+        assert.equal(document.querySelector(".cropper-view-box img").src, url + expected);
+    });
+}
+
 test("reports a malformed preview selector and cleans up the failed build", t => {
     const ready = t.mock.fn();
     const { window, document, element, sinks, currentCropper, error } = setup(t, undefined, {

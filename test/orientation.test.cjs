@@ -224,7 +224,7 @@ for (const [description, chunks] of [
         const { reader, fetch } = mockJpegResponse(t, [...chunks, Buffer.alloc(65529)]);
         const result = await new Promise(resolve => requestOrientation("photo.jpg", requestOptions, resolve));
 
-        assert.equal(result, null);
+        assert.deepEqual(result, unchanged);
         assert.equal(reader.read.mock.callCount(), chunks.length);
         assert.equal(reader.releaseLock.mock.callCount(), 1);
         assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true);
