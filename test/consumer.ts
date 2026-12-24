@@ -16,7 +16,9 @@ export const setupConsumer = (inputs?: Omit<Sources, "DOM">) => {
         DOM,
         image$: xs.never(),
         props$: xs.of<Props | null | undefined>({}),
-        export$: DOM.select(".save").events("click").map<unknown>(() => undefined),
+        export$: DOM.select(".save")
+            .events("click")
+            .map<unknown>(() => undefined),
         ...inputs
     };
     const { dispose, ...streams } = CropperComponent(sources);
@@ -29,9 +31,7 @@ export const setupConsumer = (inputs?: Omit<Sources, "DOM">) => {
             body.append("avatar", result.blob, "avatar.png");
             return body;
         });
-    const exportError$ = sinks.exportResult$
-        .filter(result => result.ok === false)
-        .map(result => result.reason);
+    const exportError$ = sinks.exportResult$.filter(result => result.ok === false).map(result => result.reason);
     return {
         run: () => run({ DOM: vnodes }),
         dispose: () => {

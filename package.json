@@ -10,8 +10,8 @@
     "test:peer-compatibility": "yarn build && node test/peer-compatibility.cjs",
     "test:browser": "yarn build && node --test test/trusted-types.cjs",
     "lint": "oxlint src test test-typings index.d.ts .github/scripts docs/.vitepress/config.mjs",
-    "format": "prettier --write src \"test/{*,fixtures/*}.cjs\" \"test-typings/*.ts\" index.d.ts .github/scripts docs/.vitepress/config.mjs",
-    "format:check": "prettier --check src \"test/{*,fixtures/*}.cjs\" \"test-typings/*.ts\" index.d.ts .github/scripts docs/.vitepress/config.mjs",
+    "format": "prettier --write src \"test/{*.cjs,*.ts,fixtures/*.cjs}\" \"test-typings/*.ts\" index.d.ts .github/scripts docs/.vitepress/config.mjs",
+    "format:check": "prettier --check src \"test/{*.cjs,*.ts,fixtures/*.cjs}\" \"test-typings/*.ts\" index.d.ts .github/scripts docs/.vitepress/config.mjs",
     "watch:lint": "chokidar 'src/**/*.ts' -c 'npm run lint'",
     "watch:build": "chokidar 'src/**/*.ts' -c 'npm run build'",
     "watch": "chokidar 'src/**/*.ts' -c 'npm run lint && npm run build'"
