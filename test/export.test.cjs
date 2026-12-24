@@ -8,6 +8,23 @@ const { JSDOM } = require("jsdom");
 const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
 
+test("beforeDraw receives the cropper instance emitted by cropper$", t => {
+    const { window, element, cropper } = mountExport(t, {
+        imageData: { width: 16, naturalWidth: 16, naturalHeight: 16, aspectRatio: 1 },
+        canvasData: { naturalWidth: 16, naturalHeight: 16, aspectRatio: 1 },
+        cropBoxData: { left: 0, top: 0, width: 16, height: 16 }
+    });
+    trackExportCanvases(t, window, element, () => createCanvas(16, 16));
+
+    let receiver;
+    cropper.getCroppedCanvas({
+        beforeDraw() {
+            receiver = this;
+        }
+    });
+    assert.equal(receiver, cropper);
+});
+
 test("exports a small PNG with the selected pixels and only one output canvas", async t => {
     const source = createCanvas(4096, 2048);
     const context = source.getContext("2d");

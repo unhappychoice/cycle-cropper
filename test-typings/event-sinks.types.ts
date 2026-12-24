@@ -14,7 +14,16 @@ export const events: EventSinks = {
 };
 
 export const canvasWidth$: Stream<number | undefined> = sinks.cropper$.map(
-    cropper => cropper.getCroppedCanvas({ width: 100 })?.width
+    cropper =>
+        cropper.getCroppedCanvas({
+            width: 100,
+            fillColor: "#fff",
+            beforeDraw(context, canvas) {
+                context.fillRect(0, 0, canvas.width, this.getData().height);
+                // @ts-expect-error Canvas options are not properties of the cropper instance.
+                context.fillStyle = this.fillColor ?? "#fff";
+            }
+        })?.width
 );
 
 // @ts-expect-error The cropped canvas can be unavailable.
