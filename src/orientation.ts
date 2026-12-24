@@ -1,44 +1,61 @@
 import { createOrientationScanner, OrientationEntry } from "./jpeg-orientation";
+import { correctedJpegUrl } from "./jpeg-url";
 
 const orientationTimeoutMs = 3000;
 const orientationMaxBytes = 8 * 1024 * 1024;
-const inlineJpegPrefix = "data:image/jpeg;base64,";
-const inlineJpegPayloadLimit = 4 * 1024 * 1024;
 
-export const exceedsInlineJpegLimit = (url: string): boolean =>
-    url.length > inlineJpegPrefix.length + inlineJpegPayloadLimit && url.startsWith(inlineJpegPrefix);
+type Transform = { rotate: number; scaleX: number; scaleY: number };
+type OrientationResult =
+    | { kind: "unavailable" }
+    | ({ kind: "unchanged" } & Transform)
+    | ({ kind: "corrected"; readonly url: string } & Transform);
 
-type OrientedJpeg = OrientationEntry & { bytes: Uint8Array };
+const unavailable = { kind: "unavailable" } as const;
+const unchanged = { kind: "unchanged", rotate: 0, scaleX: 1, scaleY: 1 } as const;
 
-// Cropper.js scans for APP1 bytes even inside other segments. Reset only the validated entry.
-export const correctedJpegUrl = ({ bytes, offset, littleEndian }: OrientedJpeg): string => {
-    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).setUint16(offset, 1, littleEndian);
-    if ("toBase64" in bytes && typeof bytes.toBase64 === "function") return inlineJpegPrefix + bytes.toBase64();
+// Match Cropper.js 1.7.0's rotation and reflection conventions.
+const orientationTransforms: Record<number, [number, number, number]> = {
+    2: [0, -1, 1],
+    3: [-180, 1, 1],
+    4: [0, 1, -1],
+    5: [90, 1, -1],
+    6: [90, 1, 1],
+    7: [90, -1, 1],
+    8: [-90, 1, 1]
+};
 
-    const chunks: string[] = [];
-    for (let start = 0; start < bytes.length; start += 8192) {
-        chunks.push(String.fromCharCode(...bytes.subarray(start, start + 8192)));
-    }
-    return inlineJpegPrefix + btoa(chunks.join(""));
+const corrected = (entry: OrientationEntry, bytes: Uint8Array): OrientationResult => {
+    const [rotate, scaleX, scaleY] = orientationTransforms[entry.orientation]!;
+    let url: string | undefined;
+    return {
+        kind: "corrected",
+        rotate,
+        scaleX,
+        scaleY,
+        // Encode only after cancellation checks and within the caller's image error handler.
+        get url() {
+            return (url ??= correctedJpegUrl({ ...entry, bytes }));
+        }
+    };
 };
 
 export const requestOrientation = (
     url: string,
     options: Pick<RequestInit, "credentials" | "referrerPolicy">,
-    complete: (jpeg?: OrientedJpeg | null) => void
+    complete: (result: OrientationResult) => void
 ): (() => void) => {
     const controller = new AbortController();
     const cancel = () => {
         clearTimeout(deadline);
         controller.abort();
     };
-    const finish = (jpeg?: OrientedJpeg | null) => {
+    const finish = (result: OrientationResult) => {
         if (controller.signal.aborted) return;
         cancel();
-        complete(jpeg);
+        complete(result);
     };
-    const deadline = setTimeout(() => finish(), orientationTimeoutMs);
-    readOrientation(url, options, controller.signal).then(finish, () => finish());
+    const deadline = setTimeout(() => finish(unavailable), orientationTimeoutMs);
+    readOrientation(url, options, controller.signal).then(finish, () => finish(unavailable));
     return cancel;
 };
 
@@ -46,11 +63,11 @@ const readOrientation = async (
     url: string,
     options: Pick<RequestInit, "credentials" | "referrerPolicy">,
     signal: AbortSignal
-): Promise<OrientedJpeg | null | undefined> => {
+): Promise<OrientationResult> => {
     const response = await fetch(url, { ...options, signal });
-    if (!response.ok) return;
+    if (!response.ok) return unavailable;
     const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-    if (!response.body || (!url.startsWith("blob:") && mediaType !== "image/jpeg")) return;
+    if (!response.body || (!url.startsWith("blob:") && mediaType !== "image/jpeg")) return unavailable;
 
     const reader = response.body.getReader();
     let bytes = new Uint8Array(0);
@@ -60,15 +77,15 @@ const readOrientation = async (
     try {
         while (!signal.aborted) {
             const { done, value } = await reader.read();
-            if (signal.aborted) return undefined;
-            if (done) return entry ? { ...entry, bytes: bytes.subarray(0, size) } : null;
+            if (signal.aborted) return unavailable;
+            if (done) return entry ? corrected(entry, bytes.subarray(0, size)) : unchanged;
             // Fetch exposes decoded bytes even when Content-Length describes the encoded body.
             size += value.byteLength;
-            if (size > orientationMaxBytes) return undefined;
+            if (size > orientationMaxBytes) return unavailable;
             if (!value.byteLength) continue;
             const start = size - value.byteLength;
             entry ??= scan(bytes.subarray(0, start), value);
-            if (entry === false) return null;
+            if (entry === false) return unchanged;
 
             if (start === 0 && canReuseChunk(value)) {
                 bytes = value;
@@ -85,7 +102,7 @@ const readOrientation = async (
     } finally {
         reader.releaseLock();
     }
-    return undefined;
+    return unavailable;
 };
 
 const canReuseChunk = (chunk: Uint8Array): chunk is Uint8Array<ArrayBuffer> => {

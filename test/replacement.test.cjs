@@ -2896,7 +2896,8 @@ for (const [description, header] of [
     ["no EXIF segment", "ffd8ffffe00006ffe10000ffda"],
     ["invalid JPEG marker prefix", "ffd800e1"],
     ["invalid APP1 length", "ffd8ffe10001"],
-    ["non-EXIF APP1", "ffd8ffe10008584d50000000"],
+    ["APP1 too short for EXIF", "ffd8ffe10008"],
+    ["non-EXIF APP1", "ffd8ffe1ffff45786970"],
     ["invalid TIFF byte order", "ffd8ffe100224578696600004d49002a00000008000101120003000000010006000000000000"],
     ["invalid TIFF magic number", "ffd8ffe100224578696600004d4d002b00000008000101120003000000010006000000000000"],
     ["EXIF directory inside the TIFF header", "ffd8ffe100104578696600004d4d002a00000004"],
@@ -2906,7 +2907,7 @@ for (const [description, header] of [
 ]) {
     test(`loads the original JPEG before metadata EOF with ${description}`, async t => {
         const { cropper, finishImageLoad, ready, requests } = setupOrientationRequests(t);
-        const encode = t.mock.method(require("../dist/orientation"), "correctedJpegUrl");
+        const encode = t.mock.method(require("../dist/jpeg-url"), "correctedJpegUrl");
         const cancel = t.mock.fn();
         const chunks = [...Buffer.from(header, "hex")].map(byte => Uint8Array.of(byte));
         const pull = t.mock.fn(controller => {
@@ -3001,6 +3002,8 @@ for (const { url, status, contentType, rotation } of [
 
         assert.equal(cropper.imageData.rotate, rotation);
         if (rotation === undefined) {
+            assert.equal(cropper.imageData.scaleX, undefined);
+            assert.equal(cropper.imageData.scaleY, undefined);
             assert.equal(cropper.image.src.replace(/\?timestamp=\d+$/, ""), url);
         } else {
             assert.match(cropper.image.src, /^data:image\/jpeg;base64,/);
@@ -3248,7 +3251,7 @@ test("bounds decoded EXIF bytes even when the encoded Content-Length is smaller"
     const { cropper, finishImageLoad, finishOriginalLoad, image$, requests } = setupOrientationRequests(t);
     const byteLimit = 8 * 1024 * 1024;
     const jpeg = Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex");
-    const encode = t.mock.method(require("../dist/orientation"), "correctedJpegUrl");
+    const encode = t.mock.method(require("../dist/jpeg-url"), "correctedJpegUrl");
     const headers = { "content-type": "image/jpeg", "content-encoding": "gzip", "content-length": "16384" };
     const cancel = t.mock.fn();
     const chunks = [jpeg, new Uint8Array(byteLimit - jpeg.length), Uint8Array.of(0)];

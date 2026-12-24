@@ -3,7 +3,8 @@ import type { CropperRuntime } from "./cropper-runtime";
 import { cancelSizing, DOMCropper, reportCropperError } from "./dom-cropper";
 import type { CropperInstance as PublicCropperInstance } from "./interfaces";
 import type { CropperOptions } from "./options";
-import { correctedJpegUrl, exceedsInlineJpegLimit, requestOrientation } from "./orientation";
+import { exceedsInlineJpegLimit } from "./jpeg-url";
+import { requestOrientation } from "./orientation";
 
 type CropperElement = HTMLImageElement & { cropper?: CropperRuntime };
 
@@ -254,17 +255,6 @@ const resolveImageUrl = (document: Document, url: string): string => {
     return link.href;
 };
 
-// Match Cropper.js 1.7.0's rotation and reflection conventions.
-const orientationTransforms: Record<number, [number, number, number]> = {
-    2: [0, -1, 1],
-    3: [-180, 1, 1],
-    4: [0, 1, -1],
-    5: [90, 1, -1],
-    6: [90, 1, 1],
-    7: [90, -1, 1],
-    8: [-90, 1, 1]
-};
-
 class ImageCropper extends DOMCropper {
     // Cropper calls load() from its constructor.
     declare private originalLoad: HTMLImageElement | undefined;
@@ -360,13 +350,13 @@ class ImageCropper extends DOMCropper {
                 credentials: element.crossOrigin === "use-credentials" ? "include" : "same-origin",
                 referrerPolicy: (element.referrerPolicy || "") as ReferrerPolicy
             },
-            jpeg => {
+            result => {
                 this.cancelOrientation = undefined;
                 this.reloading = false;
                 try {
-                    if (jpeg) this.url = correctedJpegUrl(jpeg);
-                    if (jpeg !== undefined) {
-                        const [rotate, scaleX, scaleY] = orientationTransforms[jpeg?.orientation ?? 1] ?? [0, 1, 1];
+                    if (result.kind === "corrected") this.url = result.url;
+                    if (result.kind !== "unavailable") {
+                        const { rotate, scaleX, scaleY } = result;
                         if (options.rotatable) imageData.rotate = rotate;
                         if (options.scalable) Object.assign(imageData, { scaleX, scaleY });
                     }

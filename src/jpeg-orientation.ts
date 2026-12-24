@@ -4,6 +4,9 @@ export interface OrientationEntry {
     orientation: number;
 }
 
+const exifSignature = [0x45, 0x78, 0x69, 0x66];
+const tiff = 6;
+
 export const createOrientationScanner = () => {
     let offset = 0;
 
@@ -37,9 +40,15 @@ export const createOrientationScanner = () => {
 
             // Cropper.js only inspects the first APP1 segment.
             if (marker === 0xe1) {
-                if (offset + 2 + length > size) return undefined;
                 const start = offset + 4;
-                return findOrientation(exifPayload(prefix, chunk, start, length - 2), start);
+                const payloadLength = length - 2;
+                if (payloadLength < tiff + 8) return false;
+                for (let i = 0; i < exifSignature.length; i++) {
+                    if (start + i >= size) return undefined;
+                    if (byte(start + i) !== exifSignature[i]) return false;
+                }
+                if (start + payloadLength > size) return undefined;
+                return findOrientation(exifPayload(prefix, chunk, start, payloadLength), start);
             }
             offset += 2 + length;
         }
@@ -60,9 +69,6 @@ const exifPayload = (prefix: Uint8Array, chunk: Uint8Array, start: number, lengt
 };
 
 const findOrientation = (payload: DataView, start: number): OrientationEntry | false => {
-    const tiff = 6;
-    if (payload.byteLength < tiff + 8 || payload.getUint32(0) !== 0x45786966) return false;
-
     const byteOrder = payload.getUint16(tiff);
     const littleEndian = byteOrder === 0x4949;
     if (!littleEndian && byteOrder !== 0x4d4d) return false;
