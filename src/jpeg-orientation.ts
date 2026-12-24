@@ -79,6 +79,10 @@ const findOrientation = (payload: DataView, start: number): OrientationEntry | f
         if (payload.getUint16(entry, littleEndian) === 0x0112) {
             const value = entry + 8;
             if (value + 2 > payload.byteLength) return false;
+            // Orientation must be a single TIFF SHORT.
+            if (payload.getUint16(entry + 2, littleEndian) !== 3 || payload.getUint32(entry + 4, littleEndian) !== 1) {
+                return false;
+            }
             const orientation = payload.getUint16(value, littleEndian);
             return orientation >= 2 && orientation <= 8 && { offset: start + value, littleEndian, orientation };
         }
