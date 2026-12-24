@@ -181,6 +181,23 @@ for (const [description, split] of [
     });
 }
 
+for (const [description, chunks] of [
+    ["a short APP1 length", [Buffer.from("ffd8ffe1000f", "hex")]],
+    ["an http signature", [Buffer.from("ffd8ffe1ffff68747470", "hex")]],
+    ["a split signature", [Buffer.from("ffd8ffe1ffff4578", "hex"), Buffer.from("ip")]],
+    ["a mismatched first byte", [Buffer.from("ffd8ffe1ffff68", "hex")]]
+]) {
+    test(`stops reading APP1 as soon as it sees ${description}`, async t => {
+        const { reader, fetch } = mockJpegResponse(t, [...chunks, Buffer.alloc(65529)]);
+        const result = await new Promise(resolve => requestOrientation("photo.jpg", requestOptions, resolve));
+
+        assert.equal(result, null);
+        assert.equal(reader.read.mock.callCount(), chunks.length);
+        assert.equal(reader.releaseLock.mock.callCount(), 1);
+        assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true);
+    });
+}
+
 test("preserves the entire JPEG when the orientation value spans chunks", async t => {
     const jpeg = Buffer.concat([
         Buffer.from([0xff, 0xd8, 0xff]),
