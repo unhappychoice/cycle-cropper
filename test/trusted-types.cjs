@@ -37,7 +37,10 @@ test("replacement image requests inherit the mounted image referrer policy", { t
         for (const policy of ["no-referrer", undefined]) {
             const page = await browser.newPage();
             await page.goto(appUrl);
-            await page.evaluate(check => window.mountCropper("#preview", false, undefined, check), checkOrientation);
+            await page.evaluate(
+                checkOrientation => window.mountCropper("#preview", false, undefined, { checkOrientation }),
+                checkOrientation
+            );
             await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
             const path = `/${checkOrientation}-${policy}.jpg`;
             const imageAssignments = [
@@ -168,6 +171,43 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
     }
 });
 
+for (const direct of [false, true]) {
+    test(
+        `exports protocol-relative images replaced via ${direct ? "replace()" : "image$"}`,
+        { timeout: 30000 },
+        async t => {
+            const { browser, url } = await startBrowser(t);
+            const page = await browser.newPage();
+            const canvas = createCanvas(160, 120);
+            const context = canvas.getContext("2d");
+            context.fillStyle = "red";
+            context.fillRect(0, 0, 160, 120);
+            const original = canvas.toBuffer("image/png");
+            await page.route(`${url}/original.png`, route =>
+                route.fulfill({ contentType: "image/png", body: original })
+            );
+            context.fillStyle = "blue";
+            context.fillRect(0, 0, 160, 120);
+            await page.route("http://cdn.example.com/photo.png*", route =>
+                route.fulfill({
+                    headers: { "Access-Control-Allow-Origin": "*" },
+                    contentType: "image/png",
+                    body: canvas.toBuffer("image/png")
+                })
+            );
+            await page.goto(url);
+            await page.evaluate(() => window.mountCropper(undefined, false, "#app", { initialImage: "/original.png" }));
+            await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+            await page.evaluate(
+                direct => window.cropperTest.replaceImage("//cdn.example.com/photo.png", direct),
+                direct
+            );
+            await page.waitForFunction(() => window.cropperTest.readyCount() === 2);
+            await assertBlueExport(page);
+        }
+    );
+}
+
 test("keeps a loaded same-size replacement ready after a base URL change", { timeout: 30000 }, async t => {
     const { browser, url } = await startBrowser(t);
     const page = await browser.newPage({ viewport: { width: 176, height: 480 } });
@@ -233,13 +273,16 @@ for (const source of ["image$", "crop listener"]) {
 async function assertBlueExport(page) {
     await page.evaluate(() => window.cropperTest.exportPNG());
     await page.waitForFunction(() => window.cropperTest.result());
-    const pixel = await page.evaluate(async () => {
-        const bitmap = await createImageBitmap(window.cropperTest.result().blob);
+    const png = await page.evaluate(async () => {
+        const result = window.cropperTest.result();
+        if (!result.ok) return result;
+        const bitmap = await createImageBitmap(result.blob);
         const context = document.createElement("canvas").getContext("2d");
         context.drawImage(bitmap, 0, 0);
-        return Array.from(context.getImageData(0, 0, 1, 1).data);
+        bitmap.close();
+        return { type: result.blob.type, pixel: Array.from(context.getImageData(0, 0, 1, 1).data) };
     });
-    assert.deepEqual(pixel, [0, 0, 255, 255]);
+    assert.deepEqual(png, { type: "image/png", pixel: [0, 0, 255, 255] });
 }
 
 test("keyboard cropping follows focus inside a shadow root", { timeout: 30000 }, async t => {

@@ -268,13 +268,13 @@ class ImageCropper extends DOMCropper {
     override load(url: string): void {
         const { element, options } = this;
         const { checkOrientation } = options;
+        const { ownerDocument } = element;
+        const resolvedUrl = resolveImageUrl(ownerDocument, url);
         if (!checkOrientation || (!options.rotatable && !options.scalable)) {
-            super.load(url);
+            super.load(resolvedUrl);
             return;
         }
 
-        const { ownerDocument } = element;
-        const resolvedUrl = resolveImageUrl(ownerDocument, url);
         if (exceedsInlineJpegLimit(resolvedUrl)) {
             options.checkOrientation = false;
             try {
