@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { finishLoading, mountImage, unmountImage } = require("./image-lifecycle.cjs");
+const { finishLoading, loadWithQueuedDuplicate, mountImage, unmountImage } = require("./image-lifecycle.cjs");
 const { setImmediate, setTimeout } = require("node:timers/promises");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { trackExportCanvases, decodePixels } = require("./export-canvas.cjs");
@@ -717,6 +717,16 @@ test("waits for a same-size replacement before exporting the original crop", asy
     const result = await requestExport();
     assert.equal(ready.mock.callCount(), 1);
     await assertGreenCrop(result);
+});
+
+test("keeps the loaded crop exportable after skipping a queued duplicate and changing the base URL", async t => {
+    const { cropper, image$, requestExport } = setupPixelExport(t);
+    const base = loadWithQueuedDuplicate(cropper, image$);
+    assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
+
+    base.href = "https://example.test/after/";
+    assert.notEqual(cropper.image.currentSrc, cropper.image.src);
+    await assertGreenCrop(await requestExport());
 });
 
 test("reports only the current same-size failure and retries its URL", async t => {
