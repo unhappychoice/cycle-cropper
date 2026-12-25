@@ -1674,6 +1674,28 @@ Object.entries(firstDragReplacements).forEach(([entryPoint, requestReplacement])
     });
 });
 
+test("reports a streamed URL resolution failure once and loads the fallback", async t => {
+    const { document, image$, sinks, currentCropper, error } = setup(t);
+    t.after(() => sinks.dispose());
+    const failure = new Error("Cannot resolve image URL");
+    t.mock.method(document, "createElement").mock.mockImplementationOnce(() => {
+        throw failure;
+    });
+    error.mock.mockImplementationOnce(() => image$.shamefullySendNext("fallback.png"));
+
+    image$.shamefullySendNext("first.png");
+    await Promise.resolve();
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].arguments[0].detail, failure);
+
+    await Promise.resolve();
+    const cropper = currentCropper();
+    assert.equal(cropper.image.getAttribute("src"), "fallback.png");
+    finishLoading(cropper, 320, 240);
+    assert.equal(cropper.ready, true);
+    assert.equal(error.mock.callCount(), 1);
+});
+
 test("reports a malformed first streamed JPEG once and readies the fallback emitted by the error callback", async t => {
     const ready = t.mock.fn();
     const { image$, sinks, currentCropper, error } = setup(t, undefined, { checkOrientation: true, ready });
