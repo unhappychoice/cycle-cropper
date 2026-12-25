@@ -113,6 +113,20 @@ for (const restore of [true, false]) {
     });
 }
 
+test("uses default container minimums for negative and NaN dimensions on mount and resize", t => {
+    const size = { width: 120, height: 80 };
+    const { cropper, resize } = mountCropper(t, size, { minContainerWidth: -1, minContainerHeight: NaN });
+    assert.deepEqual(cropper.getContainerData(), { width: 200, height: 100 });
+
+    Object.assign(size, { width: 320, height: 240 });
+    resize();
+    assert.deepEqual(cropper.getContainerData(), size);
+
+    Object.assign(size, { width: 160, height: 90 });
+    resize();
+    assert.deepEqual(cropper.getContainerData(), { width: 200, height: 100 });
+});
+
 test("renders on window resize only when the effective container size changes", t => {
     const size = { width: 120, height: 240 };
     const { cropper, resize } = mountCropper(t, size, { minContainerWidth: 200, minContainerHeight: 240 });
