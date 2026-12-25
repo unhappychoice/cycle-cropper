@@ -46,7 +46,12 @@ export const createCropper = (
             pendingReplacements.delete(cropper);
             replacementScheduled = false;
             handlingLoadError = false;
-            if (!destroyed) replace?.();
+            if (destroyed || !replace) return;
+            try {
+                replace();
+            } catch (error) {
+                reportCropperError(element, cropperOptions, error);
+            }
         });
     };
 
@@ -54,11 +59,7 @@ export const createCropper = (
         const { disabled } = cropper;
         if (!image || disabled || appliedImage === resolveImageUrl(element.ownerDocument, image)) return;
 
-        try {
-            cropper.replace(image);
-        } catch (error) {
-            reportCropperError(element, cropperOptions, error);
-        }
+        cropper.replace(image);
     };
 
     const cropperOptions = {
@@ -113,13 +114,7 @@ export const createCropper = (
         if (destroyed) return this;
         if (!url || this.disabled) return replace.call(this, url, hasSameSize);
         if (handlingLoadError || isEmittingEvent?.()) {
-            pendingReplacements.set(cropper, () => {
-                try {
-                    replaceImage.call(this, url, hasSameSize);
-                } catch (error) {
-                    reportCropperError(element, cropperOptions, error);
-                }
-            });
+            pendingReplacements.set(cropper, () => replaceImage.call(this, url, hasSameSize));
             scheduleReplacement();
             return this;
         }
