@@ -1,7 +1,7 @@
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, isReplacementReady } from "./cropper";
-import type { CropperRuntime } from "./cropper-runtime";
+import { type CropperRuntime, rebaseCropBoxDrag } from "./cropper-runtime";
 import { Actions } from "./intent";
 import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, EventSinks, Props, ZoomEvent } from "./interfaces";
 import { handleCropKey } from "./keyboard";
@@ -159,7 +159,12 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         emit(crop$, e);
     };
     const cropend = (e: CropEndEvent) => emit(cropEnd$, e);
-    const cropmove = (e: CropMoveEvent) => emit(cropMove$, e);
+    const cropmove = (e: CropMoveEvent) => {
+        const pointers = cropper?.pointers;
+        emit(cropMove$, e);
+        // disable() replaces the pointers that Cropper.js needs to finish this move.
+        if (cropper?.pointers !== pointers) e.preventDefault();
+    };
     const cropstart = (e: CropStartEvent) => {
         const pointers = cropper?.pointers;
         emit(cropStart$, e);
@@ -172,6 +177,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     const options: CropperOptions = {
         ...cropperOptions,
         getPendingRatio: () => pendingRatio,
+        applyPendingRatio,
         ready(event) {
             applyPendingRatio();
             // A crop listener can tear down the instance before ready is dispatched or during ratio application.
@@ -189,15 +195,6 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     const mounted = element && createCropper(element, options, image, onDestroy, () => eventDepth > 0);
 
     cropper = mounted?.cropper;
-    if (cropper) {
-        // Re-enabling an existing cropper does not trigger another ready event.
-        const enable = cropper.enable;
-        cropper.enable = function () {
-            const result = enable.call(this);
-            applyPendingRatio();
-            return result;
-        };
-    }
     const setAspectRatio = (ratio: number) => {
         pendingRatio = ratio;
         applyPendingRatio();
@@ -217,16 +214,4 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         cropStart$,
         zoom$
     };
-};
-
-const rebaseCropBoxDrag = (cropper: CropperRuntime) => {
-    if (!cropper.cropBoxDragStartData) return;
-    // Cropper.js snapshots the box on the next move and measures displacement from the pointer start.
-    cropper.cropBoxDragStartData = null;
-    const { pointers } = cropper;
-    Object.keys(pointers).forEach(key => {
-        const pointer = pointers[key]!;
-        pointer.startX = pointer.endX;
-        pointer.startY = pointer.endY;
-    });
 };

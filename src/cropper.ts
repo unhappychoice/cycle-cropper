@@ -11,14 +11,8 @@ type CropperElement = HTMLImageElement & { cropper?: CropperRuntime };
 const pendingReplacements = new WeakMap<CropperRuntime, () => void>();
 const sameSizeReplacements = new WeakSet<CropperRuntime>();
 
-export const isReplacementReady = (cropper: CropperRuntime): boolean => {
-    if (pendingReplacements.has(cropper)) return false;
-    if (!sameSizeReplacements.has(cropper)) return true;
-
-    const { image } = cropper;
-    // While a replacement is pending, the clone can still expose the previous image.
-    return !!image?.complete && image.currentSrc === image.src && image.naturalWidth > 0;
-};
+export const isReplacementReady = (cropper: CropperRuntime): boolean =>
+    !pendingReplacements.has(cropper) && (!sameSizeReplacements.has(cropper) || isCloneLoaded(cropper.image));
 
 export const createCropper = (
     element: HTMLImageElement,
@@ -31,6 +25,7 @@ export const createCropper = (
     let initialData = options.data;
     const initialImageUrl = initialImage && resolveImageUrl(element.ownerDocument, initialImage);
     let appliedImage = initialImageUrl;
+    let initialLoadReplaced = false;
     let reportedLoadError = false;
     let replacementScheduled = false;
     let handlingLoadError = false;
@@ -46,7 +41,12 @@ export const createCropper = (
             pendingReplacements.delete(cropper);
             replacementScheduled = false;
             handlingLoadError = false;
-            if (!destroyed) replace?.();
+            if (destroyed || !replace) return;
+            try {
+                replace();
+            } catch (error) {
+                reportCropperError(element, cropperOptions, error);
+            }
         });
     };
 
@@ -54,11 +54,7 @@ export const createCropper = (
         const { disabled } = cropper;
         if (!image || disabled || appliedImage === resolveImageUrl(element.ownerDocument, image)) return;
 
-        try {
-            cropper.replace(image);
-        } catch (error) {
-            reportCropperError(element, cropperOptions, error);
-        }
+        cropper.replace(image);
     };
 
     const cropperOptions = {
@@ -95,7 +91,7 @@ export const createCropper = (
         cropper = new ImageCropper(element, cropperOptions);
         // Let the model finish mounting before the error callback can emit a fallback image.
         queueMicrotask(() => {
-            if (!destroyed) reportCropperError(element, cropperOptions, error);
+            if (!destroyed && !initialLoadReplaced) reportCropperError(element, cropperOptions, error);
         });
     }
 
@@ -113,13 +109,7 @@ export const createCropper = (
         if (destroyed) return this;
         if (!url || this.disabled) return replace.call(this, url, hasSameSize);
         if (handlingLoadError || isEmittingEvent?.()) {
-            pendingReplacements.set(cropper, () => {
-                try {
-                    replaceImage.call(this, url, hasSameSize);
-                } catch (error) {
-                    reportCropperError(element, cropperOptions, error);
-                }
-            });
+            pendingReplacements.set(cropper, () => replaceImage.call(this, url, hasSameSize));
             scheduleReplacement();
             return this;
         }
@@ -127,19 +117,20 @@ export const createCropper = (
         pendingReplacements.delete(cropper);
         stopObservingReplacement?.();
         stopObservingReplacement = undefined;
+        initialLoadReplaced = true;
         appliedImage = undefined;
         reportedLoadError = false;
         const image = hasSameSize && this.ready ? this.image : undefined;
+        const resolvedUrl = resolveImageUrl(element.ownerDocument, url);
         const replaceInPlace = !!image;
         if (replaceInPlace) {
-            (this as DOMCropper).updateReplacementReferrerPolicy(image);
+            (this as DOMCropper).prepareReplacement(image, resolvedUrl);
             // Cropper leaves this listener behind after a successful load.
             element.removeEventListener("error", cropperOptions.error);
             sameSizeReplacements.add(this);
         } else {
             sameSizeReplacements.delete(this);
         }
-        const resolvedUrl = resolveImageUrl(element.ownerDocument, url);
         const result = replaceInPlace ? replace.call(this, url, hasSameSize) : reloadImage(this, replace, url);
         // Cropper clears data in replace() before the asynchronous load builds the crop box.
         if (!replaceInPlace && resolvedUrl === initialImageUrl && initialData) this.options.data = initialData;
@@ -176,6 +167,10 @@ export const createCropper = (
     };
 };
 
+// While a replacement is pending, the clone can still expose the previous image.
+const isCloneLoaded = (image: CropperRuntime["image"]): boolean =>
+    !!image?.complete && image.currentSrc === image.src && image.naturalWidth > 0;
+
 const observeReplacement = (cropper: CropperRuntime, image: HTMLImageElement, onError: EventListener): (() => void) => {
     const { element } = cropper;
     const cleanup = () => {
@@ -183,7 +178,7 @@ const observeReplacement = (cropper: CropperRuntime, image: HTMLImageElement, on
         image.removeEventListener("error", failed);
     };
     const loaded = () => {
-        if (cropper.image !== image || !isReplacementReady(cropper)) return;
+        if (cropper.image !== image || !isCloneLoaded(image)) return;
         sameSizeReplacements.delete(cropper);
         cleanup();
     };
@@ -268,13 +263,13 @@ class ImageCropper extends DOMCropper {
     override load(url: string): void {
         const { element, options } = this;
         const { checkOrientation } = options;
+        const { ownerDocument } = element;
+        const resolvedUrl = resolveImageUrl(ownerDocument, url);
         if (!checkOrientation || (!options.rotatable && !options.scalable)) {
-            super.load(url);
+            super.load(resolvedUrl);
             return;
         }
 
-        const { ownerDocument } = element;
-        const resolvedUrl = resolveImageUrl(ownerDocument, url);
         if (exceedsInlineJpegLimit(resolvedUrl)) {
             options.checkOrientation = false;
             try {
