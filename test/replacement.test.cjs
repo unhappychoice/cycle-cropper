@@ -234,6 +234,40 @@ const touchPointer = window => (target, type, pointerId, clientX) =>
         })
     );
 
+test("disabling from cropStart$ cancels the gesture and allows a fresh drag after enabling", t => {
+    const { window, document, sinks, currentCropper } = setup(t, undefined, {
+        initialImage: "first.png",
+        autoCrop: true
+    });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    const pointer = touchPointer(window);
+    const errors = [];
+    const moves = [];
+    window.addEventListener("error", event => errors.push(event.message));
+    sinks.cropMove$.addListener({ next: event => moves.push(event.detail.action) });
+    sinks.cropStart$.take(1).addListener({ next: () => cropper.disable() });
+
+    finishLoading(cropper, 320, 240);
+    const box = { left: 20, top: 10, width: 100, height: 80 };
+    cropper.setCropBoxData(box);
+    pointer(cropper.face, "pointerdown", 1, 50);
+    assert.equal(cropper.disabled, true);
+    pointer(document, "pointerup", 1, 50);
+    cropper.enable();
+    pointer(document, "pointermove", 1, 60);
+
+    assert.deepEqual(errors, []);
+    assert.deepEqual(moves, []);
+    assert.deepEqual(cropper.getCropBoxData(), box);
+
+    pointer(cropper.face, "pointerdown", 2, 50);
+    pointer(document, "pointermove", 2, 70);
+    pointer(document, "pointerup", 2, 70);
+    assert.deepEqual(moves, ["all"]);
+    assert.deepEqual(cropper.getCropBoxData(), { ...box, left: 40 });
+});
+
 test("disabling cancels the drag and lets a new finger resize without zooming", t => {
     const { window, document, sinks, currentCropper } = setup(t, undefined, {
         initialImage: "first.png",

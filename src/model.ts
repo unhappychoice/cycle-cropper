@@ -160,7 +160,12 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     };
     const cropend = (e: CropEndEvent) => emit(cropEnd$, e);
     const cropmove = (e: CropMoveEvent) => emit(cropMove$, e);
-    const cropstart = (e: CropStartEvent) => emit(cropStart$, e);
+    const cropstart = (e: CropStartEvent) => {
+        const pointers = cropper?.pointers;
+        emit(cropStart$, e);
+        // Cropper.js assigns the action after dispatch, even if a listener cleared the pointers.
+        if (cropper?.pointers !== pointers) e.preventDefault();
+    };
     const zoom = (e: ZoomEvent) => emit(zoom$, e);
 
     const cropperOptions = toCropperOptions(props);
