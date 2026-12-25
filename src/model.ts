@@ -1,7 +1,7 @@
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, isReplacementReady } from "./cropper";
-import type { CropperRuntime } from "./cropper-runtime";
+import { type CropperRuntime, rebaseCropBoxDrag } from "./cropper-runtime";
 import { Actions } from "./intent";
 import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, EventSinks, Props, ZoomEvent } from "./interfaces";
 import { handleCropKey } from "./keyboard";
@@ -209,16 +209,4 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         cropStart$,
         zoom$
     };
-};
-
-const rebaseCropBoxDrag = (cropper: CropperRuntime) => {
-    if (!cropper.cropBoxDragStartData) return;
-    // Cropper.js snapshots the box on the next move and measures displacement from the pointer start.
-    cropper.cropBoxDragStartData = null;
-    const { pointers } = cropper;
-    Object.keys(pointers).forEach(key => {
-        const pointer = pointers[key]!;
-        pointer.startX = pointer.endX;
-        pointer.startY = pointer.endY;
-    });
 };
