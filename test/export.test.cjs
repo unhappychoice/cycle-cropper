@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { drawCrop } = require("../dist/draw-crop");
 const { mountImage } = require("./image-lifecycle.cjs");
 const { setImmediate } = require("node:timers/promises");
 const { createCanvas } = require("@napi-rs/canvas");
@@ -64,6 +65,31 @@ test("exports a crop crossing the left edge of a large image with only the outpu
     const pixels = await decodePixels(results[0].blob, 64, 64);
     const row = Buffer.concat([Buffer.alloc(10 * 4), Buffer.alloc(54 * 4, Buffer.from([0, 0, 0, 255]))]);
     assert.deepEqual(Buffer.from(pixels), Buffer.alloc(64 * row.length, row));
+});
+
+test("a rounded crop entirely outside the image only draws for origin checks", async t => {
+    const canvas = createCanvas(1, 1);
+    const context = canvas.getContext("2d");
+    const drawImage = t.mock.method(context, "drawImage");
+    const beginPath = t.mock.method(context, "beginPath");
+    const fill = t.mock.method(context, "fill");
+    const image = createCanvas(32, 24);
+    image.getContext("2d").fillRect(0, 0, 32, 24);
+    image.ownerDocument = { createElement: () => canvas };
+    const cropper = { image, options: { borderRadius: "50%" } };
+    const source = { naturalWidth: 32, naturalHeight: 24 };
+    const crop = { x: 32, y: 0, width: 32, height: 24 };
+
+    const output = drawCrop(cropper, source, source, crop, crop.width);
+
+    assert.deepEqual(
+        drawImage.mock.calls.map(call => call.arguments),
+        [[image, 0, 0, 0, 0]]
+    );
+    assert.equal(beginPath.mock.callCount(), 0);
+    assert.equal(fill.mock.callCount(), 0);
+    const pixels = await decodePixels(output.toBuffer("image/png"), 32, 24);
+    assert.deepEqual(pixels, new Uint8ClampedArray(32 * 24 * 4));
 });
 
 for (const [borderRadius, cropBoxHeight, outputHeight] of [
