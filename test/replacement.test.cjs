@@ -477,13 +477,14 @@ test("uses the latest cross-origin image in previews after an early same-size re
     );
 });
 
-function setupPixelExport(t) {
+function setupPixelExport(t, aspectRatio$) {
     const firstURL = "https://example.test/first.png";
     const secondURL = "https://example.test/second.png";
     const export$ = Stream.never();
     const ready = t.mock.fn();
     const { window, element, image$, sinks, currentCropper } = setup(t, export$, {
         initialImage: firstURL,
+        aspectRatio$,
         checkCrossOrigin: false,
         ready
     });
@@ -563,19 +564,45 @@ test("allows exports after a queued replacement is superseded by the current ima
     assert.deepEqual(captures, [firstURL]);
 });
 
-test("waits for a same-size replacement before exporting the original crop", async t => {
-    const { window, element, cropper, ready, firstURL, secondURL, requestExport } = setupPixelExport(t);
-    const cropBox = cropper.getCropBoxData();
-    const clone = cropper.image;
+function setupSameSizeSwap(t, aspectRatio$) {
+    const fixture = setupPixelExport(t, aspectRatio$);
+    const clone = fixture.cropper.image;
 
     // Model a pending browser request that can still draw the previous decoded image.
-    let currentSrc = firstURL;
-    let complete = true;
     Object.defineProperties(clone, {
-        currentSrc: { get: () => currentSrc },
-        complete: { get: () => complete },
+        currentSrc: { value: fixture.firstURL, writable: true },
+        complete: { value: true, writable: true },
         naturalWidth: { value: 320 }
     });
+    const finishSwap = () => {
+        clone.currentSrc = fixture.secondURL;
+        clone.complete = true;
+        clone.dispatchEvent(new fixture.window.Event("load"));
+    };
+    return { ...fixture, clone, finishSwap };
+}
+
+test("applies each ratio change while a same-size replacement is pending", t => {
+    const aspectRatio$ = Stream.never();
+    const { cropper, sinks, secondURL, finishSwap } = setupSameSizeSwap(t, aspectRatio$);
+    const ratios = [];
+    sinks.crop$.addListener({ next: ({ detail }) => ratios.push(detail.width / detail.height) });
+
+    cropper.replace(secondURL, true);
+    aspectRatio$.shamefullySendNext(1);
+    assert.deepEqual(ratios, [1]);
+    aspectRatio$.shamefullySendNext(2);
+    assert.deepEqual(ratios, [1, 2]);
+
+    finishSwap();
+    const { width, height } = cropper.getCropBoxData();
+    assert.equal(width / height, 2);
+    assert.deepEqual(ratios, [1, 2]);
+});
+
+test("waits for a same-size replacement before exporting the original crop", async t => {
+    const { window, element, cropper, ready, secondURL, requestExport, clone, finishSwap } = setupSameSizeSwap(t);
+    const cropBox = cropper.getCropBoxData();
     const original = await requestExport();
     assert.equal(original.ok, true);
     const originalPixels = await decodePixels(original.blob, 40, 50);
@@ -587,11 +614,9 @@ test("waits for a same-size replacement before exporting the original crop", asy
     clone.dispatchEvent(new window.Event("load"));
     assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
 
-    complete = false;
+    clone.complete = false;
     assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
-    currentSrc = secondURL;
-    complete = true;
-    clone.dispatchEvent(new window.Event("load"));
+    finishSwap();
 
     assert.deepEqual(cropper.getCropBoxData(), cropBox);
     const result = await requestExport();

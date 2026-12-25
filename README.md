@@ -201,8 +201,12 @@ const cropperSinks = CropperComponent({
 
 `props$.aspectRatio` sets the starting ratio, and `NaN` allows free-form crops.
 The latest selection carries over to replacement images and remounted image
-elements. If selections arrive while an image is loading, the component applies
-the latest one when it is ready.
+elements. During an initial load or a full replacement, the component applies
+only the latest selection when the cropper becomes ready.
+
+When `cropper.replace(url, true)` swaps same-size images in place, the cropper
+stays ready. While enabled, it applies each ratio change immediately, so an
+active crop can emit `crop$` updates while the previous image is still visible.
 
 ### Export a PNG on demand
 
