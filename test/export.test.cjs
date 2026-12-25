@@ -342,9 +342,52 @@ test("releases slots immediately when a direct crop cannot get a canvas context"
     ]);
 });
 
+test("keeps the rounded mask when a crop partially overlaps the right edge", async t => {
+    const source = createCanvas(64, 32);
+    source.getContext("2d").fillRect(0, 0, 64, 32);
+    const { window, element, export$, results } = mountExport(t, {
+        props: { viewMode: 0, borderRadius: "50%" },
+        imageData: { width: 64, naturalWidth: 64, naturalHeight: 32, aspectRatio: 2 },
+        canvasData: { naturalWidth: 64, naturalHeight: 32, aspectRatio: 2 },
+        cropBoxData: { left: 48, top: 0, width: 32, height: 32 }
+    });
+    trackExportCanvases(t, window, element, () => source);
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    const pixels = await decodePixels(results[0].blob, 32, 32);
+    const alpha = (x, y) => pixels[(y * 32 + x) * 4 + 3];
+    assert.equal(alpha(0, 0), 0);
+    assert.equal(alpha(15, 16), 255);
+    assert.equal(alpha(16, 16), 0);
+});
+
+test("a rounded crop touching the right edge from outside only draws for origin checks", async t => {
+    const { window, element, export$, results } = mountExport(t, {
+        props: { viewMode: 0, borderRadius: "50%" },
+        imageData: { width: 4096, naturalWidth: 4096, naturalHeight: 2048, aspectRatio: 2 },
+        canvasData: { naturalWidth: 4096, naturalHeight: 2048, aspectRatio: 2 },
+        cropBoxData: { left: 4096, top: 0, width: 4096, height: 2048 }
+    });
+    const context = { drawImage: t.mock.fn(), beginPath: t.mock.fn(), fill: t.mock.fn() };
+    const prototype = window.HTMLCanvasElement.prototype;
+    t.mock.method(prototype, "getContext", () => context);
+    t.mock.method(prototype, "toBlob", callback => callback(new Blob()));
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.equal(context.drawImage.mock.callCount(), 1);
+    assert.deepEqual(context.drawImage.mock.calls[0].arguments, [element, 0, 0, 0, 0]);
+    assert.equal(context.beginPath.mock.callCount(), 0);
+    assert.equal(context.fill.mock.callCount(), 0);
+    assert.equal(results[0].ok, true);
+});
+
 test("exports a transparent PNG fully left of a large image with only the output canvas", async t => {
     const { window, element, export$, results } = mountExport(t, {
-        props: { viewMode: 0 },
+        props: { viewMode: 0, borderRadius: "50%" },
         imageData: { width: 4096, naturalWidth: 4096, naturalHeight: 2048, aspectRatio: 2 },
         canvasData: { naturalWidth: 4096, naturalHeight: 2048, aspectRatio: 2 },
         cropBoxData: { left: -65, top: 0, width: 64, height: 64 }
