@@ -12,8 +12,7 @@ window.mountCropper = (
     preview,
     keyboard = false,
     container = "#app",
-    checkOrientation = Boolean(preview),
-    initialImage = image("red")
+    { initialImage = image("red"), checkOrientation = preview ? true : undefined } = {}
 ) => {
     const image$ = Stream.never();
     const export$ = Stream.never();
@@ -35,7 +34,7 @@ window.mountCropper = (
                 props$: Stream.of({
                     preview,
                     checkCrossOrigin: true,
-                    checkOrientation,
+                    ...(checkOrientation === undefined ? {} : { checkOrientation }),
                     aspectRatio: keyboard ? 1 : undefined,
                     autoCrop: !keyboard,
                     ready: () => readyCount++,

@@ -1,6 +1,7 @@
 import Stream from "xstream";
 import flattenConcurrently from "xstream/extra/flattenConcurrently";
 import sampleCombine from "xstream/extra/sampleCombine";
+import { cropperRoots } from "./cropper-preview";
 import { createExporter } from "./exporter";
 import { intent } from "./intent";
 import { CropperInstance, EventSinks, ExportResult, Sinks, Sources } from "./interfaces";
@@ -16,11 +17,21 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const actions = intent(sources, imageElement$.startWith(undefined));
     const disposed$ = Stream.never<void>();
     const { state$, isDisposed, isMounted, handleCropKey, dispose: disposeModel } = model(actions);
+    let source: HTMLImageElement | undefined;
+    const setSource = (element?: HTMLImageElement) => {
+        if (source) cropperRoots.delete(source);
+        source = element;
+        if (source) cropperRoots.add(source);
+    };
     // Invalidation can arrive during delivery of the original mount.
     const currentState = ({ cropper }: State) => cropper === undefined || isMounted(cropper);
     const vdom$ = view(
         imageSelector,
-        element => imageElement$.shamefullySendNext(element),
+        element => {
+            if (isDisposed()) return;
+            setSource(element);
+            imageElement$.shamefullySendNext(element);
+        },
         sources.keyboard ? { handleCropKey, state$: state$.filter(currentState) } : undefined
     );
 
@@ -56,6 +67,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const dispose = () => {
         if (isDisposed()) return;
         disposeModel();
+        setSource(undefined);
         disposed$.shamefullySendNext();
     };
 
