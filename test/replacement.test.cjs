@@ -2902,29 +2902,38 @@ test("applies EXIF rotation after a JPEG TEM marker split across chunks", async 
     assert.equal(cropper.getImageData().rotate, 90);
 });
 
-for (const [description, header] of [
+for (const [description, header, expectedReads] of [
     ["a TEM marker followed by end of image", "ffd8ff01ffd9"],
     [
         "normal orientation after APP1 bytes in a comment",
-        "ffd8fffe0004ffe1ffe100224578696600004d4d002a00000008000101120003000000010001000000000000"
+        "ffd8fffe0004ffe1ffe100224578696600004d4d002a00000008000101120003000000010001000000000000",
+        38
     ],
-    ["normal orientation", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000"],
-    ["big-endian orientation 9", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010009000000000000"],
-    ["big-endian orientation 65535", "ffd8ffe100224578696600004d4d002a0000000800010112000300000001ffff000000000000"],
-    ["little-endian orientation 9", "ffd8ffe1002245786966000049492a0008000000010012010300010000000900000000000000"],
-    ["little-endian orientation 65535", "ffd8ffe1002245786966000049492a000800000001001201030001000000ffff000000000000"],
-    ["no orientation tag", "ffd8ffe1002245786966000049492a0008000000010000010300010000000100000000000000"],
+    ["normal orientation", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000", 32],
+    ["big-endian orientation 9", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010009000000000000", 32],
+    [
+        "big-endian orientation 65535",
+        "ffd8ffe100224578696600004d4d002a0000000800010112000300000001ffff000000000000",
+        32
+    ],
+    ["little-endian orientation 9", "ffd8ffe1002245786966000049492a0008000000010012010300010000000900000000000000", 32],
+    [
+        "little-endian orientation 65535",
+        "ffd8ffe1002245786966000049492a000800000001001201030001000000ffff000000000000",
+        32
+    ],
+    ["no orientation tag", "ffd8ffe1002245786966000049492a0008000000010000010300010000000100000000000000", 24],
     ["no EXIF segment", "ffd8ffffe00006ffe10000ffda"],
     ["invalid JPEG marker prefix", "ffd800e1"],
     ["invalid APP1 length", "ffd8ffe10001"],
     ["APP1 too short for EXIF", "ffd8ffe10008"],
     ["non-EXIF APP1", "ffd8ffe1ffff45786970"],
-    ["invalid TIFF byte order", "ffd8ffe100224578696600004d49002a00000008000101120003000000010006000000000000"],
-    ["invalid TIFF magic number", "ffd8ffe100224578696600004d4d002b00000008000101120003000000010006000000000000"],
+    ["invalid TIFF byte order", "ffd8ffe100224578696600004d49002a00000008000101120003000000010006000000000000", 14],
+    ["invalid TIFF magic number", "ffd8ffe100224578696600004d4d002b00000008000101120003000000010006000000000000", 16],
     ["EXIF directory inside the TIFF header", "ffd8ffe100104578696600004d4d002a00000004"],
     ["truncated EXIF directory", "ffd8ffe100104578696600004d4d002afffffffe"],
     ["missing EXIF directory entry", "ffd8ffe100124578696600004d4d002a000000080001"],
-    ["truncated orientation value", "ffd8ffe1001b4578696600004d4d002a000000080001011200030000000100"]
+    ["truncated orientation value", "ffd8ffe1001b4578696600004d4d002a000000080001011200030000000100", 24]
 ]) {
     test(`loads the original JPEG before metadata EOF with ${description}`, async t => {
         const { cropper, finishImageLoad, ready, requests } = setupOrientationRequests(t);
@@ -2940,7 +2949,7 @@ for (const [description, header] of [
         });
         await setImmediate();
 
-        assert.equal(pull.mock.callCount(), header.length / 2);
+        assert.equal(pull.mock.callCount(), expectedReads ?? header.length / 2);
         assert.equal(cancel.mock.callCount(), 1);
         assert.equal(requests[0].signal.aborted, true);
         assert.equal(encode.mock.callCount(), 0);
