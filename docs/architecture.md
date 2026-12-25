@@ -7,9 +7,25 @@
 1. Start in [`src/component.ts`](../src/component.ts) at `CropperComponent`. It connects the input streams to the model, returns the DOM stream from the view, and exposes the model's cropper and event streams.
 2. [`src/view.ts`](../src/view.ts) renders `.cropper-container` with an image with a per-instance ID. The image VNode's `insert` hook passes its `HTMLImageElement` to the component callback, and its `destroy` hook passes `undefined`. [`src/component.ts`](../src/component.ts) forwards both values through `imageElement$`, which starts with `undefined` before the first insertion. [`src/intent.ts`](../src/intent.ts) passes the supplied stream through as `actions.onImageElementLoaded$`, alongside the actions for `image$` and `props$`. The component accepts `sources.DOM` for [API compatibility](api.md#sources).
 3. [`src/model.ts`](../src/model.ts) receives the element through `actions.onImageElementLoaded$` and waits for both an image element and a props emission before creating the cropper. The initial mount uses the first props emission, even if newer props arrive before the image element. When the element changes or the stream emits `undefined` on destruction, the model destroys the previous instance. Each subsequent mount uses the latest props. [`src/options.ts`](../src/options.ts) normalizes the options before the model wires Cropper.js callbacks to the event streams. The model sets the latest image URL before constructing each cropper when a URL is available. When the options include saved crop data, the model waits for a nonempty image URL before constructing the cropper so Cropper.js applies the data on load. The model keeps the mounted instance available to later subscribers.
-4. In `component.ts`, `aspectRatio$` applies the latest preset when each cropper is ready. Calling `dispose()` destroys the mounted cropper and releases the element, image, props, and aspect ratio subscriptions.
+4. Calling `dispose()` in `component.ts` tells the model to destroy the mounted cropper and release the element, image, props, and aspect ratio subscriptions.
 
 The package entry point, [`src/index.ts`](../src/index.ts), exports the component and its public types. See [`src/interfaces.ts`](../src/interfaces.ts) for the source and sink contracts.
+
+## Trace an aspect ratio change
+
+1. [`src/intent.ts`](../src/intent.ts) passes `aspectRatio$` to the model as
+   `onAspectRatioChanged$`. [`src/model.ts`](../src/model.ts) keeps the latest
+   selection in `latestRatio` across remounts. Each mounted state tracks its
+   own `pendingRatio`.
+2. If a selection arrives while an image is loading, `finishBuild` in
+   [`src/dom-cropper.ts`](../src/dom-cropper.ts) reads it through
+   `getPendingRatio()` before rendering. The first crop event already reflects
+   that ratio, even before the `ready` callback runs.
+3. For a ready, enabled cropper, `applyPendingRatio` in `model.ts` skips
+   unchanged ratios and calls `setAspectRatio` for changes. If a crop or zoom
+   listener selects a ratio, the model waits until event delivery finishes so
+   all listeners see the same geometry. Calling `enable()` applies any selection
+   queued while the cropper was disabled.
 
 ## Trace an image replacement
 
