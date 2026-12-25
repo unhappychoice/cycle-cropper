@@ -94,9 +94,23 @@ Before and after image loading, it omits `rotate` when `rotatable: false` and
 omits `scaleX` and `scaleY` when `scalable: false`. Passing `true` rounds the
 coordinates and dimensions.
 
-`setCanvasData()` ignores calls made before the image is ready and returns the
-same cropper instance. Call it once the image is ready to update the canvas
-position or size.
+### Applying transforms when an image loads
+
+The first `cropper$` emission can arrive before the image is ready. Until
+then, `move()`, `zoom()`, `zoomTo()`, `rotate()`, `scaleX()`, `scaleY()`, and
+`setCanvasData()` return the same instance without applying or queuing the
+change.
+
+To rotate the initial image and each full replacement by 90 degrees, use
+the `ready` callback in `props$`:
+
+```typescript
+const props$ = Stream.of<Props | null | undefined>({
+    ready(event) {
+        event.currentTarget?.cropper?.rotate(90);
+    }
+});
+```
 
 ### Cropper instance lifecycle
 
