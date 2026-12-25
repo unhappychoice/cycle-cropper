@@ -31,7 +31,7 @@ export const drawCrop = (
         // Match Cropper.js's zero-size draw so the browser applies the same origin checks.
         if (outside) context.drawImage(element, 0, 0, 0, 0);
         else drawSelection(context, element, image, crop, scale);
-        if (options.borderRadius) {
+        if (!outside && options.borderRadius) {
             applyRoundedMask(context, outputWidth, outputHeight, options.borderRadius, outputWidth / cropBoxWidth);
         }
     }
