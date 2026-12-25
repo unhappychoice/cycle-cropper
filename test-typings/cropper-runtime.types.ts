@@ -6,6 +6,8 @@ declare const dom: DOMCropper;
 declare const mounted: ReturnType<typeof createCropper>["cropper"];
 declare const publicCropper: CropperInstance;
 
+dom.clear().crop().resize();
+
 // @ts-expect-error The clone may be missing before loading or after cleanup.
 dom.image.classList.remove("cropper-hide");
 dom.image = null;

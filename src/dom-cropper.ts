@@ -1,6 +1,13 @@
 import Cropper from "cropperjs";
-import type { CropperRuntime } from "./cropper-runtime";
-import { attachPreviews, resolvePreviews, PreviewElement, PreviewHandle } from "./cropper-preview";
+import type { CropperRuntime, CropperRuntimeBase } from "./cropper-runtime";
+import {
+    attachPreviews,
+    cropperRoots,
+    overlapsCropper,
+    resolvePreviews,
+    PreviewElement,
+    PreviewHandle
+} from "./cropper-preview";
 
 export const reportCropperError = (element: HTMLImageElement, options: Cropper.Options, detail: unknown): void => {
     if (options.error) element.addEventListener("error", options.error as EventListener, { once: true });
@@ -10,7 +17,7 @@ export const reportCropperError = (element: HTMLImageElement, options: Cropper.O
 // Cropper.js 1.7.0 omits its runtime fields and lifecycle hooks from its public declarations.
 type ImageConstructor<T> = new (element: HTMLImageElement, options: Cropper.Options) => T;
 const NativeCropper: ImageConstructor<Cropper> = Cropper;
-const RuntimeCropper = NativeCropper as ImageConstructor<CropperRuntime>;
+const RuntimeCropper = NativeCropper as ImageConstructor<CropperRuntimeBase<DOMCropper>>;
 
 const emptyPreviews = Object.freeze([]);
 
@@ -26,8 +33,11 @@ export class DOMCropper extends RuntimeCropper {
         const wasDisabled = this.disabled;
         super.enable();
         if (wasDisabled && !this.disabled) {
-            if (this.options.responsive) this.resize();
-            if (this.previews.length) this.preview();
+            const published = this.updateGeometry(() => {
+                if (this.options.responsive) this.resize();
+                this.options.applyPendingRatio?.();
+            });
+            if (!published && this.previews.length) this.preview();
         }
         return this;
     }
@@ -67,22 +77,31 @@ export class DOMCropper extends RuntimeCropper {
 
         const document = element.ownerDocument;
         const isIOSWebKit = /(?:iPad|iPhone|iPod).*?AppleWebKit/i.test(document.defaultView?.navigator.userAgent ?? "");
-        const sizingImage = this.createDerivedImage("");
+        const sizingImage = this.createDerivedImage("", image.crossOrigin);
         this.sizingImage = sizingImage;
-        sizingImage.onload = () => {
-            this.finishSizing(sizingImage.width, sizingImage.height);
-            if (!isIOSWebKit) sizingImage.remove();
-        };
-        sizingImage.src = image.src;
         if (!isIOSWebKit) {
             sizingImage.style.cssText =
                 "left:0;max-height:none!important;max-width:none!important;min-height:0!important;" +
                 "min-width:0!important;opacity:0;image-orientation:0deg;position:absolute;top:0;z-index:-1";
-            (document.body || document.documentElement).appendChild(sizingImage);
         }
+        // Without a layout box, width and height reflect the intrinsic dimensions.
+        sizingImage.style.setProperty("display", "none", "important");
+        sizingImage.onload = () => {
+            this.finishSizing(sizingImage.width, sizingImage.height);
+            if (!isIOSWebKit) sizingImage.remove();
+        };
+        sizingImage.onerror = error => {
+            if (!this.sizing || this.sizingImage !== sizingImage) return;
+            cancelSizing(this, () => this.uncreate());
+            reportCropperError(element, this.options, error);
+        };
+        if (!isIOSWebKit) (document.body || document.documentElement).appendChild(sizingImage);
+        sizingImage.src = image.src;
     }
 
-    updateReplacementReferrerPolicy(image: HTMLImageElement): void {
+    prepareReplacement(image: HTMLImageElement, resolvedUrl: string): void {
+        // The view-box src getter can resolve a relative URL against a later document base.
+        this.previewHandle?.setSource(resolvedUrl);
         const { referrerPolicy } = this.element;
         image.referrerPolicy = referrerPolicy;
         this.viewBoxImage.referrerPolicy = referrerPolicy;
@@ -101,6 +120,9 @@ export class DOMCropper extends RuntimeCropper {
             if (previews.some(preview => preview.contains(this.element))) {
                 throw new Error("A preview target cannot contain the cropper source element.");
             }
+            if (previews.some(overlapsCropper)) {
+                throw new Error("A preview target cannot overlap another mounted cropper.");
+            }
         } catch (error) {
             this.stop();
             reportCropperError(this.element, this.options, error);
@@ -111,6 +133,7 @@ export class DOMCropper extends RuntimeCropper {
         this.container = this.element.parentNode as HTMLElement;
         this.canvas.appendChild(image);
         this.element.classList.add("cropper-hidden");
+        cropperRoots.add(this.cropper);
         this.container.insertBefore(this.cropper, this.element.nextSibling);
         image.classList.remove("cropper-hide");
 
@@ -140,18 +163,14 @@ export class DOMCropper extends RuntimeCropper {
 
         const canvasData = this.getCanvasData();
         const cropBoxData = this.getCropBoxData();
-        // Cropper.js calls output synchronously during render and both geometry updates.
-        const output = this.output;
-        this.output = () => {};
-        try {
+        this.updateGeometry(() => {
             this.renderResize(current);
+            // Cropper.js initCanvas ignores scaling and rotations other than quarter turns.
+            this.renderCanvas(false, true);
             const ratio = resizeRatio(previous, this.containerData);
             if (hasBox(canvasData)) this.setCanvasData(scaleBox(canvasData, ratio));
             if (hasBox(cropBoxData)) this.setCropBoxData(scaleBox(cropBoxData, ratio));
-        } finally {
-            this.output = output;
-        }
-        this.output();
+        });
     }
 
     initPreview(previews: PreviewElement[]): void {
@@ -167,6 +186,7 @@ export class DOMCropper extends RuntimeCropper {
 
     resetPreview(): void {
         this.previewHandle?.release();
+        cropperRoots.delete(this.cropper);
     }
 
     private createDerivedImage(alt: string, crossOrigin?: HTMLImageElement["crossOrigin"]): HTMLImageElement {
@@ -236,18 +256,53 @@ export class DOMCropper extends RuntimeCropper {
             return;
         }
 
-        // Both crop() and setData() can output intermediate selections, including during transforms.
-        const output = this.output;
-        this.output = () => {};
-        try {
+        this.updateGeometry(() => {
             this.crop();
             this.setData(data);
+        });
+    }
+
+    private updateGeometry(update: () => void): boolean {
+        // Cropper.js calls output synchronously while applying intermediate geometry.
+        const output = this.output;
+        let pending = false;
+        this.output = () => {
+            pending = true;
+        };
+        try {
+            update();
         } finally {
             this.output = output;
         }
-        this.output();
+        if (pending) this.output();
+        return pending;
     }
 }
+
+const removeSizingImages = (
+    instance: CropperRuntime,
+    sizingImage: CropperRuntime["sizingImage"],
+    image: CropperRuntime["image"]
+): void => {
+    if (sizingImage) {
+        sizingImage.onerror = null;
+        sizingImage.remove();
+    }
+    image?.remove();
+    if (instance.image === image) {
+        instance.image = null;
+    }
+};
+
+export const cancelSizing = <T>(instance: CropperRuntime, cancel: () => T): T => {
+    // Cropper.js 1.7.0 clears the sizing callback without removing either image.
+    const { sizing, sizingImage, image } = instance;
+    try {
+        return cancel();
+    } finally {
+        if (sizing) removeSizingImages(instance, sizingImage, image);
+    }
+};
 
 const timestampUrl = (url: string): string => {
     const hashIndex = url.indexOf("#");

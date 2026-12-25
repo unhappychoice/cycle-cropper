@@ -2,11 +2,13 @@ import type Cropper from "cropperjs";
 import type { CropperMethod } from "./cropper-methods";
 import type { CropperOptions } from "./options";
 
-type RuntimeMethods = {
-    [Method in keyof Cropper]: CropperMethod<Method, CropperRuntime>;
+type RuntimeMethods<Instance> = {
+    [Method in Exclude<keyof Cropper, "enable" | "disable">]: CropperMethod<Method, Instance>;
 };
 
-export interface CropperRuntime extends RuntimeMethods {
+export type CropperRuntime = CropperRuntimeBase<CropperRuntime>;
+
+export interface CropperRuntimeBase<Instance> extends RuntimeMethods<Instance> {
     enable(): this;
     disable(): this;
 
@@ -53,6 +55,7 @@ export interface CropperRuntime extends RuntimeMethods {
     uncreate(): void;
     bind(): void;
     render(): void;
+    renderCanvas(changed: boolean, transformed: boolean): void;
     output(): void;
     preview(): void;
 }
@@ -67,4 +70,16 @@ type CropBox = Cropper.CropBoxData & {
     maxWidth: number;
     minHeight: number;
     maxHeight: number;
+};
+
+export const rebaseCropBoxDrag = (cropper: CropperRuntime) => {
+    if (!cropper.cropBoxDragStartData) return;
+    // Cropper.js snapshots the box on the next move and measures displacement from the pointer start.
+    cropper.cropBoxDragStartData = null;
+    const { pointers } = cropper;
+    Object.keys(pointers).forEach(key => {
+        const pointer = pointers[key]!;
+        pointer.startX = pointer.endX;
+        pointer.startY = pointer.endY;
+    });
 };

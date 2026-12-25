@@ -44,6 +44,10 @@ test("peer checks isolate consumers while sharing jsdom and reusing the configur
         }
         if (command !== "npm") {
             assert.equal(command, path.join(root, "node_modules", ".bin", "tsc"));
+            assert.equal(
+                fs.readFileSync(path.join(cwd, "consumer.ts"), "utf8"),
+                fs.readFileSync(path.join(__dirname, "consumer.ts"), "utf8")
+            );
             return;
         }
         if (args[0] === "pack") {

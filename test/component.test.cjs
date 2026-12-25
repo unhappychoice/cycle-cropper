@@ -513,11 +513,14 @@ test("skips PNG capture when geometry is incomplete", async t => {
     const results = capture(sinks.exportResult$);
 
     cropper.getCanvasData.mock.mockImplementationOnce(() => ({ naturalWidth: 320 }));
-    cropper.getImageData.mock.mockImplementationOnce(() => ({}));
-    Array.from({ length: 2 }, () => export$.shamefullySendNext(null));
+    export$.shamefullySendNext(null);
+    for (const image of [{}, { naturalWidth: 320 }, { naturalHeight: 240 }]) {
+        cropper.getImageData.mock.mockImplementationOnce(() => image);
+        export$.shamefullySendNext(null);
+    }
     await setImmediate();
 
-    assert.deepEqual(results, Array(2).fill({ ok: false, reason: "not-ready" }));
+    assert.deepEqual(results, Array(4).fill({ ok: false, reason: "not-ready" }));
     assert.equal(getCanvas.mock.callCount(), 0);
 });
 

@@ -14,9 +14,12 @@ export const drawCrop = (
     cropBoxWidth: number
 ): HTMLCanvasElement | undefined => {
     const { image: element, options } = cropper;
-    if (!element || !isDirectCrop(source, image, crop)) return;
+    const { x, y, width, height } = crop;
+    if (!element || !(width > 0 && height > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
 
-    const { width, height } = crop;
+    const outside = x <= -width || y <= -height || x >= source.naturalWidth || y >= source.naturalHeight;
+    if (!outside && !isDirectCrop(source, image)) return;
+
     const aspectRatio = width / height;
     const outputWidth = Math.min(width, height * aspectRatio);
     const outputHeight = outputWidth < height * aspectRatio ? width / aspectRatio : height;
@@ -27,8 +30,10 @@ export const drawCrop = (
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Could not create a 2D canvas context");
     if (canvas.width && canvas.height) {
-        drawSelection(context, element, image, crop, scale);
-        if (options.borderRadius) {
+        // Match Cropper.js's zero-size draw so the browser applies the same origin checks.
+        if (outside) context.drawImage(element, 0, 0, 0, 0);
+        else drawSelection(context, element, image, crop, scale);
+        if (!outside && options.borderRadius) {
             applyRoundedMask(context, outputWidth, outputHeight, options.borderRadius, outputWidth / cropBoxWidth);
         }
     }
@@ -79,9 +84,8 @@ const cropAxis = (position: number, length: number, extent: number, direction: n
     };
 };
 
-const isDirectCrop = (source: NaturalSize, image: CropImage, crop: Cropper.Data): boolean => {
+const isDirectCrop = (source: NaturalSize, image: CropImage): boolean => {
     const { naturalWidth, naturalHeight, rotate = 0, scaleX = 1, scaleY = 1 } = image;
-    const { x, y, width, height } = crop;
     const swap = Math.abs(rotate % 180) === 90;
     return (
         rotate % 90 === 0 &&
@@ -91,13 +95,7 @@ const isDirectCrop = (source: NaturalSize, image: CropImage, crop: Cropper.Data)
         source.naturalHeight === (swap ? naturalWidth : naturalHeight) &&
         // Cropper.js centers its source draw at a half pixel for odd image dimensions.
         naturalWidth % 2 === 0 &&
-        naturalHeight % 2 === 0 &&
-        width > 0 &&
-        height > 0 &&
-        x > -width &&
-        y > -height &&
-        x < source.naturalWidth &&
-        y < source.naturalHeight
+        naturalHeight % 2 === 0
     );
 };
 
