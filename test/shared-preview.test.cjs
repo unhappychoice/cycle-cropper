@@ -50,7 +50,9 @@ for (const [first, last, disabled] of [
         moveCropBox(covered);
         assert.equal(covered.previews, hiddenPreviews);
         covered.element.referrerPolicy = "no-referrer";
-        covered.replace("/updated.png", true);
+        window.history.replaceState(null, "", "/one/");
+        covered.replace("updated.png", true);
+        window.history.replaceState(null, "", "/two/");
         assert.equal(visibleImage.style.transform, visibleTransform);
         assert.equal(visibleImage.src, "https://example.test/image-1.png");
 
@@ -74,7 +76,7 @@ for (const [first, last, disabled] of [
         assert.equal(preview.firstElementChild, remaining.image);
         assert.equal(
             remaining.image.src,
-            last === 0 ? "https://example.test/updated.png" : "https://example.test/image-1.png"
+            last === 0 ? "https://example.test/one/updated.png" : "https://example.test/image-1.png"
         );
         if (disabled) {
             covered.enable();
