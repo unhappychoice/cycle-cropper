@@ -316,6 +316,37 @@ test("disabling cancels the drag and lets a new finger resize without zooming", 
     assert.deepEqual(cropper.getCropBoxData(), { left: 30, top: 10, width: 120, height: 80 });
 });
 
+test("disabling from cropMove$ cancels the current move and allows a fresh drag", t => {
+    const { window, document, sinks, currentCropper } = setup(t, undefined, {
+        initialImage: "first.png",
+        autoCrop: true
+    });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    const pointer = touchPointer(window);
+    const uncaught = [];
+    window.addEventListener("error", event => uncaught.push(event.error));
+    sinks.cropMove$.take(1).addListener({ next: () => cropper.disable() });
+
+    finishLoading(cropper, 320, 240);
+    cropper.setCropBoxData({ left: 20, top: 10, width: 100, height: 80 });
+    pointer(cropper.face, "pointerdown", 1, 50);
+    pointer(document, "pointermove", 1, 60);
+    assert.deepEqual(uncaught, []);
+    assert.equal(cropper.disabled, true);
+
+    cropper.enable();
+    pointer(document, "pointermove", 1, 80);
+    pointer(document, "pointerup", 1, 80);
+    assert.equal(cropper.getCropBoxData().left, 20);
+
+    pointer(cropper.face, "pointerdown", 2, 50);
+    pointer(document, "pointermove", 2, 70);
+    pointer(document, "pointerup", 2, 70);
+    assert.equal(cropper.getCropBoxData().left, 40);
+    assert.deepEqual(uncaught, []);
+});
+
 test("disabling removes the temporary modal overlay before a crop is drawn", t => {
     const { window, sinks, currentCropper } = setup(t, undefined, { initialImage: "first.png" });
     t.after(sinks.dispose);

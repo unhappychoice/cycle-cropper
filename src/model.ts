@@ -159,7 +159,12 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         emit(crop$, e);
     };
     const cropend = (e: CropEndEvent) => emit(cropEnd$, e);
-    const cropmove = (e: CropMoveEvent) => emit(cropMove$, e);
+    const cropmove = (e: CropMoveEvent) => {
+        const pointers = cropper?.pointers;
+        emit(cropMove$, e);
+        // disable() replaces the pointers that Cropper.js needs to finish this move.
+        if (cropper?.pointers !== pointers) e.preventDefault();
+    };
     const cropstart = (e: CropStartEvent) => emit(cropStart$, e);
     const zoom = (e: ZoomEvent) => emit(zoom$, e);
 
