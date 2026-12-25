@@ -130,16 +130,16 @@ export const createCropper = (
         appliedImage = undefined;
         reportedLoadError = false;
         const image = hasSameSize && this.ready ? this.image : undefined;
+        const resolvedUrl = resolveImageUrl(element.ownerDocument, url);
         const replaceInPlace = !!image;
         if (replaceInPlace) {
-            (this as DOMCropper).updateReplacementReferrerPolicy(image);
+            (this as DOMCropper).prepareReplacement(image, resolvedUrl);
             // Cropper leaves this listener behind after a successful load.
             element.removeEventListener("error", cropperOptions.error);
             sameSizeReplacements.add(this);
         } else {
             sameSizeReplacements.delete(this);
         }
-        const resolvedUrl = resolveImageUrl(element.ownerDocument, url);
         const result = replaceInPlace ? replace.call(this, url, hasSameSize) : reloadImage(this, replace, url);
         // Cropper clears data in replace() before the asynchronous load builds the crop box.
         if (!replaceInPlace && resolvedUrl === initialImageUrl && initialData) this.options.data = initialData;

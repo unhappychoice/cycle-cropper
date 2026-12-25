@@ -190,6 +190,53 @@ test("keeps a loaded same-size replacement ready after a base URL change", { tim
     assert.equal(await page.evaluate(() => window.cropperTest.result().blob.type), "image/png");
 });
 
+test("restores the loaded shared preview after a base URL change", { timeout: 30000 }, async t => {
+    const { browser, url } = await startBrowser(t);
+    const page = await browser.newPage();
+    const photo = createCanvas(160, 120);
+    const context = photo.getContext("2d");
+    context.fillStyle = "blue";
+    context.fillRect(0, 0, 160, 120);
+    const requests = [];
+    await page.route("**/photo.png", route => {
+        requests.push(route.request().url());
+        return route.fulfill({ contentType: "image/png", body: photo.toBuffer("image/png") });
+    });
+    await page.goto(`${url}/editor/one/`);
+    await page.evaluate(() => {
+        const shared = document.createElement("div");
+        shared.id = "shared";
+        shared.style.cssText = "width:100px;height:100px";
+        const second = document.createElement("div");
+        second.id = "second";
+        document.body.append(shared, second);
+        window.mountCropper(shared);
+        window.first = window.cropperTest;
+    });
+    await page.waitForFunction(() => window.first.readyCount() === 1);
+    await page.locator(".cropper-canvas img").evaluate(async image => {
+        window.first.replaceSameSize("photo.png");
+        await new Promise(resolve => image.addEventListener("load", resolve, { once: true }));
+        window.mountCropper("#shared", false, "#second");
+    });
+    await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+    assert.match(await page.locator("#shared img").getAttribute("src"), /^data:image\/svg/);
+    const sources = await page.evaluate(async () => {
+        const base = document.createElement("base");
+        base.href = "/editor/two/";
+        document.head.append(base);
+        window.cropperTest.dispose();
+        window.cropperTest = window.first;
+        const preview = document.querySelector("#shared img");
+        await preview.decode();
+        return [document.querySelector("#app .cropper-canvas img").currentSrc, preview.currentSrc];
+    });
+    const expected = `${url}/editor/one/photo.png`;
+    assert.deepEqual(sources, [expected, expected]);
+    assert.deepEqual([...new Set(requests)], [expected]);
+    await assertBlueExport(page);
+});
+
 for (const source of ["image$", "crop listener"]) {
     test(`blocks PNG capture while a replacement from ${source} is queued`, { timeout: 30000 }, async t => {
         const { browser, url } = await startBrowser(t);

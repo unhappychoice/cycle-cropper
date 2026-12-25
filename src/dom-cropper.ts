@@ -89,7 +89,9 @@ export class DOMCropper extends RuntimeCropper {
         sizingImage.src = image.src;
     }
 
-    updateReplacementReferrerPolicy(image: HTMLImageElement): void {
+    prepareReplacement(image: HTMLImageElement, resolvedUrl: string): void {
+        // The view-box src getter can resolve a relative URL against a later document base.
+        this.previewHandle?.setSource(resolvedUrl);
         const { referrerPolicy } = this.element;
         image.referrerPolicy = referrerPolicy;
         this.viewBoxImage.referrerPolicy = referrerPolicy;
