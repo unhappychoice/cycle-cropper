@@ -168,6 +168,59 @@ for (const target of ["selector", "element"]) {
     });
 }
 
+for (const target of ["selector", "element", "source ancestor"]) {
+    test(`rejects a sibling cropper preview supplied by ${target} without disrupting its controls`, t => {
+        const { document, element, sinks, currentCropper } = setup(t, undefined, {
+            initialImage: "/first.png",
+            autoCrop: true
+        });
+        const first = currentCropper();
+        const image = first.image;
+        const container = element.parentElement;
+        if (target !== "source ancestor") finishLoading(first, 320, 240);
+
+        const independent = document.createElement("div");
+        independent.textContent = "Original";
+        const sibling = document.createElement("img");
+        const siblingContainer = document.createElement("div");
+        siblingContainer.append(sibling);
+        document.body.append(independent, siblingContainer);
+        const preview = {
+            selector: ".cropper-canvas",
+            element: first.canvas,
+            "source ancestor": [independent, container]
+        }[target];
+        const error = t.mock.fn();
+        const second = require("..").CropperComponent({
+            DOM: {},
+            image$: Stream.of("/second.png"),
+            props$: Stream.of({ checkOrientation: false, preview, error })
+        });
+        mountImage(second, sibling);
+        finishLoading(sibling.cropper, 320, 240);
+
+        assert.equal(error.mock.callCount(), 1);
+        assert.equal(error.mock.calls[0].this, sibling);
+        assert.match(error.mock.calls[0].arguments[0].detail.message, /preview target/i);
+        assert.equal(sibling.cropper.ready, false);
+        assert.equal(independent.textContent, "Original");
+        assert.equal(independent.cropperPreview, undefined);
+        if (target === "source ancestor") finishLoading(first, 320, 240);
+        assert.equal(first.canvas.firstChild, image);
+        assert.equal(image.isConnected, true);
+        const { left } = first.getCropBoxData();
+        first.setCropBoxData({ left: left - 5 });
+        assert.equal(first.getCropBoxData().left, left - 5);
+
+        second.dispose();
+        sinks.dispose();
+        assert.equal(sibling.cropper, undefined);
+        assert.equal(element.cropper, undefined);
+        assert.equal(document.querySelector(".cropper-container, .cropper-hidden"), null);
+        assert.deepEqual(Array.from(document.images), [element, sibling]);
+    });
+}
+
 test("reloads a relative image after navigation and preserves the crop on repeated emissions", async t => {
     const { window, image$, currentCropper, sinks } = setup(t, undefined, {
         documentUrl: "https://example.test/editor/one/",

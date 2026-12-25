@@ -1,6 +1,13 @@
 import Cropper from "cropperjs";
 import type { CropperRuntime } from "./cropper-runtime";
-import { attachPreviews, resolvePreviews, PreviewElement, PreviewHandle } from "./cropper-preview";
+import {
+    attachPreviews,
+    cropperRoots,
+    overlapsCropper,
+    resolvePreviews,
+    PreviewElement,
+    PreviewHandle
+} from "./cropper-preview";
 
 export const reportCropperError = (element: HTMLImageElement, options: Cropper.Options, detail: unknown): void => {
     if (options.error) element.addEventListener("error", options.error as EventListener, { once: true });
@@ -108,6 +115,9 @@ export class DOMCropper extends RuntimeCropper {
             if (previews.some(preview => preview.contains(this.element))) {
                 throw new Error("A preview target cannot contain the cropper source element.");
             }
+            if (previews.some(overlapsCropper)) {
+                throw new Error("A preview target cannot overlap another mounted cropper.");
+            }
         } catch (error) {
             this.stop();
             reportCropperError(this.element, this.options, error);
@@ -118,6 +128,7 @@ export class DOMCropper extends RuntimeCropper {
         this.container = this.element.parentNode as HTMLElement;
         this.canvas.appendChild(image);
         this.element.classList.add("cropper-hidden");
+        cropperRoots.add(this.cropper);
         this.container.insertBefore(this.cropper, this.element.nextSibling);
         image.classList.remove("cropper-hide");
 
@@ -170,6 +181,7 @@ export class DOMCropper extends RuntimeCropper {
 
     resetPreview(): void {
         this.previewHandle?.release();
+        cropperRoots.delete(this.cropper);
     }
 
     private createDerivedImage(alt: string, crossOrigin?: HTMLImageElement["crossOrigin"]): HTMLImageElement {

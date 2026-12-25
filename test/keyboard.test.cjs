@@ -17,6 +17,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     const { CropperComponent } = require("..");
     const image$ = Stream.never();
     const ratio$ = Stream.never();
+    const previewError = t.mock.fn();
     const showThird$ = Stream.never().startWith(true);
     const thirdProps$ = Stream.never().startWith({ cropBoxResizable: false });
     const croppers = [];
@@ -28,7 +29,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
                 { keyboard: true, aspectRatio: 2, minCropBoxWidth: 60 },
                 { keyboard: true, cropBoxMovable: false, cropBoxResizable: false },
                 { keyboard: true },
-                {}
+                { preview: ".cropper-keyboard-control", error: previewError }
             ].map(({ keyboard, ...props }, index) => {
                 const sinks = CropperComponent({
                     DOM,
@@ -88,6 +89,13 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     first.focus();
     assert.equal(create(), false);
     croppers.forEach(cropper => finishLoading(cropper, 320, 240));
+    await t.test("rejects sibling previews targeting keyboard controls and preserves their descriptions", () => {
+        assert.equal(previewError.mock.callCount(), 1);
+        assert.match(previewError.mock.calls[0].arguments[0].detail.message, /preview target/i);
+        assertInstructions(first, enter, move, resize);
+        assertInstructions(second, enter);
+        assertInstructions(third, enter, move);
+    });
     assert.equal(key(second, "Enter"), false);
     assert.deepEqual(locked.getCropBoxData(), {});
     assert.equal(key(first, "ArrowRight"), false);

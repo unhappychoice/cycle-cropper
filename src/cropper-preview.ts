@@ -27,6 +27,15 @@ type Attachment = {
     style: string | null;
 };
 
+export const cropperRoots = new WeakSet<Element>();
+
+export const overlapsCropper = (target: PreviewElement): boolean => {
+    for (let node: Element | null = target; node; node = node.parentElement) {
+        if (cropperRoots.has(node)) return true;
+    }
+    return Array.from(target.querySelectorAll("*")).some(node => cropperRoots.has(node));
+};
+
 const activeAttachments = new WeakMap<PreviewElement, Attachment>();
 
 export type PreviewHandle = {
