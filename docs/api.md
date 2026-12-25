@@ -72,12 +72,20 @@ On initial loads and full replacements via `image$` or `cropper.replace(url)`,
 value before reading canvas properties, or wait for the `ready` callback in
 `props$` before requesting the canvas.
 
+During an initial load or a full replacement, the component queues only the
+latest `aspectRatio$` selection and applies it to the first crop when ready.
+
 When the cropper is ready and has an image clone, `cropper.replace(url, true)`
 swaps same-size images in place. Cropper.js stays ready, so a non-null canvas
 can still show the previous image while the new one loads. The earlier `ready`
 callback applies to the previous image and does not fire again when the swap
-finishes. Use `cropper.replace(url)` for a fresh `ready` callback. If you only
-need a PNG, request it through `export$`. While the swap is pending,
+finishes. Use `cropper.replace(url)` for a fresh `ready` callback.
+
+During an in-place swap, an enabled cropper applies each `aspectRatio$` change
+immediately. With an active crop, `crop$` can emit intermediate updates before
+the new image appears. The last selected ratio remains in effect after the swap.
+
+If you only need a PNG, request it through `export$`. While the swap is pending,
 `exportResult$` reports `{ ok: false, reason: "not-ready" }` so you can retry.
 
 `getImageData()` can return an empty object before Cropper.js determines the
