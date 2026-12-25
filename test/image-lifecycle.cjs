@@ -23,4 +23,21 @@ function finishLoading(cropper, width, height) {
     sizingImage.dispatchEvent(new Event("load"));
 }
 
-module.exports = { mountImage, unmountImage, finishLoading };
+function loadWithQueuedDuplicate(cropper, image$) {
+    const document = cropper.element.ownerDocument;
+    const base = document.createElement("base");
+    base.href = "https://example.test/before/";
+    document.head.appendChild(base);
+    cropper.replace("photo.png", true);
+    const clone = cropper.image;
+    Object.defineProperties(clone, {
+        complete: { value: true },
+        currentSrc: { value: clone.src },
+        naturalWidth: { value: 320 }
+    });
+    image$.shamefullySendNext("photo.png");
+    clone.dispatchEvent(new document.defaultView.Event("load"));
+    return base;
+}
+
+module.exports = { mountImage, unmountImage, finishLoading, loadWithQueuedDuplicate };

@@ -4,14 +4,19 @@ export interface OrientationEntry {
     orientation: number;
 }
 
+const exifSignature = [0x45, 0x78, 0x69, 0x66];
+const tiffOffset = 6;
+
 export const createOrientationScanner = () => {
     let offset = 0;
+    const scanExif = createExifScanner();
 
     // Resume at the first incomplete marker before appending the incoming chunk.
     return (prefix: Uint8Array, chunk: Uint8Array): OrientationEntry | false | undefined => {
         const size = prefix.length + chunk.length;
         const byte = (index: number) => (index < prefix.length ? prefix[index]! : chunk[index - prefix.length]!);
-        const word = (index: number) => (byte(index) << 8) | byte(index + 1);
+        const word = (index: number, littleEndian = false) =>
+            littleEndian ? byte(index) | (byte(index + 1) << 8) : (byte(index) << 8) | byte(index + 1);
 
         if (offset === 0) {
             if (size < 2) return undefined;
@@ -37,9 +42,14 @@ export const createOrientationScanner = () => {
 
             // Cropper.js only inspects the first APP1 segment.
             if (marker === 0xe1) {
-                if (offset + 2 + length > size) return undefined;
                 const start = offset + 4;
-                return findOrientation(exifPayload(prefix, chunk, start, length - 2), start);
+                const payloadLength = length - 2;
+                if (payloadLength < tiffOffset + 8) return false;
+                for (let i = 0; i < exifSignature.length; i++) {
+                    if (start + i >= size) return undefined;
+                    if (byte(start + i) !== exifSignature[i]) return false;
+                }
+                return scanExif(word, start + tiffOffset, start + payloadLength, size);
             }
             offset += 2 + length;
         }
@@ -47,45 +57,50 @@ export const createOrientationScanner = () => {
     };
 };
 
-const exifPayload = (prefix: Uint8Array, chunk: Uint8Array, start: number, length: number): DataView => {
-    const offset = start - prefix.length;
-    if (offset >= 0) return new DataView(chunk.buffer, chunk.byteOffset + offset, length);
+type ReadWord = (index: number, littleEndian?: boolean) => number;
 
-    // Only join the split APP1 payload, whose length is bounded by its 16-bit length field.
-    const payload = new Uint8Array(length);
-    const first = prefix.subarray(start);
-    payload.set(first);
-    payload.set(chunk.subarray(0, length - first.length), first.length);
-    return new DataView(payload.buffer);
-};
+const createExifScanner = () => {
+    let index = 0;
 
-const findOrientation = (payload: DataView, start: number): OrientationEntry | false => {
-    const tiff = 6;
-    if (payload.byteLength < tiff + 8 || payload.getUint32(0) !== 0x45786966) return false;
+    return (word: ReadWord, tiff: number, end: number, size: number): OrientationEntry | false | undefined => {
+        if (tiff + 2 > size) return undefined;
+        const byteOrder = word(tiff);
+        const littleEndian = byteOrder === 0x4949;
+        if (!littleEndian && byteOrder !== 0x4d4d) return false;
+        if (tiff + 4 > size) return undefined;
+        if (word(tiff + 2, littleEndian) !== 42) return false;
+        if (tiff + 8 > size) return undefined;
 
-    const byteOrder = payload.getUint16(tiff);
-    const littleEndian = byteOrder === 0x4949;
-    if (!littleEndian && byteOrder !== 0x4d4d) return false;
-    if (payload.getUint16(tiff + 2, littleEndian) !== 42) return false;
+        const readUint32 = (start: number) => {
+            const high = word(start + (littleEndian ? 2 : 0), littleEndian);
+            const low = word(start + (littleEndian ? 0 : 2), littleEndian);
+            return high * 0x10000 + low;
+        };
+        const directory = tiff + readUint32(tiff + 4);
+        if (directory < tiff + 8 || directory + 2 > end) return false;
+        if (directory + 2 > size) return undefined;
 
-    const directoryOffset = payload.getUint32(tiff + 4, littleEndian);
-    const directory = tiff + directoryOffset;
-    if (directoryOffset < 8 || directory + 2 > payload.byteLength) return false;
+        const entries = word(directory, littleEndian);
+        for (; index < entries; index++) {
+            const entry = directory + 2 + index * 12;
+            if (entry + 2 > end) return false;
+            if (entry + 2 > size) return undefined;
+            if (word(entry, littleEndian) !== 0x0112) continue;
 
-    const entries = payload.getUint16(directory, littleEndian);
-    for (let index = 0; index < entries; index++) {
-        const entry = directory + 2 + index * 12;
-        if (entry + 2 > payload.byteLength) return false;
-        if (payload.getUint16(entry, littleEndian) === 0x0112) {
-            const value = entry + 8;
-            if (value + 2 > payload.byteLength) return false;
+            const offset = entry + 8;
+            if (offset + 2 > end) return false;
             // Orientation must be a single TIFF SHORT.
-            if (payload.getUint16(entry + 2, littleEndian) !== 3 || payload.getUint32(entry + 4, littleEndian) !== 1) {
-                return false;
-            }
-            const orientation = payload.getUint16(value, littleEndian);
-            return orientation >= 2 && orientation <= 8 && { offset: start + value, littleEndian, orientation };
+            if (entry + 4 > size) return undefined;
+            if (word(entry + 2, littleEndian) !== 3) return false;
+            if (entry + 8 > size) return undefined;
+            if (readUint32(entry + 4) !== 1) return false;
+            if (offset + 2 > size) return undefined;
+            const orientation = word(offset, littleEndian);
+            if (orientation < 2 || orientation > 8) return false;
+            // A truncated APP1 must never trigger correction.
+            if (size < end) return undefined;
+            return { offset, littleEndian, orientation };
         }
-    }
-    return false;
+        return false;
+    };
 };

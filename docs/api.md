@@ -12,7 +12,7 @@ See the [public types](../src/interfaces.ts) for the TypeScript declarations.
 | Input | Type | Behavior |
 | --- | --- | --- |
 | `DOM` | `DOMSource` | Cycle.js DOM source accepted for API compatibility. |
-| `image$` | `Stream<string>` | Emit a nonempty URL to replace the image. After mount, synchronous emissions are batched and the latest URL is applied in a microtask. A later `cropper.replace()` call supersedes a pending stream update. An empty string leaves the image unchanged. If you emit a URL while the cropper is disabled, emit it again after calling `enable()` to update the same mounted instance. |
+| `image$` | `Stream<string>` | Emit a URL to [load or replace the image](#image-updates). Empty strings are ignored. |
 | `props$` | `Stream<Props \| null \| undefined>` | Mount options. Emit `null` or `undefined` to use defaults. |
 | `aspectRatio$` | `Stream<number>` (optional) | Changes the crop ratio on the current image. Use `NaN` for free-form cropping. The latest ratio carries over to replacement images and remounts. |
 | `export$` | `Stream<unknown>` (optional) | Requests a PNG of the current crop. The emitted value is ignored. |
@@ -44,6 +44,22 @@ Cropper.js applies the active aspect ratio and crop box limits. Movement and
 resizing respect `cropBoxMovable` and `cropBoxResizable`. The control acts
 only while focused and the current image is ready and enabled.
 
+### Image updates
+
+After mount, the component applies the last nonempty URL emitted synchronously
+on `image$` in a microtask. A later `cropper.replace()` call supersedes a pending
+stream update. If you emit a URL while the cropper is disabled, emit it again
+after calling `enable()` to update the same mounted instance.
+
+If the URL resolves to the current image URL, the component keeps the selection
+and skips the reload, so `ready` does not fire again. The comparison uses the
+current image, including one set by `cropper.replace()`. For example, emitting
+`photo.png` again after navigating from `/one/` to `/two/` loads a new image
+if the URL now resolves to `/two/photo.png` instead of `/one/photo.png`.
+
+After a load error, emit the same URL again to retry, even if you have no
+`error` callback in `props$`.
+
 ## Sinks
 
 | Output | Type | Behavior |
@@ -72,12 +88,20 @@ On initial loads and full replacements via `image$` or `cropper.replace(url)`,
 value before reading canvas properties, or wait for the `ready` callback in
 `props$` before requesting the canvas.
 
+During an initial load or a full replacement, the component queues only the
+latest `aspectRatio$` selection and applies it to the first crop when ready.
+
 When the cropper is ready and has an image clone, `cropper.replace(url, true)`
 swaps same-size images in place. Cropper.js stays ready, so a non-null canvas
 can still show the previous image while the new one loads. The earlier `ready`
 callback applies to the previous image and does not fire again when the swap
-finishes. Use `cropper.replace(url)` for a fresh `ready` callback. If you only
-need a PNG, request it through `export$`. While the swap is pending,
+finishes. Use `cropper.replace(url)` for a fresh `ready` callback.
+
+During an in-place swap, an enabled cropper applies each `aspectRatio$` change
+immediately. With an active crop, `crop$` can emit intermediate updates before
+the new image appears. The last selected ratio remains in effect after the swap.
+
+If you only need a PNG, request it through `export$`. While the swap is pending,
 `exportResult$` reports `{ ok: false, reason: "not-ready" }` so you can retry.
 
 `getImageData()` can return an empty object before Cropper.js determines the
@@ -94,9 +118,23 @@ Before and after image loading, it omits `rotate` when `rotatable: false` and
 omits `scaleX` and `scaleY` when `scalable: false`. Passing `true` rounds the
 coordinates and dimensions.
 
-`setCanvasData()` ignores calls made before the image is ready and returns the
-same cropper instance. Call it once the image is ready to update the canvas
-position or size.
+### Applying transforms when an image loads
+
+The first `cropper$` emission can arrive before the image is ready. Until
+then, `move()`, `zoom()`, `zoomTo()`, `rotate()`, `scaleX()`, `scaleY()`, and
+`setCanvasData()` return the same instance without applying or queuing the
+change.
+
+To rotate the initial image and each full replacement by 90 degrees, use
+the `ready` callback in `props$`:
+
+```typescript
+const props$ = Stream.of<Props | null | undefined>({
+    ready(event) {
+        event.currentTarget?.cropper?.rotate(90);
+    }
+});
+```
 
 ### Cropper instance lifecycle
 

@@ -18,7 +18,8 @@ yarn test
 ```
 
 `yarn lint` runs Oxlint on the TypeScript source, root declaration file, CommonJS
-tests, TypeScript type tests, release scripts in `.github/scripts`, and the
+tests, the packed consumer in `test/consumer.ts`, TypeScript type tests,
+release scripts in `.github/scripts`, and the
 VitePress configuration in `docs/.vitepress/config.mjs`. The rules
 in `.oxlintrc.json` apply locally and in CI, and lint warnings fail the check.
 Oxlint rejects undefined variables in CommonJS files and the VitePress config.
