@@ -15,6 +15,7 @@ type PreviewCropper = Pick<CropperRuntime, "preview" | "viewBoxImage">;
 
 type Owner = {
     cropper: PreviewCropper;
+    src: string;
     cached?: readonly PreviewElement[];
 };
 
@@ -27,10 +28,20 @@ type Attachment = {
     style: string | null;
 };
 
+export const cropperRoots = new WeakSet<Element>();
+
+export const overlapsCropper = (target: PreviewElement): boolean => {
+    for (let node: Element | null = target; node; node = node.parentElement) {
+        if (cropperRoots.has(node)) return true;
+    }
+    return Array.from(target.querySelectorAll("*")).some(node => cropperRoots.has(node));
+};
+
 const activeAttachments = new WeakMap<PreviewElement, Attachment>();
 
 export type PreviewHandle = {
     readonly active: readonly PreviewElement[];
+    setSource(src: string): void;
     release(): void;
 };
 
@@ -39,13 +50,16 @@ export const attachPreviews = (
     cropper: PreviewCropper,
     createImage: () => HTMLImageElement
 ): PreviewHandle => {
-    const owner: Owner = { cropper };
+    const owner: Owner = { cropper, src: cropper.viewBoxImage.src };
     const elements = [...targets];
     elements.forEach(savePreview);
     let attached = elements.map(element => attachPreview(element, owner, createImage));
     return {
         get active() {
             return (owner.cached ??= Object.freeze(attached.filter(entry => !entry.next).map(entry => entry.element)));
+        },
+        setSource(src) {
+            owner.src = src;
         },
         release() {
             if (!attached.length) return;
@@ -99,9 +113,8 @@ const restorePreview = (entry: Attachment, resumed: Set<PreviewCropper>): void =
         activeAttachments.set(element, previous);
         delete previous.owner.cached;
         restoreStyle(element, previous.style);
-        const { referrerPolicy, src } = previous.owner.cropper.viewBoxImage;
-        previous.image.referrerPolicy = referrerPolicy;
-        previous.image.src = src;
+        previous.image.referrerPolicy = previous.owner.cropper.viewBoxImage.referrerPolicy;
+        previous.image.src = previous.owner.src;
         element.replaceChildren(previous.image);
         resumed.add(previous.owner.cropper);
         return;

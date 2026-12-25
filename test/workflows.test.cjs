@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { test } = require("node:test");
 
-["test", "package"].forEach(workflow => {
+["test", "package", "docs"].forEach(workflow => {
     test(`${workflow} workflow pins external actions to commits with release comments`, () => {
         const yaml = readFileSync(`.github/workflows/${workflow}.yml`, "utf8");
         const actions = Array.from(yaml.matchAll(/^ *(?:- +)?uses: +(.+)$/gm), match => match[1]);

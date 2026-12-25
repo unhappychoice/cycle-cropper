@@ -46,6 +46,7 @@ export interface CropperRuntime extends Cropper {
     bind(): void;
     render(): void;
     limitCanvas(sizeLimited: boolean, positionLimited: boolean): void;
+    renderCanvas(changed: boolean, transformed: boolean): void;
     output(): void;
     preview(): void;
 }
@@ -60,4 +61,16 @@ type CropBox = Cropper.CropBoxData & {
     maxWidth: number;
     minHeight: number;
     maxHeight: number;
+};
+
+export const rebaseCropBoxDrag = (cropper: CropperRuntime) => {
+    if (!cropper.cropBoxDragStartData) return;
+    // Cropper.js snapshots the box on the next move and measures displacement from the pointer start.
+    cropper.cropBoxDragStartData = null;
+    const { pointers } = cropper;
+    Object.keys(pointers).forEach(key => {
+        const pointer = pointers[key]!;
+        pointer.startX = pointer.endX;
+        pointer.startY = pointer.endY;
+    });
 };

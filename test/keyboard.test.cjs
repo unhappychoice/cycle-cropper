@@ -4,7 +4,7 @@ const { setImmediate } = require("node:timers/promises");
 const { JSDOM } = require("jsdom");
 const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
-const { finishLoading } = require("./image-lifecycle.cjs");
+const { finishLoading, loadWithQueuedDuplicate } = require("./image-lifecycle.cjs");
 
 test("keyboard crops are scoped to the focused, ready instance and use Cropper.js limits", async t => {
     const { window } = new JSDOM('<div id="app"></div>', { url: "https://example.test/", pretendToBeVisual: true });
@@ -17,6 +17,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     const { CropperComponent } = require("..");
     const image$ = Stream.never();
     const ratio$ = Stream.never();
+    const previewError = t.mock.fn();
     const showThird$ = Stream.never().startWith(true);
     const thirdProps$ = Stream.never().startWith({ cropBoxResizable: false });
     const croppers = [];
@@ -25,10 +26,17 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     const dispose = run(
         ({ DOM }) => {
             const components = [
-                { keyboard: true, aspectRatio: 2, minCropBoxWidth: 60 },
+                {
+                    keyboard: true,
+                    aspectRatio: 2,
+                    minCropBoxWidth: 60,
+                    cropBoxMoveMode: "dragStart",
+                    minContainerWidth: 320,
+                    minContainerHeight: 240
+                },
                 { keyboard: true, cropBoxMovable: false, cropBoxResizable: false },
                 { keyboard: true },
-                {}
+                { preview: ".cropper-keyboard-control", error: previewError }
             ].map(({ keyboard, ...props }, index) => {
                 const sinks = CropperComponent({
                     DOM,
@@ -88,6 +96,13 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     first.focus();
     assert.equal(create(), false);
     croppers.forEach(cropper => finishLoading(cropper, 320, 240));
+    await t.test("rejects sibling previews targeting keyboard controls and preserves their descriptions", () => {
+        assert.equal(previewError.mock.callCount(), 1);
+        assert.match(previewError.mock.calls[0].arguments[0].detail.message, /preview target/i);
+        assertInstructions(first, enter, move, resize);
+        assertInstructions(second, enter);
+        assertInstructions(third, enter, move);
+    });
     assert.equal(key(second, "Enter"), false);
     assert.deepEqual(locked.getCropBoxData(), {});
     assert.equal(key(first, "ArrowRight"), false);
@@ -140,9 +155,39 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     assert.equal(cropper.getCropBoxData().width, free.width - 10);
     assert.equal(cropper.getCropBoxData().height, free.height);
 
+    for (const [operation, modifiers, left, width] of [
+        ["movement", {}, 40, 100],
+        ["resizing", shift, 30, 110]
+    ]) {
+        await t.test(`preserves keyboard ${operation} through a dragStart face drag and release`, () => {
+            cropper.setCropBoxData({ left: 20, top: 10, width: 100, height: 80 });
+            const pointer = (target, type, clientX, clientY) =>
+                target.dispatchEvent(new window.PointerEvent(type, { bubbles: true, pointerId: 1, clientX, clientY }));
+
+            pointer(cropper.face, "pointerdown", 50, 50);
+            pointer(document, "pointermove", 55, 53);
+            assert.equal(key(first, "ArrowRight", modifiers), true);
+            assert.deepEqual(cropper.getCropBoxData(), { left: left - 5, top: 13, width, height: 80 });
+            pointer(document, "pointermove", 60, 56);
+            const expected = { left, top: 16, width, height: 80 };
+            assert.deepEqual(cropper.getCropBoxData(), expected);
+            pointer(document, "pointerup", 60, 56);
+            assert.deepEqual(cropper.getCropBoxData(), expected);
+            const { x, y, width: w, height } = crops.at(-1).detail;
+            assert.deepEqual({ x, y, width: w, height }, { x: left, y: 16, width, height: 80 });
+        });
+    }
+
     cropper.disable();
     assert.equal(key(first, "ArrowLeft"), false);
     cropper.enable();
+    const base = loadWithQueuedDuplicate(cropper, image$);
+    assert.equal(key(first, "ArrowLeft"), false);
+    await Promise.resolve();
+    base.href = "https://example.test/after/";
+    assertStep("ArrowLeft", undefined, true);
+    base.remove();
+
     image$.shamefullySendNext("/replacement.png");
     await Promise.resolve();
     assert.equal(create(), false);

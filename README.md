@@ -201,8 +201,12 @@ const cropperSinks = CropperComponent({
 
 `props$.aspectRatio` sets the starting ratio, and `NaN` allows free-form crops.
 The latest selection carries over to replacement images and remounted image
-elements. If selections arrive while an image is loading, the component applies
-the latest one when it is ready.
+elements. During an initial load or a full replacement, the component applies
+only the latest selection when the cropper becomes ready.
+
+When `cropper.replace(url, true)` swaps same-size images in place, the cropper
+stays ready. While enabled, it applies each ratio change immediately, so an
+active crop can emit `crop$` updates while the previous image is still visible.
 
 ### Export a PNG on demand
 
@@ -247,8 +251,9 @@ for the failure reasons and how to retry.
 
 `pixel-budget-exceeded` means the original image, the transformed
 source canvas, or the selected crop exceeds 8,388,608 pixels. The check rounds
-fractional dimensions up and runs before allocating an export canvas. Crops that overlap
-the image can be drawn directly into the output canvas when the rotation
+fractional dimensions up and runs before allocating an export canvas. Crops entirely
+outside the image use only the transparent output canvas. Overlapping crops
+can be drawn directly into the output canvas when the rotation
 is a multiple of 90°, both natural dimensions are even, and each scale factor is 1 or -1. This
 includes horizontal and vertical flips and crops with rounded corners. Areas
 outside the image remain transparent.
