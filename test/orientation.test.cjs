@@ -54,6 +54,16 @@ for (const [order, header] of [
     ["big", bigEndianHeader],
     ["little", littleEndianHeader]
 ]) {
+    test(`stops at a split ${order}-endian orientation of 1 without reading the APP1 remainder`, async t => {
+        const jpeg = Buffer.from(header);
+        jpeg.writeUInt16BE(0xffff, 4);
+        jpeg.set(order === "little" ? [1, 0] : [0, 1], 30);
+        const { reader } = mockJpegResponse(t, [jpeg.subarray(0, 31), jpeg.subarray(31, 32), Buffer.alloc(65507)]);
+
+        assert.deepEqual(await request(), unchanged);
+        assert.equal(reader.read.mock.callCount(), 2);
+    });
+
     for (const size of [40, 41]) {
         test(`matches native and fallback Base64 for a ${size}-byte ${order}-endian JPEG`, t => {
             const littleEndian = order === "little";
@@ -230,6 +240,23 @@ for (const [description, chunks] of [
         assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true);
     });
 }
+
+test("stops after the last directory tag when none specifies orientation", async t => {
+    const jpeg = Buffer.from(bigEndianHeader);
+    jpeg.writeUInt16BE(0xffff, 4);
+    jpeg.writeUInt16BE(2, 20);
+    jpeg.writeUInt16BE(0x0100, 22);
+    jpeg.writeUInt16BE(0x0101, 34);
+    const { reader } = mockJpegResponse(t, [jpeg.subarray(0, 35), jpeg.subarray(35, 36), Buffer.alloc(65503)]);
+
+    assert.deepEqual(await request(), unchanged);
+    assert.equal(reader.read.mock.callCount(), 2);
+});
+
+test("ignores a supported correction when EOF truncates the APP1 segment", async t => {
+    mockJpegResponse(t, [bigEndianHeader.subarray(0, 32)]);
+    assert.deepEqual(await request(), unchanged);
+});
 
 test("preserves the entire JPEG when the orientation value spans chunks", async t => {
     const jpeg = Buffer.concat([
