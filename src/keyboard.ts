@@ -1,8 +1,7 @@
 import Cropper from "cropperjs";
-import type { CropperRuntime } from "./cropper-runtime";
+import { type CropperRuntime, rebaseCropBoxDrag } from "./cropper-runtime";
 
 type CropBox = CropperRuntime["cropBoxData"];
-type KeyboardCropper = Pick<CropperRuntime, "cropped" | "options" | "cropBoxData" | "crop" | "setCropBoxData">;
 
 const offsets = new Map<string, [number, number]>([
     ["ArrowLeft", [-1, 0]],
@@ -12,7 +11,7 @@ const offsets = new Map<string, [number, number]>([
 ]);
 const STEP = 10;
 
-export const handleCropKey = (cropper: KeyboardCropper, event: KeyboardEvent): void => {
+export const handleCropKey = (cropper: CropperRuntime, event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     if (!cropper.cropped) {
         if (event.key === "Enter" && !event.shiftKey) {
@@ -29,7 +28,9 @@ export const handleCropKey = (cropper: KeyboardCropper, event: KeyboardEvent): v
     const box = cropper.cropBoxData;
     event.preventDefault();
     const change = event.shiftKey ? resizeBox(box, x, y) : { left: box.left + x * STEP, top: box.top + y * STEP };
-    if (changesBox(box, change, cropper.options.aspectRatio)) cropper.setCropBoxData(change);
+    if (!changesBox(box, change, cropper.options.aspectRatio)) return;
+    rebaseCropBoxDrag(cropper);
+    cropper.setCropBoxData(change);
 };
 
 const changesBox = (box: CropBox, change: Partial<Cropper.CropBoxData>, aspectRatio?: number): boolean => {

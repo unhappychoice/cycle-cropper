@@ -27,7 +27,7 @@ export interface Sinks extends EventSinks {
 
 export type CropperInstance = {
     [Method in Exclude<keyof Cropper, "getData">]: Method extends "getCroppedCanvas"
-        ? (options?: Cropper.GetCroppedCanvasOptions) => HTMLCanvasElement | null
+        ? (options?: GetCroppedCanvasOptions) => HTMLCanvasElement | null
         : Method extends "getCanvasData" | "getCropBoxData" | "getImageData" | "getContainerData"
           ? () => Partial<ReturnType<Cropper[Method]>>
           : Cropper[Method] extends (...args: infer Args) => Cropper
@@ -36,6 +36,10 @@ export type CropperInstance = {
 } & {
     /** Omits `rotate` when `rotatable` is false and `scaleX` and `scaleY` when `scalable` is false. */
     getData(rounded?: boolean): CropData;
+};
+
+type GetCroppedCanvasOptions = Omit<Cropper.GetCroppedCanvasOptions, "beforeDraw"> & {
+    beforeDraw?: (this: CropperInstance, context: CanvasRenderingContext2D, canvas: HTMLCanvasElement) => void;
 };
 
 type CropTransform = "rotate" | "scaleX" | "scaleY";

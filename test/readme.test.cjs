@@ -95,6 +95,9 @@ function compileExample(t, source, declaration = "") {
             "--moduleResolution",
             "bundler",
             "--strict",
+            "--exactOptionalPropertyTypes",
+            "--noUncheckedIndexedAccess",
+            "--noPropertyAccessFromIndexSignature",
             "--noUncheckedSideEffectImports",
             "example.ts",
             "cropper-css.d.ts"
