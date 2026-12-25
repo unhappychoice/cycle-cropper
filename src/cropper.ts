@@ -11,14 +11,8 @@ type CropperElement = HTMLImageElement & { cropper?: CropperRuntime };
 const pendingReplacements = new WeakMap<CropperRuntime, () => void>();
 const sameSizeReplacements = new WeakSet<CropperRuntime>();
 
-export const isReplacementReady = (cropper: CropperRuntime): boolean => {
-    if (pendingReplacements.has(cropper)) return false;
-    if (!sameSizeReplacements.has(cropper)) return true;
-
-    const { image } = cropper;
-    // While a replacement is pending, the clone can still expose the previous image.
-    return !!image?.complete && image.currentSrc === image.src && image.naturalWidth > 0;
-};
+export const isReplacementReady = (cropper: CropperRuntime): boolean =>
+    !pendingReplacements.has(cropper) && (!sameSizeReplacements.has(cropper) || isCloneLoaded(cropper.image));
 
 export const createCropper = (
     element: HTMLImageElement,
@@ -176,6 +170,10 @@ export const createCropper = (
     };
 };
 
+// While a replacement is pending, the clone can still expose the previous image.
+const isCloneLoaded = (image: CropperRuntime["image"]): boolean =>
+    !!image?.complete && image.currentSrc === image.src && image.naturalWidth > 0;
+
 const observeReplacement = (cropper: CropperRuntime, image: HTMLImageElement, onError: EventListener): (() => void) => {
     const { element } = cropper;
     const cleanup = () => {
@@ -183,7 +181,7 @@ const observeReplacement = (cropper: CropperRuntime, image: HTMLImageElement, on
         image.removeEventListener("error", failed);
     };
     const loaded = () => {
-        if (cropper.image !== image || !isReplacementReady(cropper)) return;
+        if (cropper.image !== image || !isCloneLoaded(image)) return;
         sameSizeReplacements.delete(cropper);
         cleanup();
     };
