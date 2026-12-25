@@ -9,7 +9,9 @@ const { trackExportCanvases, decodePixels } = require("./export-canvas.cjs");
 const { mountImage, finishLoading } = require("./image-lifecycle.cjs");
 
 function mountCropper(t, size, options) {
-    const { window } = new JSDOM('<div><img src="/image.png"></div>', { pretendToBeVisual: true });
+    const { window } = new JSDOM('<div><img src="/image.png"></div><div class="preview"></div>', {
+        pretendToBeVisual: true
+    });
     const { document } = window;
     let sinks;
     t.after(() => sinks?.dispose());
@@ -22,9 +24,13 @@ function mountCropper(t, size, options) {
         offsetHeight: { configurable: true, get: () => size.height }
     });
 
+    const preview = document.querySelector(".preview");
+    Object.defineProperties(preview, { offsetWidth: { value: 160 }, offsetHeight: { value: 120 } });
+    const aspectRatio$ = Stream.never();
     const export$ = Stream.never();
     sinks = CropperComponent({
         DOM: {},
+        aspectRatio$,
         image$: Stream.of("/image.png"),
         props$: Stream.of({ responsive: true, restore: true, checkOrientation: false, ...options }),
         export$
@@ -34,7 +40,15 @@ function mountCropper(t, size, options) {
     mountImage(sinks, element);
     finishLoading(cropper, 320, 240);
     assert.equal(cropper.ready, true);
-    return { window, cropper, sinks, export$, resize: () => window.dispatchEvent(new window.Event("resize")) };
+    return {
+        window,
+        cropper,
+        sinks,
+        aspectRatio$,
+        preview,
+        export$,
+        resize: () => window.dispatchEvent(new window.Event("resize"))
+    };
 }
 
 for (const angle of [0, 30]) {
@@ -203,6 +217,50 @@ test("keeps the original dimensions on enable when responsive is false", t => {
     assert.equal(render.mock.callCount(), 0);
     assert.deepEqual(cropper.getContainerData(), { width: 320, height: 240 });
 });
+
+for (const [scenario, responsive, resized, scale] of [
+    ["a larger container", true, true, 2],
+    ["unchanged dimensions", true, false, 1],
+    ["responsive disabled", false, true, 1]
+]) {
+    test(`applies a queued ratio once on enable with ${scenario}`, t => {
+        const size = { width: 320, height: 240 };
+        const { cropper, sinks, aspectRatio$, preview } = mountCropper(t, size, {
+            responsive,
+            preview: ".preview",
+            aspectRatio: 1,
+            autoCropArea: 1
+        });
+        const setRatio = t.mock.method(cropper, "setAspectRatio");
+        const crops = [];
+        const domCrops = [];
+        sinks.crop$.addListener({ next: event => crops.push(event.detail) });
+        cropper.element.addEventListener("crop", event => domCrops.push(event.detail));
+
+        cropper.disable();
+        if (resized) Object.assign(size, { width: 640, height: 480 });
+        aspectRatio$.shamefullySendNext(2);
+        assert.equal(setRatio.mock.callCount(), 0);
+        assert.equal(cropper.enable(), cropper);
+
+        assert.deepEqual(cropper.getContainerData(), { width: 320 * scale, height: 240 * scale });
+        assert.deepEqual(cropper.getCropBoxData(), {
+            left: 0,
+            top: 40 * scale,
+            width: 320 * scale,
+            height: 160 * scale
+        });
+        assert.deepEqual(crops, [cropper.getData()]);
+        assert.deepEqual(domCrops, crops);
+        assert.equal(preview.style.width, "160px");
+        assert.equal(preview.style.height, "80px");
+
+        assert.equal(cropper.enable(), cropper);
+        assert.equal(setRatio.mock.callCount(), 1);
+        assert.equal(crops.length, 1);
+        assert.equal(domCrops.length, 1);
+    });
+}
 
 test("rebuilds usable geometry after a container dimension collapses to zero", t => {
     const size = { width: 200, height: 240 };

@@ -33,8 +33,11 @@ export class DOMCropper extends RuntimeCropper {
         const wasDisabled = this.disabled;
         super.enable();
         if (wasDisabled && !this.disabled) {
-            if (this.options.responsive) this.resize();
-            if (this.previews.length) this.preview();
+            const published = this.updateGeometry(() => {
+                if (this.options.responsive) this.resize();
+                this.options.applyPendingRatio?.();
+            });
+            if (!published && this.previews.length) this.preview();
         }
         return this;
     }
@@ -257,16 +260,20 @@ export class DOMCropper extends RuntimeCropper {
         });
     }
 
-    private updateGeometry(update: () => void): void {
+    private updateGeometry(update: () => void): boolean {
         // Cropper.js calls output synchronously while applying intermediate geometry.
         const output = this.output;
-        this.output = () => {};
+        let pending = false;
+        this.output = () => {
+            pending = true;
+        };
         try {
             update();
         } finally {
             this.output = output;
         }
-        this.output();
+        if (pending) this.output();
+        return pending;
     }
 }
 
