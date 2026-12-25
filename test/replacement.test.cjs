@@ -39,6 +39,16 @@ const setup = (t, export$, { initialImage, aspectRatio$, documentUrl, onMount, .
     return { window, document, element, image$, sinks, currentCropper: () => cropper, error };
 };
 
+function assertCropperError(error, element, detail) {
+    assert.equal(error.mock.callCount(), 1);
+    const [call] = error.mock.calls;
+    const [event] = call.arguments;
+    assert.equal(call.this, element);
+    assert.equal(event.detail, detail);
+    assert.equal(event.bubbles, true);
+    assert.equal(event.cancelable, true);
+}
+
 test("emits the cropper before the initial image has a canvas and reports an empty crop box on ready", t => {
     const { window, document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
@@ -110,11 +120,12 @@ test("reports a malformed preview selector and cleans up the failed build", t =>
     const cropper = currentCropper();
     const clone = cropper.image;
 
+    const query = t.mock.method(document, "querySelectorAll");
     finishLoading(cropper, 320, 240);
 
-    assert.equal(error.mock.callCount(), 1);
-    assert.equal(error.mock.calls[0].this, element);
-    assert.equal(error.mock.calls[0].arguments[0].detail.name, "SyntaxError");
+    const failure = query.mock.calls.find(call => call.arguments[0] === "[").error;
+    assert.equal(failure.name, "SyntaxError");
+    assertCropperError(error, element, failure);
     assert.equal(ready.mock.callCount(), 0);
     assert.deepEqual(uncaught, []);
     assert.equal(clone.isConnected, false);
@@ -776,9 +787,7 @@ test("reports only the current same-size failure and retries its URL", async t =
     const failure = new window.Event("error");
     clone.dispatchEvent(failure);
     clone.dispatchEvent(new window.Event("error"));
-    assert.equal(error.mock.callCount(), 1);
-    assert.equal(error.mock.calls[0].this, element);
-    assert.equal(error.mock.calls[0].arguments[0].detail, failure);
+    assertCropperError(error, element, failure);
 
     image$.shamefullySendNext("retry.png");
     await Promise.resolve();
@@ -914,8 +923,10 @@ test("disposes safely from the clone load error callback", async t => {
     const replace = t.mock.method(cropper, "replace");
     const failedClone = cropper.image;
     assert.equal(failedClone.isConnected, true);
-    failedClone.dispatchEvent(new window.Event("error"));
-    assert.equal(error.mock.callCount(), 1);
+    element.removeEventListener("error", cropper.options.error);
+    const failure = new window.Event("error");
+    failedClone.dispatchEvent(failure);
+    assertCropperError(error, element, failure);
 
     await Promise.resolve();
     assert.deepEqual(failures, []);
@@ -1278,12 +1289,14 @@ test("cleans up a failed sizing attempt for the initial image", async t => {
     cropper.image.dispatchEvent(new window.Event("load"));
     const sizingError = new window.Event("error");
     error.mock.mockImplementation(() => image$.shamefullySendNext("initial.png"));
-    cropper.sizingImage.dispatchEvent(sizingError);
+    element.removeEventListener("error", cropper.options.error);
+    const sizingImage = cropper.sizingImage;
+    sizingImage.dispatchEvent(sizingError);
+    sizingImage.dispatchEvent(new window.Event("error"));
 
     assert.deepEqual([...document.images], [element]);
     assert.equal(cropper.sizing, false);
-    assert.equal(error.mock.callCount(), 1);
-    assert.equal(error.mock.calls[0].arguments[0].detail, sizingError);
+    assertCropperError(error, element, sizingError);
 
     await Promise.resolve();
     assert.equal(cropper.image.getAttribute("src"), "initial.png");
@@ -3258,7 +3271,7 @@ for (const { url, status, contentType, rotation } of [
 for (const hasAbortController of [true, false]) {
     const scenario = hasAbortController ? "after EXIF processing" : "without AbortController";
     test(`reports a clone exception once and retries the same URL ${scenario}`, async t => {
-        const { document, error, finishImageLoad, finishOriginalLoad, image$, ready, requests } =
+        const { document, element, error, finishImageLoad, finishOriginalLoad, image$, ready, requests } =
             setupOrientationRequests(t, { loadOriginal: false });
         const failure = new Error("Could not create the image clone");
         const createElement = document.createElement.bind(document);
@@ -3279,8 +3292,7 @@ for (const hasAbortController of [true, false]) {
         await setImmediate();
         create.mock.restore();
 
-        assert.equal(error.mock.callCount(), 1);
-        assert.equal(error.mock.calls[0].arguments[0].detail, failure);
+        assertCropperError(error, element, failure);
         assert.equal(ready.mock.callCount(), 0);
 
         image$.shamefullySendNext("initial.jpg");

@@ -60,7 +60,7 @@ export class DOMCropper extends RuntimeCropper {
         if (typeof options.error === "function")
             element.addEventListener("error", options.error as EventListener, { once: true });
         image.onerror = error => {
-            element.dispatchEvent(new CustomEvent("error", { detail: error, bubbles: true, cancelable: true }));
+            reportCropperError(element, options, error);
             this.stop();
         };
         image.classList.add("cropper-hide");
