@@ -12,7 +12,7 @@ See the [public types](../src/interfaces.ts) for the TypeScript declarations.
 | Input | Type | Behavior |
 | --- | --- | --- |
 | `DOM` | `DOMSource` | Cycle.js DOM source accepted for API compatibility. |
-| `image$` | `Stream<string>` | Emit a nonempty URL to replace the image. After mount, synchronous emissions are batched and the latest URL is applied in a microtask. A later `cropper.replace()` call supersedes a pending stream update. An empty string leaves the image unchanged. If you emit a URL while the cropper is disabled, emit it again after calling `enable()` to update the same mounted instance. |
+| `image$` | `Stream<string>` | Emit a URL to [load or replace the image](#image-updates). Empty strings are ignored. |
 | `props$` | `Stream<Props \| null \| undefined>` | Mount options. Emit `null` or `undefined` to use defaults. |
 | `aspectRatio$` | `Stream<number>` (optional) | Changes the crop ratio on the current image. Use `NaN` for free-form cropping. The latest ratio carries over to replacement images and remounts. |
 | `export$` | `Stream<unknown>` (optional) | Requests a PNG of the current crop. The emitted value is ignored. |
@@ -43,6 +43,22 @@ the width or height, respectively, and Shift+Left or Shift+Up decreases it.
 Cropper.js applies the active aspect ratio and crop box limits. Movement and
 resizing respect `cropBoxMovable` and `cropBoxResizable`. The control acts
 only while focused and the current image is ready and enabled.
+
+### Image updates
+
+After mount, the component applies the last nonempty URL emitted synchronously
+on `image$` in a microtask. A later `cropper.replace()` call supersedes a pending
+stream update. If you emit a URL while the cropper is disabled, emit it again
+after calling `enable()` to update the same mounted instance.
+
+If the URL resolves to the current image URL, the component keeps the selection
+and skips the reload, so `ready` does not fire again. The comparison uses the
+current image, including one set by `cropper.replace()`. For example, emitting
+`photo.png` again after navigating from `/one/` to `/two/` loads a new image
+if the URL now resolves to `/two/photo.png` instead of `/one/photo.png`.
+
+After a load error, emit the same URL again to retry, even if you have no
+`error` callback in `props$`.
 
 ## Sinks
 
