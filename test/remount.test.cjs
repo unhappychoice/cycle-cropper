@@ -827,6 +827,39 @@ test("waits for a URL across element changes before applying the first saved cro
     assert.equal(croppers[1].options.aspectRatio, 2);
 });
 
+test("clears the previous cropper while a replacement element waits for a saved crop URL", async t => {
+    const export$ = Stream.create();
+    const { image$, props$, sinks, croppers } = setup(export$);
+    t.after(sinks.dispose);
+    const results = [];
+    sinks.exportResult$.addListener({ next: result => results.push(result) });
+    props$.shamefullySendNext({});
+    mountImage(sinks, {});
+    const [previous] = croppers;
+    previous.getCanvasData = t.mock.fn();
+
+    const replacement = {};
+    const data = { x: 20, y: 30, width: 100, height: 80 };
+    props$.shamefullySendNext({ data });
+    mountImage(sinks, replacement);
+    const waiting = [];
+    sinks.cropper$.addListener({ next: cropper => waiting.push(cropper) });
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.equal(previous.destroyed, true);
+    assert.equal(previous.getCanvasData.mock.callCount(), 0);
+    assert.deepEqual(results, [{ ok: false, reason: "not-ready" }]);
+    assert.deepEqual(croppers, [previous]);
+    assert.deepEqual(waiting, []);
+
+    image$.shamefullySendNext("/first.png");
+    assert.deepEqual(waiting, [croppers[1]]);
+    assert.equal(croppers[1].element, replacement);
+    assert.equal(replacement.src, "/first.png");
+    assert.deepEqual(croppers[1].options.data, data);
+});
+
 test("uses a null first props emission and resets options on a later mount", () => {
     const { props$, sinks, croppers } = setup();
     props$.shamefullySendNext(null);
