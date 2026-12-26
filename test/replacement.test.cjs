@@ -686,6 +686,14 @@ for (const entryPoint of ["image$", "replace() in a crop listener"]) {
     });
 }
 
+test("retries PNG export after a duplicate URL microtask without another ready event", async t => {
+    const { image$, firstURL, ready, requestExport } = setupPixelExport(t);
+    image$.shamefullySendNext(firstURL);
+    assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
+    assert.equal((await requestExport()).ok, true);
+    assert.equal(ready.mock.callCount(), 1);
+});
+
 test("allows exports after a queued replacement is superseded by the current image", async t => {
     const { image$, firstURL, secondURL, captures, requestExport } = setupPixelExport(t);
     image$.shamefullySendNext(secondURL);
