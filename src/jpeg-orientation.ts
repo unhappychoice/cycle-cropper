@@ -71,9 +71,12 @@ const createExifScanner = () => {
         if (word(tiff + 2, littleEndian) !== 42) return false;
         if (tiff + 8 > size) return undefined;
 
-        const high = word(tiff + (littleEndian ? 6 : 4), littleEndian);
-        const low = word(tiff + (littleEndian ? 4 : 6), littleEndian);
-        const directory = tiff + high * 0x10000 + low;
+        const readUint32 = (start: number) => {
+            const high = word(start + (littleEndian ? 2 : 0), littleEndian);
+            const low = word(start + (littleEndian ? 0 : 2), littleEndian);
+            return high * 0x10000 + low;
+        };
+        const directory = tiff + readUint32(tiff + 4);
         if (directory < tiff + 8 || directory + 2 > end) return false;
         if (directory + 2 > size) return undefined;
 
@@ -86,6 +89,11 @@ const createExifScanner = () => {
 
             const offset = entry + 8;
             if (offset + 2 > end) return false;
+            // Orientation must be a single TIFF SHORT.
+            if (entry + 4 > size) return undefined;
+            if (word(entry + 2, littleEndian) !== 3) return false;
+            if (entry + 8 > size) return undefined;
+            if (readUint32(entry + 4) !== 1) return false;
             if (offset + 2 > size) return undefined;
             const orientation = word(offset, littleEndian);
             if (orientation < 2 || orientation > 8) return false;

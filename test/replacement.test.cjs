@@ -3151,6 +3151,32 @@ for (const [description, header, expectedReads] of [
         38
     ],
     ["normal orientation", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000", 32],
+    [
+        "big-endian orientation count 0",
+        "ffd8ffe100224578696600004d4d002a00000008000101120003000000000006000000000000",
+        30
+    ],
+    [
+        "big-endian orientation count 2",
+        "ffd8ffe100224578696600004d4d002a00000008000101120003000000020006000000000000",
+        30
+    ],
+    ["big-endian LONG orientation", "ffd8ffe100224578696600004d4d002a00000008000101120004000000010006000000000000", 26],
+    [
+        "little-endian orientation count 0",
+        "ffd8ffe1002245786966000049492a0008000000010012010300000000000600000000000000",
+        30
+    ],
+    [
+        "little-endian orientation count 2",
+        "ffd8ffe1002245786966000049492a0008000000010012010300020000000600000000000000",
+        30
+    ],
+    [
+        "little-endian LONG orientation",
+        "ffd8ffe1002245786966000049492a0008000000010012010400010000000600000000000000",
+        26
+    ],
     ["big-endian orientation 9", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010009000000000000", 32],
     [
         "big-endian orientation 65535",
