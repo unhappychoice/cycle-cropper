@@ -67,12 +67,8 @@ export const createCropper = (
             if (reportedLoadError) return;
             reportedLoadError = true;
             appliedImage = undefined;
-            // Cropper stops the failed load after dispatching the error event.
             handlingLoadError = true;
             scheduleReplacement();
-            const failedImage = (event as CustomEvent<Event>).detail?.target;
-            // Finish clone cleanup before the callback can dispose or remount the element.
-            if (failedImage && failedImage === cropper.image && !sameSizeReplacements.has(cropper)) cropper.stop();
             if (typeof error === "function") error.call(this, event as Parameters<typeof error>[0]);
         }
     } satisfies Cropper.Options;
@@ -102,7 +98,6 @@ export const createCropper = (
     cropper.rotate = whenReady(cropper.rotate);
     cropper.scaleX = whenReady(cropper.scaleX);
     cropper.scaleY = whenReady(cropper.scaleY);
-    makeStopIdempotent(cropper);
     guardGetData(cropper);
     const replace = cropper.replace;
     cropper.replace = function replaceImage(url, hasSameSize) {
@@ -231,14 +226,6 @@ const cancelGesture = (cropper: CropperRuntime): void => {
     cropper.cropping = false;
     cropper.cropBoxDragStartData = null;
     cropper.cropBoxDragStartAction = "";
-};
-
-const makeStopIdempotent = (instance: CropperRuntime): void => {
-    const stop = instance.stop.bind(instance);
-    // The clone error handler also calls stop after dispatching the error event.
-    instance.stop = () => {
-        if (instance.image) stop();
-    };
 };
 
 const resolveImageUrl = (document: Document, url: string): string => {
