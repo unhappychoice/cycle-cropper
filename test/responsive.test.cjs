@@ -105,6 +105,37 @@ test("exports the restored selection from the first crop after a proportional re
     assert.deepEqual(await decodePixels(blob, 80, 80), source.getContext("2d").getImageData(40, 60, 80, 80).data);
 });
 
+test("continues a dragStart face drag from the restored box and exports the moved selection", async t => {
+    const size = { width: 320, height: 240 };
+    const { window, cropper, sinks, export$, resize } = mountCropper(t, size, {
+        autoCropArea: 0.8,
+        cropBoxMoveMode: "dragStart"
+    });
+    const pointer = (target, type, clientX, clientY) =>
+        target.dispatchEvent(new window.PointerEvent(type, { bubbles: true, clientX, clientY, pointerId: 1 }));
+    pointer(cropper.face, "pointerdown", 100, 100);
+    pointer(window.document, "pointermove", 105, 104);
+    Object.assign(size, { width: 640, height: 480 });
+    resize();
+    const restored = cropper.getCropBoxData();
+    assert.deepEqual(restored, { left: 74, top: 56, width: 512, height: 384 });
+
+    pointer(window.document, "pointermove", 111, 112);
+    const moved = { ...restored, left: restored.left + 6, top: restored.top + 8 };
+    assert.deepEqual(cropper.getCropBoxData(), moved);
+    pointer(window.document, "pointerup", 111, 112);
+    assert.deepEqual(cropper.getCropBoxData(), moved);
+
+    const source = createCanvas(320, 240);
+    const context = source.getContext("2d");
+    context.fillRect(40, 32, 256, 192);
+    trackExportCanvases(t, window, cropper.image, () => source);
+    const result = new Promise(next => sinks.exportResult$.take(1).addListener({ next }));
+    export$.shamefullySendNext(null);
+    const { blob } = await result;
+    assert.deepEqual(await decodePixels(blob, 256, 192), context.getImageData(40, 32, 256, 192).data);
+});
+
 test("restores output without publishing a crop when geometry restoration throws", t => {
     const size = { width: 320, height: 240 };
     const { cropper } = mountCropper(t, size);

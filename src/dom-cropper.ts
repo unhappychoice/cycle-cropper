@@ -1,5 +1,5 @@
 import Cropper from "cropperjs";
-import type { CropperRuntime } from "./cropper-runtime";
+import { type CropperRuntime, rebaseCropBoxDrag } from "./cropper-runtime";
 import {
     attachPreviews,
     cropperRoots,
@@ -156,6 +156,7 @@ export class DOMCropper extends RuntimeCropper {
         const current = this.measureContainer();
         if (current.width === previous.width && current.height === previous.height) return;
 
+        rebaseCropBoxDrag(this);
         if (!this.options.restore || previous.width === 0 || previous.height === 0) {
             this.renderResize(current);
             return;
