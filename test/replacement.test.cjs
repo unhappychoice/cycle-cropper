@@ -180,6 +180,52 @@ for (const target of ["selector", "element"]) {
     });
 }
 
+for (const [target, preview] of [
+    ["selector", () => ".preview"],
+    ["outer first", (outer, inner) => [outer, inner]],
+    ["inner first", (outer, inner) => [inner, outer]]
+]) {
+    test(`rejects nested preview targets (${target}) before changing either target`, t => {
+        const ready = t.mock.fn();
+        const { document, element, sinks, currentCropper, error } = setup(t, undefined, {
+            initialImage: "/initial.png",
+            ready
+        });
+        const outer = document.createElement("div");
+        const inner = document.createElement("div");
+        outer.className = inner.className = "preview";
+        const original = document.createTextNode("Original");
+        inner.append(original);
+        const wrapper = document.createElement("section");
+        wrapper.append(inner);
+        outer.append(wrapper);
+        document.body.append(outer);
+        const cropper = currentCropper();
+        cropper.options.preview = preview(outer, inner);
+
+        finishLoading(cropper, 320, 240);
+
+        assert.equal(error.mock.callCount(), 1);
+        assert.match(error.mock.calls[0].arguments[0].detail.message, /contain another preview target/);
+        assert.equal(ready.mock.callCount(), 0);
+        assertIntact();
+
+        sinks.dispose();
+        assert.equal(element.cropper, undefined);
+        assertIntact();
+
+        function assertIntact() {
+            assert.equal(outer.parentNode, document.body);
+            assert.equal(outer.firstChild, wrapper);
+            assert.equal(wrapper.firstChild, inner);
+            assert.equal(inner.firstChild, original);
+            assert.equal(outer.cropperPreview, undefined);
+            assert.equal(inner.cropperPreview, undefined);
+            assert.deepEqual(cropper.previews, []);
+        }
+    });
+}
+
 for (const target of ["selector", "element", "source ancestor"]) {
     test(`rejects a sibling cropper preview supplied by ${target} without disrupting its controls`, t => {
         const { document, element, sinks, currentCropper } = setup(t, undefined, {
