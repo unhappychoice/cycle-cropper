@@ -213,7 +213,10 @@ for (const target of ["selector", "element", "source ancestor"]) {
 
         assert.equal(error.mock.callCount(), 1);
         assert.equal(error.mock.calls[0].this, sibling);
-        assert.match(error.mock.calls[0].arguments[0].detail.message, /preview target/i);
+        assert.equal(
+            error.mock.calls[0].arguments[0].detail.message,
+            "A preview target cannot overlap another mounted cropper."
+        );
         assert.equal(sibling.cropper.ready, false);
         assert.equal(independent.textContent, "Original");
         assert.equal(independent.cropperPreview, undefined);
