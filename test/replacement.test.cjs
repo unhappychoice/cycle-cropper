@@ -904,6 +904,21 @@ test("reports a malformed initial JPEG and readies the error callback fallback o
     assert.deepEqual(errors, []);
 });
 
+test("stops a failed clone exactly once and removes it before the error callback", t => {
+    const { window, currentCropper, error } = setup(t, undefined, { initialImage: "failed.png" });
+    const cropper = currentCropper();
+    const clone = cropper.image;
+    const stop = t.mock.method(cropper, "stop");
+    error.mock.mockImplementation(() => clone.isConnected);
+
+    assert.equal(clone.isConnected, true);
+    clone.dispatchEvent(new window.Event("error"));
+
+    assert.equal(stop.mock.callCount(), 1);
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].result, false);
+});
+
 test("disposes safely from the clone load error callback", async t => {
     const { window, element, image$, sinks, currentCropper, error } = setup(t);
     const failures = [];
