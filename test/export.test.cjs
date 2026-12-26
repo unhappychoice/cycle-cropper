@@ -357,6 +357,44 @@ for (const [scaleX, scaleY, height, borderRadius] of [
     });
 }
 
+for (const [width, height] of [
+    [0.5, 32],
+    [32, 0.5]
+]) {
+    test(`skips canvas allocation for a ${width} by ${height} crop on an odd-sized image`, async t => {
+        const { window, export$, results } = mountExport(t, {
+            imageData: { width: 8190, naturalWidth: 4095, naturalHeight: 2048, aspectRatio: 4095 / 2048 },
+            canvasData: { naturalWidth: 4095, naturalHeight: 2048, aspectRatio: 4095 / 2048 },
+            cropBoxData: { left: 0, top: 0, width: width * 2, height: height * 2 }
+        });
+        const createElement = t.mock.method(window.document, "createElement");
+
+        export$.shamefullySendNext(null);
+        await setImmediate();
+
+        assert.deepEqual(results, [{ ok: false, reason: "encoding-failed" }]);
+        assert.equal(
+            createElement.mock.calls.some(call => call.arguments[0] === "canvas"),
+            false
+        );
+    });
+}
+
+test("exports an odd-sized image crop that Cropper.js normalizes to one pixel", async t => {
+    const { window, element, export$, results } = mountExport(t, {
+        imageData: { width: 65, naturalWidth: 65, naturalHeight: 64, aspectRatio: 65 / 64 },
+        canvasData: { naturalWidth: 65, naturalHeight: 64, aspectRatio: 65 / 64 },
+        cropBoxData: { left: 0, top: 0, width: 0.9999999999999, height: 1 }
+    });
+    trackExportCanvases(t, window, element, () => createCanvas(65, 64));
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.equal(results[0].ok, true);
+    await decodePixels(results[0].blob, 1, 1);
+});
+
 test("releases slots immediately when a direct crop cannot get a canvas context", async t => {
     const { window, export$, results, cropper } = mountExport(t, {
         imageData: { width: 160, naturalWidth: 320, naturalHeight: 240, aspectRatio: 4 / 3 },

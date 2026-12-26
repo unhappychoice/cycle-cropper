@@ -15,25 +15,27 @@ export const drawCrop = (
     const { x, y, width, height } = crop;
     if (!element || !(width > 0 && height > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
 
-    const outside = x <= -width || y <= -height || x >= source.naturalWidth || y >= source.naturalHeight;
-    if (!outside && !isDirectCrop(source, image)) return;
-
     const aspectRatio = width / height;
     const outputWidth = Math.min(width, height * aspectRatio);
     const outputHeight = outputWidth < height * aspectRatio ? width / aspectRatio : height;
+    const canvasWidth = canvasInteger(outputWidth);
+    const canvasHeight = canvasInteger(outputHeight);
+    if (!canvasWidth || !canvasHeight) throw new Error("Cannot encode a zero-sized crop");
+
+    const outside = x <= -width || y <= -height || x >= source.naturalWidth || y >= source.naturalHeight;
+    if (!outside && !isDirectCrop(source, image)) return;
+
     const scale = outputWidth / width;
     const canvas = element.ownerDocument.createElement("canvas");
-    canvas.width = canvasInteger(outputWidth);
-    canvas.height = canvasInteger(outputHeight);
+    canvas.width = canvasWidth;
+    canvas.height = canvasHeight;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Could not create a 2D canvas context");
-    if (canvas.width && canvas.height) {
-        // Match Cropper.js's zero-size draw so the browser applies the same origin checks.
-        if (outside) context.drawImage(element, 0, 0, 0, 0);
-        else drawSelection(context, element, image, crop, scale);
-        if (!outside && options.borderRadius) {
-            applyRoundedMask(context, outputWidth, outputHeight, options.borderRadius, outputWidth / cropBoxWidth);
-        }
+    // Match Cropper.js's zero-size draw so the browser applies the same origin checks.
+    if (outside) context.drawImage(element, 0, 0, 0, 0);
+    else drawSelection(context, element, image, crop, scale);
+    if (!outside && options.borderRadius) {
+        applyRoundedMask(context, outputWidth, outputHeight, options.borderRadius, outputWidth / cropBoxWidth);
     }
     return canvas;
 };
