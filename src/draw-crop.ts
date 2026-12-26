@@ -2,12 +2,14 @@ import Cropper from "cropperjs";
 import type { CropperRuntime } from "./cropper-runtime";
 import { applyRoundedMask } from "./rounded-mask";
 
+export type NaturalSize = Pick<Cropper.CanvasData, "naturalWidth" | "naturalHeight">;
+type CropImage = NaturalSize & Partial<Pick<Cropper.ImageData, "rotate" | "scaleX" | "scaleY">>;
 type CropperImage = Pick<CropperRuntime, "image" | "options">;
 
 export const drawCrop = (
     cropper: CropperImage,
-    source: Cropper.CanvasData,
-    image: Cropper.ImageData,
+    source: NaturalSize,
+    image: CropImage,
     crop: Cropper.Data,
     cropBoxWidth: number
 ): HTMLCanvasElement | undefined => {
@@ -41,7 +43,7 @@ export const drawCrop = (
 const drawSelection = (
     context: CanvasRenderingContext2D,
     element: HTMLImageElement,
-    image: Cropper.ImageData,
+    image: CropImage,
     crop: Cropper.Data,
     scale: number
 ): void => {
@@ -82,7 +84,7 @@ const cropAxis = (position: number, length: number, extent: number, direction: n
     };
 };
 
-const isDirectCrop = (source: Cropper.CanvasData, image: Cropper.ImageData): boolean => {
+const isDirectCrop = (source: NaturalSize, image: CropImage): boolean => {
     const { naturalWidth, naturalHeight, rotate = 0, scaleX = 1, scaleY = 1 } = image;
     const swap = Math.abs(rotate % 180) === 90;
     return (

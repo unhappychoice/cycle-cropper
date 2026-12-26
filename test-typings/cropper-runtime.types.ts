@@ -6,6 +6,8 @@ declare const dom: DOMCropper;
 declare const mounted: ReturnType<typeof createCropper>["cropper"];
 declare const publicCropper: CropperInstance;
 
+dom.clear().crop().resize();
+
 // @ts-expect-error The clone may be missing before loading or after cleanup.
 dom.image.classList.remove("cropper-hide");
 dom.image = null;
@@ -17,3 +19,15 @@ if (mounted.image) mounted.image.remove();
 
 // @ts-expect-error Clone management is internal to the adapter.
 publicCropper.image?.remove();
+
+// @ts-expect-error Canvas dimensions are unavailable while loading.
+mounted.getCanvasData().naturalWidth.toFixed();
+// @ts-expect-error Image dimensions are unavailable while loading.
+dom.getImageData().naturalHeight.toFixed();
+// @ts-expect-error Container dimensions are unavailable before the first render.
+mounted.getContainerData().width.toFixed();
+// @ts-expect-error Clearing the selection leaves no crop box.
+dom.clear().getCropBoxData().left.toFixed();
+
+const { naturalWidth } = mounted.getCanvasData();
+if (naturalWidth !== undefined) naturalWidth.toFixed();

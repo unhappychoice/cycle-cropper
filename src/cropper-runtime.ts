@@ -1,7 +1,17 @@
 import type Cropper from "cropperjs";
+import type { CropperMethod } from "./cropper-methods";
 import type { CropperOptions } from "./options";
 
-export interface CropperRuntime extends Cropper {
+type RuntimeMethods<Instance> = {
+    [Method in Exclude<keyof Cropper, "enable" | "disable">]: CropperMethod<Method, Instance>;
+};
+
+export type CropperRuntime = CropperRuntimeBase<CropperRuntime>;
+
+export interface CropperRuntimeBase<Instance> extends RuntimeMethods<Instance> {
+    enable(): this;
+    disable(): this;
+
     element: HTMLImageElement;
     options: Required<Pick<Cropper.Options, "viewMode" | "dragMode" | "aspectRatio" | "initialAspectRatio">> &
         CropperOptions;

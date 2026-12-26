@@ -1,5 +1,5 @@
 import Cropper from "cropperjs";
-import type { CropperRuntime } from "./cropper-runtime";
+import type { CropperRuntime, CropperRuntimeBase } from "./cropper-runtime";
 import {
     attachPreviews,
     cropperRoots,
@@ -17,7 +17,7 @@ export const reportCropperError = (element: HTMLImageElement, options: Cropper.O
 // Cropper.js 1.7.0 omits its runtime fields and lifecycle hooks from its public declarations.
 type ImageConstructor<T> = new (element: HTMLImageElement, options: Cropper.Options) => T;
 const NativeCropper: ImageConstructor<Cropper> = Cropper;
-const RuntimeCropper = NativeCropper as ImageConstructor<CropperRuntime>;
+const RuntimeCropper = NativeCropper as ImageConstructor<CropperRuntimeBase<DOMCropper>>;
 
 const emptyPreviews = Object.freeze([]);
 
@@ -168,8 +168,8 @@ export class DOMCropper extends RuntimeCropper {
             // Cropper.js initCanvas ignores scaling and rotations other than quarter turns.
             this.renderCanvas(false, true);
             const ratio = resizeRatio(previous, this.containerData);
-            this.setCanvasData(scaleBox(canvasData, ratio));
-            this.setCropBoxData(scaleBox(cropBoxData, ratio));
+            if (hasBox(canvasData)) this.setCanvasData(scaleBox(canvasData, ratio));
+            if (hasBox(cropBoxData)) this.setCropBoxData(scaleBox(cropBoxData, ratio));
         });
     }
 
@@ -321,6 +321,9 @@ const resizeRatio = (previous: Cropper.ContainerData, current: Cropper.Container
     const ratioY = current.height / previous.height;
     return Math.abs(ratioX - 1) > Math.abs(ratioY - 1) ? ratioX : ratioY;
 };
+
+const hasBox = (box: Partial<Cropper.CropBoxData>): box is Cropper.CropBoxData =>
+    box.left !== undefined && box.top !== undefined && box.width !== undefined && box.height !== undefined;
 
 const scaleBox = ({ left, top, width, height }: Cropper.CropBoxData, ratio: number): Cropper.CropBoxData => ({
     left: left * ratio,

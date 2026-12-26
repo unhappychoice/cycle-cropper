@@ -1,7 +1,7 @@
 import Stream from "xstream";
 import { isReplacementReady } from "./cropper";
 import type { CropperRuntime } from "./cropper-runtime";
-import { drawCrop } from "./draw-crop";
+import { drawCrop, NaturalSize } from "./draw-crop";
 import type { ExportResult } from "./interfaces";
 
 const MAX_PENDING_EXPORTS = 2;
@@ -33,18 +33,25 @@ export const createExporter = () => {
     };
 };
 
+const hasNaturalSize = (data: Partial<NaturalSize> | undefined): data is NaturalSize =>
+    data?.naturalWidth !== undefined && data.naturalHeight !== undefined;
+
 const encodeCrop = (cropper: CropperRuntime | undefined, finish: (result: ExportResult) => void): void => {
     const source = cropper?.getCanvasData();
-    if (!cropper || source?.naturalWidth === undefined || !isReplacementReady(cropper)) {
+    if (!cropper || !hasNaturalSize(source) || !isReplacementReady(cropper)) {
         finish({ ok: false, reason: "not-ready" });
         return;
     }
-    const { width, height } = cropper.getCropBoxData();
+    const { width = 0, height = 0 } = cropper.getCropBoxData();
     if (!(width > 0 && height > 0)) {
         finish({ ok: false, reason: "no-crop" });
         return;
     }
     const image = cropper.getImageData();
+    if (!hasNaturalSize(image)) {
+        finish({ ok: false, reason: "not-ready" });
+        return;
+    }
     const crop = cropper.getData();
     if (
         !fitsPixelBudget(image.naturalWidth, image.naturalHeight) ||
