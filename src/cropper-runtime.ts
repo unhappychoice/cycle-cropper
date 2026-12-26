@@ -31,6 +31,8 @@ export interface CropperRuntime extends Cropper {
     viewBoxImage: HTMLImageElement;
     containerData: Cropper.ContainerData;
     cropBoxData: CropBox;
+    initialCanvasData: Cropper.CanvasData;
+    initialCropBoxData: CropBox;
 
     pointers: Record<string, { startX: number; startY: number; endX: number; endY: number }>;
     action: string;
@@ -44,6 +46,8 @@ export interface CropperRuntime extends Cropper {
     stop(): void;
     uncreate(): void;
     bind(): void;
+    initCanvas(): void;
+    initCropBox(): void;
     render(): void;
     renderCanvas(changed: boolean, transformed: boolean): void;
     output(): void;

@@ -76,6 +76,30 @@ for (const angle of [0, 30]) {
     });
 }
 
+test("resets a rotated image to the original geometry in the resized container", async t => {
+    const size = { width: 320, height: 240 };
+    const { cropper, window, resize } = mountCropper(t, size);
+    const source = createCanvas(320, 240);
+    trackExportCanvases(t, window, cropper.image, () => source);
+    cropper.rotate(90);
+    const selection = cropper.getData();
+
+    Object.assign(size, { width: 640, height: 480 });
+    resize();
+    assert.deepEqual(cropper.getData(), selection);
+    cropper.reset();
+    const png = await loadImage(cropper.getCroppedCanvas().toBuffer("image/png"));
+
+    await t.test("matches a fresh unrotated cropper", async t => {
+        const { cropper: fresh, window } = mountCropper(t, size);
+        trackExportCanvases(t, window, fresh.image, () => source);
+        const expected = await loadImage(fresh.getCroppedCanvas().toBuffer("image/png"));
+        assert.deepEqual(cropper.getCanvasData(), fresh.getCanvasData());
+        assert.deepEqual(cropper.getData(), fresh.getData());
+        assert.deepEqual([png.width, png.height], [expected.width, expected.height]);
+    });
+});
+
 test("exports the restored selection from the first crop after a proportional resize", async t => {
     const size = { width: 320, height: 240 };
     const { window, cropper, sinks, export$, resize } = mountCropper(t, size, { autoCropArea: 0.8 });

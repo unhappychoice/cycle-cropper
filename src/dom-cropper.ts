@@ -157,7 +157,7 @@ export class DOMCropper extends RuntimeCropper {
         if (current.width === previous.width && current.height === previous.height) return;
 
         if (!this.options.restore || previous.width === 0 || previous.height === 0) {
-            this.renderResize(current);
+            this.updateGeometry(() => this.renderResize(current));
             return;
         }
 
@@ -212,6 +212,17 @@ export class DOMCropper extends RuntimeCropper {
     private renderResize(measurement: Cropper.ContainerData): void {
         this.resizeMeasurement = measurement;
         this.render();
+        if (this.imageData?.rotate === this.initialImageData?.rotate) return;
+
+        // Cropper.js snapshots the current rotation during render. Rebuild only the reset
+        // snapshots without applying the active crop box constraints to the initial canvas.
+        const initial: CropperRuntime = Object.create(this);
+        initial.imageData = { ...this.initialImageData };
+        initial.cropped = false;
+        initial.initCanvas();
+        initial.initCropBox();
+        this.initialCanvasData = initial.initialCanvasData;
+        this.initialCropBoxData = initial.initialCropBoxData;
     }
 
     private measureContainer(): Cropper.ContainerData {
