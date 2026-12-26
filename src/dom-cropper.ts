@@ -87,8 +87,10 @@ export class DOMCropper extends RuntimeCropper {
         // Without a layout box, width and height reflect the intrinsic dimensions.
         sizingImage.style.setProperty("display", "none", "important");
         sizingImage.onload = () => {
-            this.finishSizing(sizingImage.width, sizingImage.height);
-            if (!isIOSWebKit) sizingImage.remove();
+            if (this.sizingImage !== sizingImage) return;
+            const { width, height } = sizingImage;
+            releaseSizingImage(this, sizingImage);
+            this.finishSizing(width, height);
         };
         sizingImage.onerror = error => {
             if (!this.sizing || this.sizingImage !== sizingImage) return;
@@ -279,15 +281,19 @@ export class DOMCropper extends RuntimeCropper {
     }
 }
 
+const releaseSizingImage = (instance: CropperRuntime, sizingImage: HTMLImageElement): void => {
+    sizingImage.onload = null;
+    sizingImage.onerror = null;
+    sizingImage.remove();
+    if (instance.sizingImage === sizingImage) delete instance.sizingImage;
+};
+
 const removeSizingImages = (
     instance: CropperRuntime,
     sizingImage: CropperRuntime["sizingImage"],
     image: CropperRuntime["image"]
 ): void => {
-    if (sizingImage) {
-        sizingImage.onerror = null;
-        sizingImage.remove();
-    }
+    if (sizingImage) releaseSizingImage(instance, sizingImage);
     image?.remove();
     if (instance.image === image) {
         instance.image = null;
