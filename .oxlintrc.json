@@ -8,7 +8,8 @@
         "typescript/no-explicit-any": "error"
     },
     "options": {
-        "denyWarnings": true
+        "denyWarnings": true,
+        "reportUnusedDisableDirectives": "error"
     },
     "overrides": [
         {
