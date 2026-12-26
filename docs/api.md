@@ -196,11 +196,18 @@ Set `preview` in `props$` to a CSS selector, an `HTMLElement`, an `HTMLElement[]
 or a `NodeListOf<HTMLElement>`. For example, `preview: ".preview"` uses every
 element with the `preview` class in the source image's document. No target may
 be the source image or one of its ancestors.
+
+A target also cannot be a mounted cropper root, an ancestor of that root, or
+one of its descendants. Roots include the source image, the generated
+`.cropper-container`, and the optional `.cropper-keyboard-control`. If a target
+overlaps another mounted cropper, initialization stops and the `error` callback
+receives `A preview target cannot overlap another mounted cropper.` in
+`event.detail.message`.
 See [preview troubleshooting](troubleshooting.md#why-does-the-cropper-fail-to-appear-when-i-set-preview)
 for an example layout.
 
 Use distinct targets such as `preview: "#avatar-preview"` and
 `preview: "#cover-preview"` to show two crops at once. If several croppers
-share a target, it shows the cropper that attached most recently. Disposing
+share an external target, it shows the cropper that attached most recently. Disposing
 that component reveals the previous cropper's current image. When the last
 cropper detaches, the target regains its original child nodes and inline style.

@@ -98,7 +98,10 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     croppers.forEach(cropper => finishLoading(cropper, 320, 240));
     await t.test("rejects sibling previews targeting keyboard controls and preserves their descriptions", () => {
         assert.equal(previewError.mock.callCount(), 1);
-        assert.match(previewError.mock.calls[0].arguments[0].detail.message, /preview target/i);
+        assert.equal(
+            previewError.mock.calls[0].arguments[0].detail.message,
+            "A preview target cannot overlap another mounted cropper."
+        );
         assertInstructions(first, enter, move, resize);
         assertInstructions(second, enter);
         assertInstructions(third, enter, move);
