@@ -499,6 +499,68 @@ test("zooms to an absolute ratio and keeps the supplied pivot fixed", async t =>
     assert.equal(zoomed.top, top);
 });
 
+for (const [name, transform, width, height] of [
+    ["rotation", cropper => cropper.rotate(90), 240, 320],
+    ["scaling", cropper => cropper.scaleX(2), 640, 240]
+]) {
+    test(`keeps zoom and PNG dimensions consistent after ${name} from zoom$`, async t => {
+        const export$ = Stream.never();
+        const { window, element, image$, sinks, currentCropper } = setup(t, export$, { autoCropArea: 1 });
+        t.after(sinks.dispose);
+        const cropper = currentCropper();
+        await loadSizedImage(window, element, image$, cropper);
+        cropper.crop();
+        const results = [];
+        sinks.exportResult$.addListener({ next: result => results.push(result) });
+        trackExportCanvases(t, window, cropper.image, () => createCanvas(320, 240));
+        sinks.zoom$.take(1).addListener({ next: () => transform(cropper) });
+
+        for (const ratio of [2, 4]) {
+            cropper.zoomTo(ratio);
+            const canvas = cropper.getCanvasData();
+            assert.deepEqual([canvas.naturalWidth, canvas.naturalHeight], [width, height]);
+            assert.deepEqual([canvas.width, canvas.height], [width * ratio, height * ratio]);
+            const image = cropper.getImageData();
+            assert.deepEqual([image.width, image.height], [320 * ratio, 240 * ratio]);
+
+            export$.shamefullySendNext(null);
+            await setImmediate();
+            const result = results.shift();
+            assert.equal(result.ok, true);
+            await decodePixels(result.blob, 320 / ratio, 240 / ratio);
+        }
+    });
+}
+
+test("applies setData rotation after a wheel zoom", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t, undefined, { wheelZoomRatio: 1 });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    await loadSizedImage(window, element, image$, cropper);
+    sinks.zoom$.take(1).addListener({ next: () => cropper.setData({ rotate: 90 }) });
+
+    cropper.cropper.dispatchEvent(new window.WheelEvent("wheel", { deltaY: -1 }));
+    const { width, height } = cropper.getCanvasData();
+    assert.deepEqual([width, height], [480, 640]);
+});
+
+test("applies queued transforms in order when a zoom$ listener cancels the zoom", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t);
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    await loadSizedImage(window, element, image$, cropper);
+    sinks.zoom$.take(1).addListener({
+        next: event => {
+            cropper.rotateTo(45).rotate(45).scale(2, 2).scaleY(1);
+            event.preventDefault();
+        }
+    });
+
+    cropper.zoom(1);
+    const { width, height } = cropper.getCanvasData();
+    assert.deepEqual([Math.round(width), Math.round(height)], [240, 640]);
+});
+
 test("ignores canvas updates before readiness and applies them after loading", async t => {
     const { document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
