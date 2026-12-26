@@ -97,11 +97,7 @@ export const createCropper = (
 
     cropper.setCanvasData = whenReady(cropper.setCanvasData);
     cropper.move = whenReady(cropper.move);
-    cropper.zoom = whenReady(cropper.zoom);
-    cropper.zoomTo = whenReady(cropper.zoomTo);
-    cropper.rotate = whenReady(cropper.rotate);
-    cropper.scaleX = whenReady(cropper.scaleX);
-    cropper.scaleY = whenReady(cropper.scaleY);
+    serializeZoomTransforms(cropper);
     makeStopIdempotent(cropper);
     guardGetData(cropper);
     const replace = cropper.replace;
@@ -197,6 +193,56 @@ const whenReady = <Args extends unknown[]>(method: (...args: Args) => CropperRun
     function (this: CropperRuntime, ...args: Args): CropperRuntime {
         return this.ready ? method.apply(this, args) : this;
     };
+
+const serializeZoomTransforms = (cropper: CropperRuntime): void => {
+    const { zoom } = cropper.options;
+    let delivering = false;
+    let pending: (() => void)[] | undefined;
+    cropper.options.zoom = function (event) {
+        const previous = delivering;
+        delivering = true;
+        try {
+            zoom?.call(this, event);
+        } finally {
+            delivering = previous;
+        }
+    };
+
+    // Cropper.js computes dimensions before dispatching zoom and commits them on return.
+    const finishZoom = <Args extends unknown[], Result>(method: (...args: Args) => Result) =>
+        function (this: CropperRuntime, ...args: Args): Result {
+            if (pending) return method.apply(this, args);
+            const transforms: (() => void)[] = [];
+            pending = transforms;
+            try {
+                return method.apply(this, args);
+            } finally {
+                pending = undefined;
+                transforms.forEach(apply => apply());
+            }
+        };
+    const transform = <Args extends unknown[]>(method: (...args: Args) => CropperRuntime) =>
+        function (this: CropperRuntime, ...args: Args): CropperRuntime {
+            if (!this.ready || this.disabled) return this;
+            if (!delivering || !pending) return method.apply(this, args);
+            pending.push(() => {
+                if (this.ready) method.apply(this, args);
+            });
+            return this;
+        };
+
+    cropper.zoom = finishZoom(whenReady(cropper.zoom));
+    cropper.zoomTo = finishZoom(whenReady(cropper.zoomTo));
+    // Wheel and pinch gestures bypass the public zoom methods in Cropper.js 1.7.0.
+    cropper.wheel = finishZoom(cropper.wheel);
+    cropper.change = finishZoom(cropper.change);
+    cropper.rotate = transform(cropper.rotate);
+    cropper.rotateTo = transform(cropper.rotateTo);
+    cropper.scale = transform(cropper.scale);
+    cropper.scaleX = transform(cropper.scaleX);
+    cropper.scaleY = transform(cropper.scaleY);
+    cropper.setData = transform(cropper.setData);
+};
 
 const guardGetData = (cropper: CropperRuntime): void => {
     const getData = cropper.getData;
