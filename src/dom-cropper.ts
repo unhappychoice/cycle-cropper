@@ -102,11 +102,18 @@ export class DOMCropper extends RuntimeCropper {
     prepareReplacement(image: HTMLImageElement, resolvedUrl: string): void {
         // The view-box src getter can resolve a relative URL against a later document base.
         this.previewHandle?.setSource(resolvedUrl);
-        const { referrerPolicy } = this.element;
-        image.referrerPolicy = referrerPolicy;
-        this.viewBoxImage.referrerPolicy = referrerPolicy;
-        this.previews.forEach(preview => {
-            preview.getElementsByTagName("img")[0]!.referrerPolicy = referrerPolicy;
+        const { ownerDocument, crossOrigin, referrerPolicy } = this.element;
+        const link = ownerDocument.createElement("a");
+        link.href = resolvedUrl;
+        const remote =
+            (link.protocol === "http:" || link.protocol === "https:") && link.origin !== ownerDocument.location?.origin;
+        const mode = crossOrigin || (this.options.checkCrossOrigin && remote ? "anonymous" : null);
+        this.crossOrigin = mode;
+        this.crossOriginUrl = resolvedUrl;
+        const previews = this.previews.map(preview => preview.getElementsByTagName("img")[0]!);
+        [image, this.viewBoxImage, ...previews].forEach(target => {
+            target.referrerPolicy = referrerPolicy;
+            if (target.crossOrigin !== mode) target.crossOrigin = mode;
         });
     }
 

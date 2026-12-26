@@ -50,16 +50,18 @@ for (const [first, last, disabled] of [
         moveCropBox(covered);
         assert.equal(covered.previews, hiddenPreviews);
         covered.element.referrerPolicy = "no-referrer";
-        window.history.replaceState(null, "", "/one/");
+        const base = document.createElement("base");
+        base.href = "https://images.example.test/one/";
+        document.head.appendChild(base);
         covered.replace("updated.png", true);
-        window.history.replaceState(null, "", "/two/");
+        base.remove();
         assert.equal(visibleImage.style.transform, visibleTransform);
         assert.equal(visibleImage.src, "https://example.test/image-1.png");
 
         const restoredPolicies = [];
         const { set } = Object.getOwnPropertyDescriptor(window.HTMLImageElement.prototype, "src");
         t.mock.setter(window.HTMLImageElement.prototype, "src", function (url) {
-            if (this === mounted[0].image) restoredPolicies.push(this.referrerPolicy);
+            if (this === mounted[0].image) restoredPolicies.push([this.referrerPolicy, this.crossOrigin]);
             set.call(this, url);
         });
         if (disabled) {
@@ -67,7 +69,7 @@ for (const [first, last, disabled] of [
             covered.disable();
         }
         assert.doesNotThrow(() => mounted[first].sinks.dispose());
-        assert.deepEqual(restoredPolicies, last === 0 ? ["no-referrer"] : []);
+        assert.deepEqual(restoredPolicies, last === 0 ? [["no-referrer", "anonymous"]] : []);
         assert.deepEqual(mounted[first].cropper.previews, []);
         const remaining = mounted[last];
         const previews = remaining.cropper.previews;
@@ -76,13 +78,16 @@ for (const [first, last, disabled] of [
         assert.equal(preview.firstElementChild, remaining.image);
         assert.equal(
             remaining.image.src,
-            last === 0 ? "https://example.test/one/updated.png" : "https://example.test/image-1.png"
+            last === 0 ? "https://images.example.test/one/updated.png" : "https://example.test/image-1.png"
         );
+        assert.equal(remaining.image.crossOrigin, last === 0 ? "anonymous" : null);
         if (disabled) {
             covered.enable();
             // The crop box fits the preview at 1:1 scale.
             assert.equal(remaining.image.style.transform, covered.viewBoxImage.style.transform);
         }
+        remaining.cropper.replace("/local.png", true);
+        assert.equal(remaining.image.crossOrigin, null);
         const remainingTransform = remaining.image.style.transform;
         moveCropBox(remaining.cropper);
         assert.equal(remaining.cropper.previews, previews);
