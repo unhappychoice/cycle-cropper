@@ -109,7 +109,38 @@ test("a rounded crop entirely outside the image only draws for origin checks", a
     assert.deepEqual(pixels, new Uint8ClampedArray(32 * 24 * 4));
 });
 
-for (const [borderRadius, cropBoxHeight, outputHeight] of [
+for (const [borderRadius, width, height, masks] of [
+    ["0px", 32, 24, 0],
+    ["0 0 0 0 / 0% 0%", 32, 24, 0],
+    ["0px", 32.5, 24, 1],
+    ["0%", 32, 24.5, 1],
+    ["0 / 0 5%", 32, 24, 1],
+    ["0 5px / 0", 32, 24, 1]
+]) {
+    test(`a ${width} × ${height} crop with radius ${borderRadius} ${masks ? "applies" : "skips"} the mask`, t => {
+        const canvas = createCanvas(1, 1);
+        const context = canvas.getContext("2d");
+        const drawImage = t.mock.method(context, "drawImage");
+        const beginPath = t.mock.method(context, "beginPath");
+        const curve = t.mock.method(context, "bezierCurveTo");
+        const fill = t.mock.method(context, "fill");
+        const image = createCanvas(64, 48);
+        image.ownerDocument = { createElement: () => canvas };
+        const source = { naturalWidth: 64, naturalHeight: 48 };
+        const crop = { x: 0, y: 0, width, height };
+
+        drawCrop({ image, options: { borderRadius } }, source, source, crop, width);
+
+        assert.equal(drawImage.mock.callCount(), 1);
+        assert.equal(beginPath.mock.callCount(), masks);
+        assert.equal(curve.mock.callCount(), 4 * masks);
+        assert.equal(fill.mock.callCount(), masks);
+    });
+}
+
+for (const [borderRadius, cropBoxHeight, outputHeight, cornerAlpha = 0] of [
+    ["0px", 32, 64, 255],
+    ["0 0 0 0 / 0% 0%", 32, 64, 255],
     ["50%", 32, 64],
     [12, 24.25, 48],
     ["5px 12%", 24.25, 48],
@@ -118,7 +149,7 @@ for (const [borderRadius, cropBoxHeight, outputHeight] of [
     ["160% 0 0 0", 24.25, 48],
     ["40px 10% 20px / 55% 10px 25% 5px", 24.25, 48]
 ]) {
-    test(`exports a rounded PNG with radius ${borderRadius} using only the output canvas`, async t => {
+    test(`exports a PNG with radius ${borderRadius} using only the output canvas`, async t => {
         const source = createCanvas(4096, 2048);
         const context = source.getContext("2d");
         context.fillStyle = "#ff0000";
@@ -150,7 +181,7 @@ for (const [borderRadius, cropBoxHeight, outputHeight] of [
         const reference = cropper.getCroppedCanvas();
         const expected = await decodePixels(reference.toBuffer("image/png"), 64, outputHeight);
         assert.deepEqual(pixels, expected);
-        assert.equal(pixels[3], 0);
+        assert.equal(pixels[3], cornerAlpha);
         assert.equal(pixels[(25 * 64 + 30) * 4 + 3], 0);
         const translucentPixel = (20 * 64 + 40) * 4;
         assert.deepEqual(
