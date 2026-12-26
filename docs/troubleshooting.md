@@ -50,8 +50,17 @@ addressing the reported condition.
 
 | Reason | What to do |
 | --- | --- |
-| `not-ready` | Wait for the current image to load and the cropper to have a canvas, then retry. After `cropper.replace(url, true)`, wait until the new image appears even if the previous crop box is still visible. |
+| `not-ready` | Wait for any queued image update to run and check that the image is loaded and the cropper has a canvas. See the retry steps below. |
 | `no-crop` | Select a region with positive width and height. This can occur with `autoCrop: false` or after clearing the crop. |
 | `pixel-budget-exceeded` | Use a smaller source image or reduce the transform or selection dimensions. The original image, transformed source canvas, and selected crop each have a limit of 8,388,608 pixels. |
 | `busy` | Wait for one of the two active exports on this component to finish before retrying. |
 | `encoding-failed` | Retry the export. If it keeps failing, try a local image to check whether the failure is specific to the original image. |
+
+If you get `not-ready` after an image update, retry based on how the image changed.
+
+- **Same URL on `image$`** — Even a duplicate blocks export until the queued
+  update runs. If the crop was already loaded, retry in a microtask scheduled
+  after the emission. No new `ready` event will fire.
+- **New image on `image$`** — Wait for the replacement's `ready` callback.
+- **`cropper.replace(url, true)`** — Wait until the new image appears even if
+  the previous crop box is still visible.
