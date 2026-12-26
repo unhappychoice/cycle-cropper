@@ -21,6 +21,7 @@ function finishLoading(cropper, width, height) {
     sizingImage.width = width;
     sizingImage.height = height;
     sizingImage.dispatchEvent(new Event("load"));
+    return sizingImage;
 }
 
 function loadWithQueuedDuplicate(cropper, image$) {

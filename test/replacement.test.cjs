@@ -552,14 +552,13 @@ for (const [checkCrossOrigin, crossOrigin, expected] of [
         t.after(() => sinks.dispose());
         mountImage(sinks, element);
         const { cropper } = element;
-        finishLoading(cropper, 320, 240);
-        const initial = cropper.sizingImage;
+        const initial = finishLoading(cropper, 320, 240);
         assert.equal(modes.get(initial), expected);
 
         cropper.replace("https://images.test/replacement.png");
-        finishLoading(cropper, 640, 480);
-        assert.notEqual(cropper.sizingImage, initial);
-        assert.equal(modes.get(cropper.sizingImage), expected);
+        const replacement = finishLoading(cropper, 640, 480);
+        assert.notEqual(replacement, initial);
+        assert.equal(modes.get(replacement), expected);
     });
 }
 
@@ -749,6 +748,7 @@ test("waits for a same-size replacement before exporting the original crop", asy
     assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
     finishSwap();
 
+    assert.equal(cropper.sizingImage, undefined);
     assert.deepEqual(cropper.getCropBoxData(), cropBox);
     const result = await requestExport();
     assert.equal(ready.mock.callCount(), 1);
@@ -1088,6 +1088,7 @@ test("removes both sizing images and their callbacks on teardown", async t => {
             assert.deepEqual([...document.images], [element]);
             assert.equal(cropper.sizing, false);
             assert.equal(cropper.image, null);
+            assert.equal(cropper.sizingImage, undefined);
             for (const image of [clone, sizingImage]) {
                 assert.equal(image.onload, null);
                 assert.equal(image.onerror, null);
@@ -1259,6 +1260,53 @@ test("isolates sizing images and binds both handlers before requesting initial a
     ]);
 });
 
+function assertSizingImageReleased(image) {
+    assert.equal(image.isConnected, false);
+    assert.equal(image.onload, null);
+    assert.equal(image.onerror, null);
+}
+
+test("releases the sizing image before a same-size replacement", t => {
+    const { window, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
+    const cropper = currentCropper();
+    const clone = cropper.image;
+    const initial = finishLoading(cropper, 320, 240);
+    assertSizingImageReleased(initial);
+    assert.equal(cropper.sizingImage, undefined);
+
+    cropper.replace("replacement.png", true);
+    clone.dispatchEvent(new window.Event("load"));
+    assert.equal(cropper.image, clone);
+    assert.equal(cropper.sizingImage, undefined);
+});
+
+test("preserves sizing started by a ready listener", t => {
+    const { window, element, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
+    const cropper = currentCropper();
+    let sizingImageAtReady;
+    let replacement;
+    element.addEventListener(
+        "ready",
+        () => {
+            sizingImageAtReady = cropper.sizingImage;
+            cropper.replace("replacement.png");
+            cropper.image.dispatchEvent(new window.Event("load"));
+            replacement = cropper.sizingImage;
+        },
+        { once: true }
+    );
+
+    const initial = finishLoading(cropper, 320, 240);
+    assert.equal(sizingImageAtReady, undefined);
+    assertSizingImageReleased(initial);
+    assert.equal(cropper.sizingImage, replacement);
+    replacement.width = 640;
+    replacement.height = 480;
+    replacement.dispatchEvent(new window.Event("load"));
+    assert.equal(cropper.getImageData().naturalWidth, 640);
+    assertSizingImageReleased(replacement);
+});
+
 test("readies the cropper from a detached sizing image on iOS WebKit", t => {
     const ready = t.mock.fn();
     const { window, currentCropper, sinks } = setup(t, undefined, { initialImage: "initial.png", ready });
@@ -1276,6 +1324,8 @@ test("readies the cropper from a detached sizing image on iOS WebKit", t => {
     sizingImage.height = 480;
     sizingImage.dispatchEvent(new window.Event("load"));
 
+    assertSizingImageReleased(sizingImage);
+    assert.equal(cropper.sizingImage, undefined);
     assert.equal(ready.mock.callCount(), 1);
     assert.equal(cropper.getImageData().naturalWidth, 640);
     assert.equal(cropper.getImageData().naturalHeight, 480);
