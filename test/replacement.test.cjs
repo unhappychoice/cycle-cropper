@@ -528,6 +528,26 @@ test("ignores canvas updates before readiness and applies them after loading", a
     assert.deepEqual({ left, width, height }, { left: 10, width: 240, height: 180 });
 });
 
+for (const [port, crossOrigin] of [
+    [8443, null],
+    [9443, "anonymous"]
+]) {
+    test(`checks the IPv6 image origin when cloning from port ${port}`, t => {
+        const url = `https://[::1]:${port}/photo.jpg?signature=abc`;
+        t.mock.method(Date, "now", () => 123456789);
+        const { sinks, currentCropper } = setup(t, undefined, {
+            documentUrl: "https://[::1]:8443/editor",
+            initialImage: url,
+            checkCrossOrigin: true
+        });
+        t.after(() => sinks.dispose());
+
+        const { image } = currentCropper();
+        assert.equal(image.src, crossOrigin ? `${url}&timestamp=123456789` : url);
+        assert.equal(image.crossOrigin, crossOrigin);
+    });
+}
+
 for (const [checkCrossOrigin, crossOrigin, expected] of [
     [true, null, "anonymous"],
     [true, "use-credentials", "use-credentials"],
