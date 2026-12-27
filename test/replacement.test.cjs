@@ -2885,13 +2885,15 @@ function setupOrientationRequests(t, { initialImage = "initial.jpg", loadOrigina
 
     const finishOriginalLoad = observeOriginalLoads(t, window);
     const requests = [];
-    t.mock.method(globalThis, "fetch", (url, { signal, credentials }) => {
+    t.mock.method(globalThis, "fetch", (url, { signal, credentials, redirect }) => {
         return new Promise((resolve, reject) => {
             signal.addEventListener("abort", () => reject(signal.reason), { once: true });
             requests.push({
                 url,
                 signal,
                 credentials,
+                redirect,
+                reject,
                 respond(body, init) {
                     signal.addEventListener("abort", () => body?.cancel().catch(() => {}), { once: true });
                     resolve(new Response(body, init));
@@ -3043,6 +3045,27 @@ test("gates remote EXIF correction on the original image load", async t => {
     assert.equal(cropper.imageData.rotate, 90);
     finishImageLoad();
     assert.equal(ready.mock.callCount(), 2);
+});
+
+test("falls back to the original image on EXIF redirects during mount and full replacement", async t => {
+    const { cropper, error, finishImageLoad, finishOriginalLoad, ready, requests } = setupOrientationRequests(t);
+
+    const checkFallback = async (request, path) => {
+        assert.equal(request.redirect, "error");
+        request.reject(new TypeError("Unexpected redirect"));
+        await setImmediate();
+
+        assert.equal(new URL(cropper.image.src).pathname, path);
+        assert.equal(cropper.imageData.rotate, undefined);
+        finishImageLoad();
+    };
+
+    await checkFallback(requests[0], "/initial.jpg");
+    cropper.replace("replacement.jpg");
+    finishOriginalLoad("load");
+    await checkFallback(requests[1], "/replacement.jpg");
+    assert.equal(ready.mock.callCount(), 2);
+    assert.equal(error.mock.callCount(), 0);
 });
 
 test("clears image geometry while probing a remote replacement and after failure", async t => {
