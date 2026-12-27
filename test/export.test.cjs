@@ -482,6 +482,81 @@ test("exports a transparent PNG fully left of a large image with only the output
     assert.deepEqual(pixels, new Uint8ClampedArray(64 * 64 * 4));
 });
 
+for (const [edge, naturalWidth, naturalHeight, left, top, borderRadius] of [
+    ["right", 4095, 2048, 4094.5, 100, 0],
+    ["bottom", 2048, 4095, 100, 4094.5, "50%"]
+]) {
+    test(`exports a transparent PNG with one canvas for a half-pixel overlap at the ${edge} edge`, async t => {
+        const dimensions = { naturalWidth, naturalHeight, aspectRatio: naturalWidth / naturalHeight };
+        const { window, element, export$, results } = mountExport(t, {
+            props: { viewMode: 0, borderRadius },
+            imageData: { width: naturalWidth, ...dimensions },
+            canvasData: dimensions,
+            cropBoxData: { left, top, width: 64, height: 64 }
+        });
+        const source = createCanvas(naturalWidth, naturalHeight);
+        source.getContext("2d").fillRect(0, 0, naturalWidth, naturalHeight);
+        const resolveSource = t.mock.fn(() => source);
+        const allocations = trackExportCanvases(t, window, element, resolveSource);
+
+        export$.shamefullySendNext(null);
+        await setImmediate();
+
+        assert.deepEqual(
+            allocations.map(canvas => [canvas.width, canvas.height]),
+            [[64, 64]]
+        );
+        assert.equal(resolveSource.mock.callCount(), 1);
+        assert.equal(results[0].ok, true);
+        const pixels = await decodePixels(results[0].blob, 64, 64);
+        assert.deepEqual(pixels, new Uint8ClampedArray(64 * 64 * 4));
+    });
+}
+
+for (const [edge, left, top, borderRadius] of [
+    ["right", 30.0000000000001, 0, 0],
+    ["bottom", 0, 30, "50%"]
+]) {
+    test(`matches Cropper.js when the ${edge} overlap normalizes to one pixel`, async t => {
+        const dimensions = { naturalWidth: 31, naturalHeight: 31, aspectRatio: 1 };
+        const { window, element, export$, results, cropper } = mountExport(t, {
+            props: { viewMode: 0, borderRadius },
+            imageData: { width: 31, ...dimensions },
+            canvasData: dimensions,
+            cropBoxData: { left, top, width: 16, height: 16 }
+        });
+        const source = createCanvas(31, 31);
+        source.getContext("2d").fillRect(0, 0, 31, 31);
+        trackExportCanvases(t, window, element, () => source);
+
+        export$.shamefullySendNext(null);
+        await setImmediate();
+
+        const pixels = await decodePixels(results[0].blob, 16, 16);
+        const expected = await decodePixels(cropper.getCroppedCanvas().toBuffer("image/png"), 16, 16);
+        assert.ok(expected.some(value => value > 0));
+        assert.deepEqual(pixels, expected);
+    });
+}
+
+test("preserves Cropper.js output dimensions when the transformed source width rounds up", async t => {
+    const naturalWidth = 31.9999999999999;
+    const { window, element, export$, results, cropper } = mountExport(t, {
+        props: { viewMode: 0 },
+        imageData: { width: 32, naturalWidth: 32, naturalHeight: 32, aspectRatio: 1, scaleX: naturalWidth / 32 },
+        canvasData: { naturalWidth, naturalHeight: 32, aspectRatio: naturalWidth / 32 },
+        cropBoxData: { left: 31.5, top: 0, width: 16, height: 16 }
+    });
+    trackExportCanvases(t, window, element, () => createCanvas(32, 32));
+
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    const reference = cropper.getCroppedCanvas();
+    const pixels = await decodePixels(results[0].blob, reference.width, reference.height);
+    assert.deepEqual(pixels, new Uint8ClampedArray(32 * 32 * 4));
+});
+
 for (const [label, imageChanges] of [
     ["arbitrarily rotated", { rotate: 45 }],
     ["inconsistent rotated dimensions", { rotate: 90 }],
