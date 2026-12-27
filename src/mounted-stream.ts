@@ -4,7 +4,7 @@ import dropRepeats from "xstream/extra/dropRepeats";
 
 export type MountedValue<T> = { value: T; isCurrent?: () => boolean } | undefined;
 const mountedValues = Symbol("mountedValues");
-type MountedStream<T> = Stream<T> & { [mountedValues]?: Stream<MountedValue<T>> };
+type MountedStream<T> = Stream<T> & { [mountedValues]?: () => Stream<MountedValue<T>> };
 
 // A listener can destroy the cropper while its mount is still being delivered.
 const isCurrentMount = <T>(mounted: MountedValue<T>): mounted is NonNullable<MountedValue<T>> =>
@@ -71,10 +71,10 @@ export function createMountedStream<T>(
         if (isCurrentMount(replay) && !isDisposed()) subscriber._n(replay.value);
     };
 
-    const derive = <U>(values$: Stream<MountedValue<U>>): Stream<U> =>
+    const derive = <U>(values$: Stream<MountedValue<U>>, disposed = isDisposed): Stream<U> =>
         stream instanceof MemoryStream
-            ? createMountedStream(values$, isDisposed, MemoryStream)
-            : createMountedStream(values$, isDisposed);
+            ? createMountedStream(values$, disposed, MemoryStream)
+            : createMountedStream(values$, disposed);
 
     stream.map = project => {
         // Carry invalidation through maps without passing it to the projection.
@@ -92,14 +92,17 @@ export function createMountedStream<T>(
     // Replay the mount state so an unmount clears the remembered value.
     stream.remember = () =>
         stream instanceof MemoryStream ? stream : createMountedStream(mounted$.remember(), isDisposed, MemoryStream);
+    // Values from different sources must retain their own disposal checks.
+    const valuesWithLifecycle = () =>
+        mounted$.map<MountedValue<T>>(mounted =>
+            mounted === undefined
+                ? undefined
+                : { value: mounted.value, isCurrent: () => !isDisposed() && isCurrentMount(mounted) }
+        );
+    stream[mountedValues] = valuesWithLifecycle;
     stream.startWith = value => {
         const initial = { value };
-        const started$ = mounted$
-            .map(mounted =>
-                mounted === undefined
-                    ? undefined
-                    : { value: mounted.value, isCurrent: () => !isDisposed() && isCurrentMount(mounted) }
-            )
+        const started$ = valuesWithLifecycle()
             // Keep the seed until the source delivers its first value.
             .fold<MountedValue<T>>(
                 (latest, mounted) => (latest === initial && !isCurrentMount(mounted) ? initial : mounted),
@@ -110,14 +113,14 @@ export function createMountedStream<T>(
         // The seed is independent of the component lifecycle.
         return createMountedStream(started$, () => false, MemoryStream);
     };
-    stream[mountedValues] = mounted$;
     stream.replaceError = replace =>
         derive(
-            mounted$.replaceError(error => {
+            valuesWithLifecycle().replaceError(error => {
                 const fallback: MountedStream<T> = replace(error);
-                const values$ = fallback[mountedValues] ?? fallback.map<MountedValue<T>>(value => ({ value }));
+                const values$ = fallback[mountedValues]?.() ?? fallback.map<MountedValue<T>>(value => ({ value }));
                 return values$.startWith(undefined);
-            })
+            }),
+            () => false
         );
     stream.take = amount => derive(takeMounted(mounted$, amount));
     stream.drop = amount => createMountedStream(dropMounted(mounted$, amount), isDisposed);
