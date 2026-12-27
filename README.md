@@ -205,8 +205,9 @@ elements. During an initial load or a full replacement, the component applies
 only the latest selection when the cropper becomes ready.
 
 When `cropper.replace(url, true)` swaps same-size images in place, the cropper
-stays ready. While enabled, it applies each ratio change immediately, so an
-active crop can emit `crop$` updates while the previous image is still visible.
+stays ready. Changing the ratio can trigger `crop$` updates while the previous
+image is still visible. See [when aspect ratio changes take effect](docs/api.md#when-aspect-ratio-changes-take-effect)
+for changes requested by event listeners or while the cropper is disabled.
 
 ### Export a PNG on demand
 
