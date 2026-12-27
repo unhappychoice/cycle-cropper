@@ -6,6 +6,23 @@ const inlineJpegPayloadLimit = 4 * 1024 * 1024;
 export const exceedsInlineJpegLimit = (url: string): boolean =>
     url.length > inlineJpegPrefix.length + inlineJpegPayloadLimit && url.startsWith(inlineJpegPrefix);
 
+export const decodeInlineJpeg = (url: string): ArrayBuffer | undefined => {
+    if (
+        !url.startsWith(inlineJpegPrefix) ||
+        !("fromBase64" in Uint8Array) ||
+        typeof Uint8Array.fromBase64 !== "function"
+    )
+        return undefined;
+
+    try {
+        return Uint8Array.fromBase64(url.slice(inlineJpegPrefix.length)).buffer;
+    } catch (error) {
+        // Let Cropper.js use atob so malformed payloads still raise InvalidCharacterError.
+        if (error instanceof SyntaxError) return undefined;
+        throw error;
+    }
+};
+
 type OrientedJpeg = OrientationEntry & { bytes: Uint8Array };
 
 // Cropper.js scans for APP1 bytes even inside other segments. Reset only the validated entry.

@@ -863,6 +863,9 @@ test("deduplicates the URL after a mount subscriber replaces a malformed JPEG su
 });
 
 test("reports a malformed initial JPEG and readies the error callback fallback on the same element", async t => {
+    mockBase64Decoder(t, () => {
+        throw new SyntaxError();
+    });
     const { document, CropperComponent } = setupDOM(t);
     const Cropper = require("cropperjs");
     const destroy = t.mock.method(Cropper.prototype, "destroy");
@@ -1775,6 +1778,9 @@ test("reports a streamed URL resolution failure once and loads the fallback", as
 });
 
 test("reports a malformed first streamed JPEG once and readies the fallback emitted by the error callback", async t => {
+    mockBase64Decoder(t, () => {
+        throw new SyntaxError();
+    });
     const ready = t.mock.fn();
     const { image$, sinks, currentCropper, error } = setup(t, undefined, { checkOrientation: true, ready });
     t.after(() => sinks.dispose());
@@ -2794,6 +2800,51 @@ test("requests EXIF metadata only when orientation checking and an image transfo
     }
 });
 
+function mockBase64Decoder(
+    t,
+    decode = Uint8Array.fromBase64 ?? (payload => Uint8Array.from(Buffer.from(payload, "base64")))
+) {
+    const original = Object.getOwnPropertyDescriptor(Uint8Array, "fromBase64");
+    t.after(() => {
+        if (original) Object.defineProperty(Uint8Array, "fromBase64", original);
+        else delete Uint8Array.fromBase64;
+    });
+    Uint8Array.fromBase64 = t.mock.fn(decode);
+    return Uint8Array.fromBase64;
+}
+
+for (const padding of ["=", "=="]) {
+    test(`passes the native buffer directly to Cropper and matches fallback orientation with ${padding} padding`, t => {
+        const jpeg = createCanvas(4, 3).toBuffer("image/jpeg");
+        const exif = Buffer.from("ffe100224578696600004d4d002a00000008000101120003000000010007000000000000", "hex");
+        const length = 4 + ((6 - padding.length - ((jpeg.length + exif.length + 4) % 3)) % 3);
+        const comment = Buffer.alloc(length);
+        comment.set([0xff, 0xfe, 0, length - 2]);
+        const payload = Buffer.concat([jpeg.subarray(0, 2), exif, comment, jpeg.subarray(2)]).toString("base64");
+        assert.equal(payload.match(/=+$/)[0], padding);
+        const initialImage = "data:image/jpeg;base64," + payload;
+        const decode = mockBase64Decoder(t);
+        const atob = t.mock.method(globalThis, "atob");
+        const { currentCropper, sinks } = setup(t, undefined, { initialImage, checkOrientation: true });
+        t.after(sinks.dispose);
+        const cropper = currentCropper();
+        const { imageData, url } = cropper;
+        assert.deepEqual(imageData, { rotate: 90, scaleX: -1, scaleY: 1 });
+        assert.notEqual(url, initialImage);
+        const read = t.mock.method(cropper, "read");
+        cropper.replace(initialImage);
+        assert.equal(atob.mock.callCount(), 0);
+        assert.equal(decode.mock.callCount(), 2);
+        assert.equal(read.mock.calls[0].arguments[0], decode.mock.calls[1].result.buffer);
+
+        Uint8Array.fromBase64 = undefined;
+        cropper.replace(initialImage);
+        assert.equal(atob.mock.callCount(), 1);
+        assert.deepEqual(cropper.imageData, imageData);
+        assert.equal(cropper.url, url);
+    });
+}
+
 test("skips inline JPEGs above the EXIF limit on mount and replacement", async t => {
     const { window, document, CropperComponent } = setupDOM(t);
     // Keep multi-megabyte URLs out of jsdom's image loader while retaining the src attribute.
@@ -2815,7 +2866,7 @@ test("skips inline JPEGs above the EXIF limit on mount and replacement", async t
         Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex").toString(
             "base64"
         );
-    const decode = t.mock.method(globalThis, "atob");
+    const decode = mockBase64Decoder(t);
     const image$ = Stream.never();
     const sinks = CropperComponent({
         DOM: {},

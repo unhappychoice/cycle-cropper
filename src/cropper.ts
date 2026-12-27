@@ -3,7 +3,7 @@ import type { CropperRuntime } from "./cropper-runtime";
 import { cancelSizing, DOMCropper, reportCropperError } from "./dom-cropper";
 import type { CropperInstance as PublicCropperInstance } from "./interfaces";
 import type { CropperOptions } from "./options";
-import { exceedsInlineJpegLimit } from "./jpeg-url";
+import { decodeInlineJpeg, exceedsInlineJpegLimit } from "./jpeg-url";
 import { requestOrientation } from "./orientation";
 
 type CropperElement = HTMLImageElement & { cropper?: CropperRuntime };
@@ -266,7 +266,11 @@ class ImageCropper extends DOMCropper {
         }
 
         if (resolvedUrl.startsWith("data:")) {
-            super.load(resolvedUrl);
+            const buffer = decodeInlineJpeg(resolvedUrl);
+            if (!buffer) return super.load(resolvedUrl);
+            this.url = resolvedUrl;
+            this.imageData = {};
+            this.read(buffer);
             return;
         }
 
