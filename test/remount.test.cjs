@@ -79,6 +79,57 @@ const memoryOperators = {
     debug: stream => stream.debug(() => {})
 };
 
+test("direct and derived subscriptions follow the imitated cropper across remounts", t => {
+    const props$ = Stream.create();
+    const original = CropperComponent({ DOM: {}, image$: Stream.create(), props$ });
+    const target = setup();
+    t.after(original.dispose);
+    t.after(target.sinks.dispose);
+    const { cropper$ } = original;
+    cropper$.imitate(target.sinks.cropper$);
+
+    const listen = stream => {
+        const values = [];
+        stream.addListener({ next: value => values.push(value) });
+        return values;
+    };
+    const recovered$ = target.sinks.cropper$
+        .map(() => {
+            throw new Error("Projection failed");
+        })
+        .replaceError(() => cropper$);
+    const remembered$ = cropper$.remember();
+    const subscriptions = [
+        cropper$,
+        cropper$.map(value => value),
+        cropper$.filter(() => true),
+        remembered$,
+        recovered$,
+        cropper$.drop(0),
+        cropper$.startWith(null).drop(1),
+        ...["take", "endWhen", "replaceError", "debug"].map(name => memoryOperators[name](cropper$))
+    ].map(listen);
+
+    target.props$.shamefullySendNext({});
+    mountImage(target.sinks, {});
+    subscriptions.forEach(values => assert.equal(values[0], target.croppers[0]));
+    unmountImage(target.sinks);
+    const waiting = listen(remembered$);
+    assert.deepEqual(waiting, []);
+
+    props$.shamefullySendNext({});
+    mountImage(original, {});
+    subscriptions.forEach(values => assert.equal(values.length, 1));
+    original.dispose();
+    mountImage(target.sinks, {});
+    subscriptions.forEach(values => {
+        assert.equal(values.length, 2);
+        assert.equal(values[1], target.croppers[1]);
+    });
+    assert.deepEqual(waiting, [target.croppers[1]]);
+    assert.deepEqual(listen(remembered$), [target.croppers[1]]);
+});
+
 Object.entries(memoryOperators).forEach(([name, apply]) => {
     test(`preserves remembered mount replay through ${name}`, t => {
         const { props$, sinks, croppers } = setup();
