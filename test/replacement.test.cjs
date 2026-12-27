@@ -1,6 +1,12 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { finishLoading, loadWithQueuedDuplicate, mountImage, unmountImage } = require("./image-lifecycle.cjs");
+const {
+    finishLoading,
+    startRelativeSwap,
+    loadWithQueuedDuplicate,
+    mountImage,
+    unmountImage
+} = require("./image-lifecycle.cjs");
 const { setImmediate, setTimeout } = require("node:timers/promises");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { trackExportCanvases, decodePixels } = require("./export-canvas.cjs");
@@ -753,6 +759,28 @@ test("waits for a same-size replacement before exporting the original crop", asy
     const result = await requestExport();
     assert.equal(ready.mock.callCount(), 1);
     await assertGreenCrop(result);
+});
+
+test("exports the requested image when the base URL changes during a same-size replacement", async t => {
+    const { cropper, requestExport, captures } = setupPixelExport(t);
+    const { base, finish } = startRelativeSwap(cropper);
+    base.href = "https://example.test/after/";
+    assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
+
+    finish();
+    await assertGreenCrop(await requestExport());
+    assert.deepEqual(captures, ["https://example.test/before/photo.png"]);
+});
+
+test("blocks export after a same-size replacement fails across a base URL change", async t => {
+    const { window, cropper, requestExport, captures } = setupPixelExport(t);
+    const { base } = startRelativeSwap(cropper);
+    base.href = "https://example.test/after/";
+    Object.defineProperty(cropper.image, "complete", { value: true });
+    cropper.image.dispatchEvent(new window.Event("error"));
+
+    assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
+    assert.deepEqual(captures, []);
 });
 
 test("keeps the loaded crop exportable after skipping a queued duplicate and changing the base URL", async t => {

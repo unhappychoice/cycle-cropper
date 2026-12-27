@@ -4,7 +4,7 @@ const { setImmediate } = require("node:timers/promises");
 const { JSDOM } = require("jsdom");
 const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
-const { finishLoading, loadWithQueuedDuplicate } = require("./image-lifecycle.cjs");
+const { finishLoading, startRelativeSwap, loadWithQueuedDuplicate } = require("./image-lifecycle.cjs");
 
 test("keyboard crops are scoped to the focused, ready instance and use Cropper.js limits", async t => {
     const { window } = new JSDOM('<div id="app"></div>', { url: "https://example.test/", pretendToBeVisual: true });
@@ -181,6 +181,13 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     cropper.disable();
     assert.equal(key(first, "ArrowLeft"), false);
     cropper.enable();
+    const swap = startRelativeSwap(cropper);
+    swap.base.href = "https://example.test/after/";
+    assert.equal(key(first, "ArrowLeft"), false);
+    swap.finish();
+    assertStep("ArrowLeft", undefined, true);
+    swap.base.remove();
+
     const base = loadWithQueuedDuplicate(cropper, image$);
     assert.equal(key(first, "ArrowLeft"), false);
     await Promise.resolve();

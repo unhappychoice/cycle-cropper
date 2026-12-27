@@ -9,10 +9,10 @@ import { requestOrientation } from "./orientation";
 type CropperElement = HTMLImageElement & { cropper?: CropperRuntime };
 
 const pendingReplacements = new WeakMap<CropperRuntime, () => void>();
-const sameSizeReplacements = new WeakSet<CropperRuntime>();
+const sameSizeReplacements = new WeakMap<CropperRuntime, string>();
 
 export const isReplacementReady = (cropper: CropperRuntime): boolean =>
-    !pendingReplacements.has(cropper) && (!sameSizeReplacements.has(cropper) || isCloneLoaded(cropper.image));
+    !pendingReplacements.has(cropper) && (!sameSizeReplacements.has(cropper) || isCloneLoaded(cropper));
 
 export const createCropper = (
     element: HTMLImageElement,
@@ -122,7 +122,7 @@ export const createCropper = (
             (this as DOMCropper).prepareReplacement(image, resolvedUrl);
             // Cropper leaves this listener behind after a successful load.
             element.removeEventListener("error", cropperOptions.error);
-            sameSizeReplacements.add(this);
+            sameSizeReplacements.set(this, resolvedUrl);
         } else {
             sameSizeReplacements.delete(this);
         }
@@ -163,8 +163,10 @@ export const createCropper = (
 };
 
 // While a replacement is pending, the clone can still expose the previous image.
-const isCloneLoaded = (image: CropperRuntime["image"]): boolean =>
-    !!image?.complete && image.currentSrc === image.src && image.naturalWidth > 0;
+const isCloneLoaded = (cropper: CropperRuntime): boolean => {
+    const { image } = cropper;
+    return !!image?.complete && image.currentSrc === sameSizeReplacements.get(cropper) && image.naturalWidth > 0;
+};
 
 const observeReplacement = (cropper: CropperRuntime, image: HTMLImageElement): (() => void) => {
     const cleanup = () => {
@@ -172,7 +174,7 @@ const observeReplacement = (cropper: CropperRuntime, image: HTMLImageElement): (
         image.removeEventListener("error", failed);
     };
     const loaded = () => {
-        if (cropper.image !== image || !isCloneLoaded(image)) return;
+        if (cropper.image !== image || !isCloneLoaded(cropper)) return;
         sameSizeReplacements.delete(cropper);
         cleanup();
     };
