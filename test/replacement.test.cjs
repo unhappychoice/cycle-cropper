@@ -1801,6 +1801,29 @@ test("reports a malformed first streamed JPEG once and readies the fallback emit
     assert.equal(error.mock.callCount(), 1);
 });
 
+test("reports the original JPEG decoder error and readies the next streamed image", async t => {
+    const failure = new RangeError("Cannot allocate JPEG buffer");
+    mockBase64Decoder(t).mock.mockImplementationOnce(() => {
+        throw failure;
+    });
+    const ready = t.mock.fn();
+    const { image$, element, sinks, currentCropper, error } = setup(t, undefined, { checkOrientation: true, ready });
+    t.after(sinks.dispose);
+
+    image$.shamefullySendNext(createCanvas(4, 3).toDataURL("image/jpeg"));
+    await Promise.resolve();
+    assertCropperError(error, element, failure);
+    assert.equal(ready.mock.callCount(), 0);
+
+    const nextImage = createCanvas(8, 6).toDataURL("image/jpeg");
+    image$.shamefullySendNext(nextImage);
+    await Promise.resolve();
+    assert.equal(currentCropper().image.src, nextImage);
+    finishLoading(currentCropper(), 8, 6);
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(error.mock.callCount(), 1);
+});
+
 test("reports a malformed JPEG once and recovers after a deferred imperative replacement", async t => {
     const initialImage = createCanvas(320, 240).toDataURL();
     const ready = t.mock.fn();
