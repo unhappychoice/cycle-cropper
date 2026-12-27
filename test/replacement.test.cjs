@@ -358,6 +358,41 @@ test("disabling from cropMove$ cancels the current move and allows a fresh drag"
     assert.deepEqual(uncaught, []);
 });
 
+test("disabling from zoom$ cancels a pinch and allows movement, zoom and PNG export after enabling", async t => {
+    const export$ = Stream.never();
+    const { window, sinks, currentCropper } = setup(t, export$, { initialImage: "first.png", autoCrop: true });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    trackExportCanvases(t, window, cropper.image, () => createCanvas(320, 240));
+    finishLoading(cropper, 320, 240);
+    const before = cropper.getCanvasData();
+    const touch = (type, distance) =>
+        new window.TouchEvent(type, {
+            cancelable: true,
+            changedTouches: [50, 50 + distance].map((pageX, identifier) => ({ identifier, pageX, pageY: 70 }))
+        });
+    sinks.zoom$.take(1).addListener({ next: () => cropper.disable() });
+
+    cropper.cropStart(touch("touchstart", 100));
+    cropper.cropMove(touch("touchmove", 120));
+    assert.equal(cropper.disabled, true);
+    assert.deepEqual(cropper.getCanvasData(), before);
+
+    cropper.enable();
+    cropper.move(10, 5);
+    assert.equal(cropper.getCanvasData().left, before.left + 10);
+    assert.equal(cropper.getCanvasData().top, before.top + 5);
+    cropper.zoom(0.2);
+    assert.ok(cropper.getCanvasData().width > before.width);
+
+    const result = new Promise(next => sinks.exportResult$.take(1).addListener({ next }));
+    export$.shamefullySendNext(null);
+    const { blob } = await result;
+    assert.equal(blob.type, "image/png");
+    const png = await loadImage(Buffer.from(await blob.arrayBuffer()));
+    assert.ok(png.width > 0 && png.height > 0);
+});
+
 test("disabling removes the temporary modal overlay before a crop is drawn", t => {
     const { window, sinks, currentCropper } = setup(t, undefined, { initialImage: "first.png" });
     t.after(sinks.dispose);
