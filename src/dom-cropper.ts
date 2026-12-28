@@ -161,20 +161,17 @@ export class DOMCropper extends RuntimeCropper {
         const current = this.measureContainer();
         if (current.width === previous.width && current.height === previous.height) return;
 
-        if (!this.options.restore || previous.width === 0 || previous.height === 0) {
-            this.renderResize(current);
-            return;
-        }
-
-        const canvasData = this.getCanvasData();
-        const cropBoxData = this.getCropBoxData();
+        const restore = this.options.restore && previous.width > 0 && previous.height > 0;
+        const selection = restore && { canvas: this.getCanvasData(), cropBox: this.getCropBoxData() };
         this.updateGeometry(() => {
             this.renderResize(current);
             // Cropper.js initCanvas ignores scaling and rotations other than quarter turns.
             this.renderCanvas(false, true);
+            if (!selection) return;
+
             const ratio = resizeRatio(previous, this.containerData);
-            this.setCanvasData(scaleBox(canvasData, ratio));
-            this.setCropBoxData(scaleBox(cropBoxData, ratio));
+            this.setCanvasData(scaleBox(selection.canvas, ratio));
+            this.setCropBoxData(scaleBox(selection.cropBox, ratio));
         });
     }
 
