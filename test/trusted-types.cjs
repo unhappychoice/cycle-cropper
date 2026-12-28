@@ -545,9 +545,10 @@ async function verifyInlineJpegReplacements(page) {
         const inlineJpeg = extra => "DATA:image/jpeg;base64," + btoa(jpeg.slice(0, 2) + exif + extra + jpeg.slice(2));
         const oversized = inlineJpeg(padding);
         const rotated = inlineJpeg("");
-        const decode = window.atob;
+        const [target, method] = Uint8Array.fromBase64 ? [Uint8Array, "fromBase64"] : [window, "atob"];
+        const decode = target[method];
         window.jpegDecodes = 0;
-        window.atob = payload => {
+        target[method] = payload => {
             window.jpegDecodes++;
             return decode(payload);
         };

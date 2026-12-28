@@ -1,6 +1,7 @@
 import Cropper from "cropperjs";
 import type { CropperRuntime } from "./cropper-runtime";
 import {
+    applyImagePolicy,
     attachPreviews,
     cropperRoots,
     overlapsCropper,
@@ -29,6 +30,12 @@ export class DOMCropper extends RuntimeCropper {
         return this.previewHandle?.active ?? emptyPreviews;
     }
 
+    override clear(): this {
+        // Finish hiding the box and removing the modal before a crop listener can recreate it.
+        this.updateGeometry(() => super.clear());
+        return this;
+    }
+
     override enable(): this {
         const wasDisabled = this.disabled;
         super.enable();
@@ -45,12 +52,7 @@ export class DOMCropper extends RuntimeCropper {
     // These Cropper.js 1.7.0 hooks set the policy before each image starts loading.
     override clone(): void {
         const { element, options, url } = this;
-        const location = element.ownerDocument.location;
-        const origin = url.match(/^(\w+:)\/\/([^:/?#]*):?(\d*)/i);
-        const crossOriginRequest =
-            options.checkCrossOrigin &&
-            origin &&
-            (origin[1] !== location.protocol || origin[2] !== location.hostname || origin[3] !== location.port);
+        const crossOriginRequest = options.checkCrossOrigin && isCrossOriginImage(url, element.ownerDocument);
         this.crossOrigin = element.crossOrigin || (crossOriginRequest ? "anonymous" : null);
         this.crossOriginUrl = crossOriginRequest ? timestampUrl(url) : url;
 
@@ -60,8 +62,8 @@ export class DOMCropper extends RuntimeCropper {
         if (typeof options.error === "function")
             element.addEventListener("error", options.error as EventListener, { once: true });
         image.onerror = error => {
-            element.dispatchEvent(new CustomEvent("error", { detail: error, bubbles: true, cancelable: true }));
             this.stop();
+            reportCropperError(element, options, error);
         };
         image.classList.add("cropper-hide");
         image.src = this.crossOriginUrl;
@@ -87,8 +89,10 @@ export class DOMCropper extends RuntimeCropper {
         // Without a layout box, width and height reflect the intrinsic dimensions.
         sizingImage.style.setProperty("display", "none", "important");
         sizingImage.onload = () => {
-            this.finishSizing(sizingImage.width, sizingImage.height);
-            if (!isIOSWebKit) sizingImage.remove();
+            if (this.sizingImage !== sizingImage) return;
+            const { width, height } = sizingImage;
+            releaseSizingImage(this, sizingImage);
+            this.finishSizing(width, height);
         };
         sizingImage.onerror = error => {
             if (!this.sizing || this.sizingImage !== sizingImage) return;
@@ -100,21 +104,15 @@ export class DOMCropper extends RuntimeCropper {
     }
 
     prepareReplacement(image: HTMLImageElement, resolvedUrl: string): void {
-        // The view-box src getter can resolve a relative URL against a later document base.
-        this.previewHandle?.setSource(resolvedUrl);
-        const { ownerDocument, crossOrigin, referrerPolicy } = this.element;
-        const link = ownerDocument.createElement("a");
-        link.href = resolvedUrl;
-        const remote =
-            (link.protocol === "http:" || link.protocol === "https:") && link.origin !== ownerDocument.location?.origin;
-        const mode = crossOrigin || (this.options.checkCrossOrigin && remote ? "anonymous" : null);
-        this.crossOrigin = mode;
+        const { element, options, viewBoxImage } = this;
+        const crossOriginRequest = options.checkCrossOrigin && isCrossOriginImage(resolvedUrl, element.ownerDocument);
+        this.crossOrigin = element.crossOrigin || (crossOriginRequest ? "anonymous" : null);
         this.crossOriginUrl = resolvedUrl;
-        const previews = this.previews.map(preview => preview.getElementsByTagName("img")[0]!);
-        [image, this.viewBoxImage, ...previews].forEach(target => {
-            target.referrerPolicy = referrerPolicy;
-            if (target.crossOrigin !== mode) target.crossOrigin = mode;
-        });
+        const policy = { referrerPolicy: element.referrerPolicy, crossOrigin: this.crossOrigin };
+        applyImagePolicy(image, policy);
+        applyImagePolicy(viewBoxImage, policy);
+        // The view-box src getter can resolve a relative URL against a later document base.
+        this.previewHandle?.prepareReplacement(resolvedUrl, policy);
     }
 
     build(): void {
@@ -163,20 +161,17 @@ export class DOMCropper extends RuntimeCropper {
         const current = this.measureContainer();
         if (current.width === previous.width && current.height === previous.height) return;
 
-        if (!this.options.restore || previous.width === 0 || previous.height === 0) {
-            this.renderResize(current);
-            return;
-        }
-
-        const canvasData = this.getCanvasData();
-        const cropBoxData = this.getCropBoxData();
+        const restore = this.options.restore && previous.width > 0 && previous.height > 0;
+        const selection = restore && { canvas: this.getCanvasData(), cropBox: this.getCropBoxData() };
         this.updateGeometry(() => {
             this.renderResize(current);
             // Cropper.js initCanvas ignores scaling and rotations other than quarter turns.
             this.renderCanvas(false, true);
+            if (!selection) return;
+
             const ratio = resizeRatio(previous, this.containerData);
-            this.setCanvasData(scaleBox(canvasData, ratio));
-            this.setCropBoxData(scaleBox(cropBoxData, ratio));
+            this.setCanvasData(scaleBox(selection.canvas, ratio));
+            this.setCropBoxData(scaleBox(selection.cropBox, ratio));
         });
     }
 
@@ -286,15 +281,19 @@ export class DOMCropper extends RuntimeCropper {
     }
 }
 
+const releaseSizingImage = (instance: CropperRuntime, sizingImage: HTMLImageElement): void => {
+    sizingImage.onload = null;
+    sizingImage.onerror = null;
+    sizingImage.remove();
+    if (instance.sizingImage === sizingImage) delete instance.sizingImage;
+};
+
 const removeSizingImages = (
     instance: CropperRuntime,
     sizingImage: CropperRuntime["sizingImage"],
     image: CropperRuntime["image"]
 ): void => {
-    if (sizingImage) {
-        sizingImage.onerror = null;
-        sizingImage.remove();
-    }
+    if (sizingImage) releaseSizingImage(instance, sizingImage);
     image?.remove();
     if (instance.image === image) {
         instance.image = null;
@@ -308,6 +307,15 @@ export const cancelSizing = <T>(instance: CropperRuntime, cancel: () => T): T =>
         return cancel();
     } finally {
         if (sizing) removeSizingImages(instance, sizingImage, image);
+    }
+};
+
+const isCrossOriginImage = (url: string, document: Document): boolean => {
+    try {
+        const { protocol, origin } = new URL(url, document.baseURI);
+        return (protocol === "http:" || protocol === "https:") && origin !== document.location?.origin;
+    } catch {
+        return false;
     }
 };
 

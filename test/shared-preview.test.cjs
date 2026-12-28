@@ -55,6 +55,7 @@ for (const [first, last, disabled] of [
         document.head.appendChild(base);
         covered.replace("updated.png", true);
         base.remove();
+        covered.viewBoxImage.crossOrigin = null;
         assert.equal(visibleImage.style.transform, visibleTransform);
         assert.equal(visibleImage.src, "https://example.test/image-1.png");
 
