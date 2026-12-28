@@ -11,19 +11,23 @@ export const drawCrop = (
     source: NaturalSize,
     image: CropImage,
     crop: Cropper.Data,
-    cropBoxWidth: number
+    cropBoxWidth: number,
+    output = cropOutputSize(source, crop)
 ): HTMLCanvasElement | undefined => {
     const { image: element, options } = cropper;
     const { x, y, width, height } = crop;
     if (!element || !(width > 0 && height > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
 
-    const outside = x <= -width || y <= -height || x >= source.naturalWidth || y >= source.naturalHeight;
-    if (!outside && !isDirectCrop(source, image)) return;
-
-    const aspectRatio = width / height;
-    const outputWidth = Math.min(width, height * aspectRatio);
-    const outputHeight = outputWidth < height * aspectRatio ? width / aspectRatio : height;
+    const { outputWidth, outputHeight, sourceWidth, sourceHeight, normalized } = output;
     const scale = outputWidth / width;
+    const outside = x <= -width || y <= -height || x >= source.naturalWidth || y >= source.naturalHeight;
+    if (!outside && normalized) return;
+    const horizontal = cropAxis(x, width, sourceWidth, scale);
+    const vertical = cropAxis(y, height, sourceHeight, scale);
+    const empty =
+        outside || horizontal.size <= 0 || vertical.size <= 0 || horizontal.drawSize <= 0 || vertical.drawSize <= 0;
+    if (!empty && !isDirectCrop(source, image)) return;
+
     const canvas = element.ownerDocument.createElement("canvas");
     canvas.width = canvasInteger(outputWidth);
     canvas.height = canvasInteger(outputHeight);
@@ -31,21 +35,36 @@ export const drawCrop = (
     if (!context) throw new Error("Could not create a 2D canvas context");
     if (canvas.width && canvas.height) {
         // Match Cropper.js's zero-size draw so the browser applies the same origin checks.
-        if (outside) context.drawImage(element, 0, 0, 0, 0);
-        else drawSelection(context, element, image, crop, scale);
-        if (!outside && options.borderRadius) {
+        if (empty) context.drawImage(element, 0, 0, 0, 0);
+        else drawSelection(context, element, image, horizontal, vertical);
+        if (!empty && options.borderRadius) {
             applyRoundedMask(context, outputWidth, outputHeight, options.borderRadius, outputWidth / cropBoxWidth);
         }
     }
     return canvas;
 };
 
+export const cropOutputSize = (source: NaturalSize, crop: Cropper.Data) => {
+    const sourceWidth = canvasInteger(source.naturalWidth);
+    const sourceHeight = canvasInteger(source.naturalHeight);
+    // Cropper.js fits the rescaled crop aspect ratio into the source canvas when its width rounds up.
+    const normalized = sourceWidth !== Math.floor(source.naturalWidth);
+    const ratio = normalized ? sourceWidth / Math.floor(source.naturalWidth) : 1;
+    const aspectRatio = (crop.width * ratio) / (crop.height * ratio);
+    const width = normalized ? sourceWidth : crop.width;
+    const height = normalized ? sourceHeight : crop.height;
+    const fitWidth = !height || height * aspectRatio > width;
+    const outputWidth = fitWidth ? width : height * aspectRatio;
+    const outputHeight = fitWidth ? width / aspectRatio : height;
+    return { outputWidth, outputHeight, sourceWidth, sourceHeight, normalized };
+};
+
 const drawSelection = (
     context: CanvasRenderingContext2D,
     element: HTMLImageElement,
     image: CropImage,
-    crop: Cropper.Data,
-    scale: number
+    horizontal: CropAxis,
+    vertical: CropAxis
 ): void => {
     const { rotate = 0, scaleX = 1, scaleY = 1 } = image;
     const angle = ((rotate % 360) + 360) % 360;
@@ -53,9 +72,8 @@ const drawSelection = (
     // Direction of each original image axis after flipping and rotating.
     const directionX = angle === 180 || angle === 270 ? -scaleX : scaleX;
     const directionY = angle === 90 || angle === 180 ? -scaleY : scaleY;
-    const x = cropAxis(swap ? crop.y : crop.x, swap ? crop.height : crop.width, image.naturalWidth, directionX, scale);
-    const y = cropAxis(swap ? crop.x : crop.y, swap ? crop.width : crop.height, image.naturalHeight, directionY, scale);
-    if (!x.size || !y.size) return;
+    const x = orientAxis(swap ? vertical : horizontal, image.naturalWidth, directionX);
+    const y = orientAxis(swap ? horizontal : vertical, image.naturalHeight, directionY);
     const transformed = swap || x.offset !== 0 || y.offset !== 0;
     if (transformed) {
         context.save();
@@ -67,7 +85,9 @@ const drawSelection = (
     if (transformed) context.restore();
 };
 
-const cropAxis = (position: number, length: number, extent: number, direction: number, scale: number) => {
+type CropAxis = ReturnType<typeof cropAxis>;
+
+const cropAxis = (position: number, length: number, extent: number, scale: number) => {
     const origin = Math.max(0, position);
     const start = canvasInteger(origin);
     const available = Math.min(length, extent - origin);
@@ -76,13 +96,11 @@ const cropAxis = (position: number, length: number, extent: number, direction: n
     const visible = canvasInteger(length * scale) - padding;
     const size = Math.min(canvasInteger(available), visible);
     const drawSize = Math.min(canvasInteger(available * scale), visible);
-    return {
-        start: direction === -1 ? extent - start - size : start,
-        size,
-        drawSize,
-        offset: padding + (direction === -1 ? drawSize : 0)
-    };
+    return { start, size, drawSize, offset: padding };
 };
+
+const orientAxis = (axis: CropAxis, extent: number, direction: number): CropAxis =>
+    direction === -1 ? { ...axis, start: extent - axis.start - axis.size, offset: axis.offset + axis.drawSize } : axis;
 
 const isDirectCrop = (source: NaturalSize, image: CropImage): boolean => {
     const { naturalWidth, naturalHeight, rotate = 0, scaleX = 1, scaleY = 1 } = image;

@@ -17,24 +17,30 @@ shows the complete setup.
 
 ## Why does the cropper fail to appear when I set `preview`?
 
-Check the `error` callback in `props$`. Both of these configuration errors
+Check the `error` callback in `props$`. Any of these configuration errors can
 stop the cropper from building, so `ready` never fires for that load.
 
 - A `SyntaxError` in `event.detail` means the preview selector is invalid.
   Check it with `document.querySelectorAll()`.
 - `A preview target cannot contain the cropper source element.` means at
-  least one target is the source image or one of its ancestors. Check every
-  match, since a single invalid target prevents all previews from attaching.
+  least one target is the source image or one of its ancestors.
+- `A preview target cannot overlap another mounted cropper.` means a target
+  is, contains, or sits inside a mounted cropper's source image, generated UI,
+  or keyboard control. For example, `preview: ".cropper-keyboard-control"`
+  selects a sibling's control when that sibling has keyboard support enabled.
 
-For example, if your DOM driver mounts at `#app`, put a dedicated preview
-beside it and set `preview: "#preview"` in your mount options.
+Check every match. One invalid target prevents all previews from attaching.
+If your DOM driver mounts at `#app`, put a preview container beside it and
+set `preview: "#preview"` in your mount options.
 
 ```html
 <div id="app"></div>
 <div id="preview" style="width: 100px; height: 100px; overflow: hidden"></div>
 ```
 
-Remount the component with the corrected options.
+Remount the component with the corrected options. Multiple croppers can
+[share this external container](api.md#preview-targets). It shows the crop
+from the most recently attached cropper.
 
 ## Why did changing `props$` have no visible effect?
 
@@ -50,8 +56,17 @@ addressing the reported condition.
 
 | Reason | What to do |
 | --- | --- |
-| `not-ready` | Wait for the current image to load and the cropper to have a canvas, then retry. After `cropper.replace(url, true)`, wait until the new image appears even if the previous crop box is still visible. |
+| `not-ready` | Wait for any queued image update to run and check that the image is loaded and the cropper has a canvas. See the retry steps below. |
 | `no-crop` | Select a region with positive width and height. This can occur with `autoCrop: false` or after clearing the crop. |
 | `pixel-budget-exceeded` | Use a smaller source image or reduce the transform or selection dimensions. The original image, transformed source canvas, and selected crop each have a limit of 8,388,608 pixels. |
 | `busy` | Wait for one of the two active exports on this component to finish before retrying. |
 | `encoding-failed` | Retry the export. If it keeps failing, try a local image to check whether the failure is specific to the original image. |
+
+If you get `not-ready` after an image update, retry based on how the image changed.
+
+- **Same URL on `image$`** — Even a duplicate blocks export until the queued
+  update runs. If the crop was already loaded, retry in a microtask scheduled
+  after the emission. No new `ready` event will fire.
+- **New image on `image$`** — Wait for the replacement's `ready` callback.
+- **`cropper.replace(url, true)`** — Wait until the new image appears even if
+  the previous crop box is still visible.

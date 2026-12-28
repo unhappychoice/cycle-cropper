@@ -3,7 +3,7 @@ import type { CropperMethod } from "./cropper-methods";
 import type { CropperOptions } from "./options";
 
 type RuntimeMethods<Instance> = {
-    [Method in Exclude<keyof Cropper, "enable" | "disable">]: CropperMethod<Method, Instance>;
+    [Method in Exclude<keyof Cropper, "enable" | "disable" | "clear" | "zoomTo">]: CropperMethod<Method, Instance>;
 };
 
 export type CropperRuntime = CropperRuntimeBase<CropperRuntime>;
@@ -11,6 +11,8 @@ export type CropperRuntime = CropperRuntimeBase<CropperRuntime>;
 export interface CropperRuntimeBase<Instance> extends RuntimeMethods<Instance> {
     enable(): this;
     disable(): this;
+    clear(): this;
+    zoomTo(...args: Parameters<Cropper["zoomTo"]>): this;
 
     element: HTMLImageElement;
     options: Required<Pick<Cropper.Options, "viewMode" | "dragMode" | "aspectRatio" | "initialAspectRatio">> &
@@ -49,6 +51,7 @@ export interface CropperRuntimeBase<Instance> extends RuntimeMethods<Instance> {
     cropBoxDragStartAction: string;
 
     load(url: string): void;
+    read(buffer: ArrayBuffer): void;
     clone(): void;
     start(): void;
     stop(): void;

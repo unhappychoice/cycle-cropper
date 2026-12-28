@@ -7,7 +7,7 @@ import { intent } from "./intent";
 import { CropperInstance, EventSinks, ExportResult, Sinks, Sources } from "./interfaces";
 import { model, State } from "./model";
 import { createMountedStream, MountedValue } from "./mounted-stream";
-import { view } from "./view";
+import { keyboardHooks, view } from "./view";
 
 let nextImageId = 0;
 
@@ -25,6 +25,9 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     };
     // Invalidation can arrive during delivery of the original mount.
     const currentState = ({ cropper }: State) => cropper === undefined || isMounted(cropper);
+    const keyboard = sources.keyboard
+        ? keyboardHooks(handleCropKey, state$.filter(currentState), isDisposed)
+        : undefined;
     const vdom$ = view(
         imageSelector,
         element => {
@@ -32,7 +35,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
             setSource(element);
             imageElement$.shamefullySendNext(element);
         },
-        sources.keyboard ? { handleCropKey, state$: state$.filter(currentState) } : undefined
+        keyboard
     );
 
     const cropper$ = createMountedStream(
@@ -66,6 +69,7 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
 
     const dispose = () => {
         if (isDisposed()) return;
+        keyboard?.destroy();
         disposeModel();
         setSource(undefined);
         disposed$.shamefullySendNext();
