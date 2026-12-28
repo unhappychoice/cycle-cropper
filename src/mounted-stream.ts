@@ -4,7 +4,7 @@ import dropRepeats from "xstream/extra/dropRepeats";
 
 export type MountedValue<T> = { value: T; isCurrent?: () => boolean } | undefined;
 const mountedValues = Symbol("mountedValues");
-type MountedStream<T> = Stream<T> & { [mountedValues]?: Stream<MountedValue<T>> };
+type MountedStream<T> = Stream<T> & { [mountedValues]?: () => Stream<MountedValue<T>> };
 
 // A listener can destroy the cropper while its mount is still being delivered.
 const isCurrentMount = <T>(mounted: MountedValue<T>): mounted is NonNullable<MountedValue<T>> =>
@@ -63,10 +63,11 @@ export function createMountedStream<T>(
     };
 
     const initialTarget = stream["_target"];
+    const target = () => (stream["_target"] === initialTarget ? null : stream["_target"]);
     const add = stream._add.bind(stream);
     stream._add = subscriber => {
         // The first listener receives the current state when the producer starts.
-        const replay = stream["_target"] === initialTarget ? current : undefined;
+        const replay = target() ? undefined : current;
         add(subscriber);
         if (isCurrentMount(replay) && !isDisposed()) subscriber._n(replay.value);
     };
@@ -77,6 +78,8 @@ export function createMountedStream<T>(
             : createMountedStream(values$, isDisposed);
 
     stream.map = project => {
+        const source = target();
+        if (source) return source.map(project);
         // Carry invalidation through maps without passing it to the projection.
         const mapped$ = transformMounted(mounted$, mounted =>
             isDisposed() ? undefined : { ...mounted, value: project(mounted.value) }
@@ -84,6 +87,8 @@ export function createMountedStream<T>(
         return derive(mapped$);
     };
     stream.filter = (predicate: (value: T) => boolean) => {
+        const source = target();
+        if (source) return source.filter(predicate);
         const filtered$ = transformMounted(mounted$, mounted =>
             !isDisposed() && predicate(mounted.value) ? mounted : undefined
         );
@@ -91,8 +96,11 @@ export function createMountedStream<T>(
     };
     // Replay the mount state so an unmount clears the remembered value.
     stream.remember = () =>
-        stream instanceof MemoryStream ? stream : createMountedStream(mounted$.remember(), isDisposed, MemoryStream);
+        target()?.remember() ??
+        (stream instanceof MemoryStream ? stream : createMountedStream(mounted$.remember(), isDisposed, MemoryStream));
     stream.startWith = value => {
+        const source = target();
+        if (source) return source.startWith(value);
         const initial = { value };
         const started$ = mounted$
             .map(mounted =>
@@ -110,33 +118,38 @@ export function createMountedStream<T>(
         // The seed is independent of the component lifecycle.
         return createMountedStream(started$, () => false, MemoryStream);
     };
-    stream[mountedValues] = mounted$;
+    stream[mountedValues] = () => {
+        const source = target();
+        return source ? valuesOf(source) : mounted$;
+    };
     stream.replaceError = replace =>
-        derive(
-            mounted$.replaceError(error => {
-                const fallback: MountedStream<T> = replace(error);
-                const values$ = fallback[mountedValues] ?? fallback.map<MountedValue<T>>(value => ({ value }));
-                return values$.startWith(undefined);
-            })
-        );
-    stream.take = amount => derive(takeMounted(mounted$, amount));
-    stream.drop = amount => createMountedStream(dropMounted(mounted$, amount), isDisposed);
-    stream.endWhen = other => derive(mounted$.endWhen(other));
-    stream.debug = (labelOrSpy?: string | ((value: T) => void)) =>
-        derive(
+        target()?.replaceError(replace) ??
+        derive(mounted$.replaceError(error => valuesOf(replace(error)).startWith(undefined)));
+    stream.take = amount => target()?.take(amount) ?? derive(takeMounted(mounted$, amount));
+    stream.drop = amount => target()?.drop(amount) ?? createMountedStream(dropMounted(mounted$, amount), isDisposed);
+    stream.endWhen = other => target()?.endWhen(other) ?? derive(mounted$.endWhen(other));
+    stream.debug = (labelOrSpy?: string | ((value: T) => void)) => {
+        const spy = (value: T) => {
+            if (typeof labelOrSpy === "function") labelOrSpy(value);
+            else if (labelOrSpy) console.log(`${labelOrSpy}:`, value);
+            else console.log(value);
+        };
+        const source = target();
+        if (source) return source.debug(spy);
+        return derive(
             mounted$
                 .debug(mounted => {
-                    if (!isCurrentMount(mounted) || isDisposed()) return;
-                    if (typeof labelOrSpy === "function") labelOrSpy(mounted.value);
-                    else if (labelOrSpy) console.log(`${labelOrSpy}:`, mounted.value);
-                    else console.log(mounted.value);
+                    if (isCurrentMount(mounted) && !isDisposed()) spy(mounted.value);
                 })
                 .filter(isCurrentNotification)
                 .remember()
         );
-
+    };
     return stream;
 }
+
+const valuesOf = <T>(stream: MountedStream<T>): Stream<MountedValue<T>> =>
+    stream[mountedValues]?.() ?? stream.map<MountedValue<T>>(value => ({ value }));
 
 const notifyMount = <T>(stream: Stream<T>, value: T, shouldStop: () => boolean): void => {
     // Like xstream, snapshot listeners before notifying them. A callback can invalidate the mount.

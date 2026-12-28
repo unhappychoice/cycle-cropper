@@ -41,8 +41,15 @@ With keyboard controls enabled, Enter creates a selection if none exists.
 Arrow keys move it by 10 CSS pixels. Shift+Right or Shift+Down increases
 the width or height, respectively, and Shift+Left or Shift+Up decreases it.
 Cropper.js applies the active aspect ratio and crop box limits. Movement and
-resizing respect `cropBoxMovable` and `cropBoxResizable`. The control acts
-only while focused and the current image is ready and enabled.
+resizing respect `cropBoxMovable` and `cropBoxResizable`. Focus **Crop selection**
+and make sure the cropper is ready and enabled.
+
+The control ignores key presses while an [image update](#image-updates) is
+queued, even if `image$` emits the current URL. For a duplicate URL, try again
+after the microtask runs. For a full replacement, wait for `ready`. During an
+in-place swap with `cropper.replace(url, true)`, the cropper stays ready but
+the control ignores keys until the new image loads. Press the key again once
+the new image appears.
 
 ### Image updates
 
@@ -88,8 +95,9 @@ On initial loads and full replacements via `image$` or `cropper.replace(url)`,
 value before reading canvas properties, or wait for the `ready` callback in
 `props$` before requesting the canvas.
 
-During an initial load or a full replacement, the component queues only the
-latest `aspectRatio$` selection and applies it to the first crop when ready.
+During an initial load or a full replacement, the component uses the latest
+`aspectRatio$` selection to render the image. With `autoCrop: true`, the first
+`crop$` event already reflects that ratio and arrives before the `ready` callback.
 
 When the cropper is ready and has an image clone, `cropper.replace(url, true)`
 swaps same-size images in place. Cropper.js stays ready, so a non-null canvas
@@ -97,9 +105,9 @@ can still show the previous image while the new one loads. The earlier `ready`
 callback applies to the previous image and does not fire again when the swap
 finishes. Use `cropper.replace(url)` for a fresh `ready` callback.
 
-During an in-place swap, an enabled cropper applies each `aspectRatio$` change
-immediately. With an active crop, `crop$` can emit intermediate updates before
-the new image appears. The last selected ratio remains in effect after the swap.
+During an in-place swap, `aspectRatio$` changes can still trigger `crop$` events
+before the new image appears. The last selected ratio remains in effect after
+the swap.
 
 If you only need a PNG, request it through `export$`. While the swap is pending,
 `exportResult$` reports `{ ok: false, reason: "not-ready" }` so you can retry.
@@ -117,6 +125,18 @@ example with `cropper.getImageData().naturalWidth?.toFixed()`.
 Before and after image loading, it omits `rotate` when `rotatable: false` and
 omits `scaleX` and `scaleY` when `scalable: false`. Passing `true` rounds the
 coordinates and dimensions.
+
+### When aspect ratio changes take effect
+
+A ready, enabled cropper normally applies a new `aspectRatio$` value immediately.
+Repeating the current ratio preserves the selection. Two cases defer changes:
+
+- If a crop or zoom listener emits a ratio, the component waits until all
+  listeners have received the current event. For example, if the first
+  `crop$` listener requests a square crop, the next listener can still read
+  the original rectangle with `getData()` during that event.
+- If you call `disable()` on a ready cropper, it keeps only the latest ratio
+  emitted while disabled and applies it when you call `enable()`.
 
 ### Applying transforms when an image loads
 
@@ -158,10 +178,16 @@ order as `{ ok: true, blob }` for a PNG or `{ ok: false, reason }` for a failure
 | Reason | When it occurs |
 | --- | --- |
 | `busy` | The component already has two exports in progress. It rejects the request immediately. |
-| `not-ready` | The cropper or its canvas is unavailable, or a replacement image is still loading. |
+| `not-ready` | The cropper or its canvas is unavailable, an image update is queued, or a replacement image is still loading. |
 | `no-crop` | The crop box is missing or its width or height is not positive. |
 | `pixel-budget-exceeded` | The original image, transformed source canvas, or crop has invalid dimensions or exceeds 8,388,608 pixels after rounding each dimension up. |
 | `encoding-failed` | Capturing or encoding the crop throws an exception, or `toBlob()` returns no blob through its callback. |
+
+The component checks for duplicate URLs in the [image update](#image-updates)
+microtask. Even if you emit the current URL on `image$`, triggering `export$`
+synchronously returns `not-ready`. For an already loaded crop, retry after
+that microtask runs. A duplicate does not fire `ready` again. If the update
+starts loading a replacement, wait for its `ready` callback before retrying.
 
 If the result stream stops and you subscribe again, pending exports still count
 toward the two-export limit until they finish. The new subscription receives
@@ -184,11 +210,19 @@ Disposal stops new export requests. Pending PNG results can still reach an activ
 except for `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom`. Subscribe to
 the corresponding sinks to handle those events.
 
-- `checkOrientation` defaults to `false`. Cropper.js EXIF orientation handling requires
-  `checkOrientation: true` and at least one of `rotatable` or `scalable` to be enabled.
-  If both transforms are `false`, Cropper.js skips EXIF handling on mount and on
-  image replacement via `image$`, even with `checkOrientation: true`.
+- `checkOrientation` defaults to `false`. Set it to `true` to [check JPEG orientation](#jpeg-orientation).
 - `wheelZoomRation` is a deprecated alias for `wheelZoomRatio`. The alias applies when `wheelZoomRatio` is omitted or `undefined`.
+
+### JPEG orientation
+
+With `checkOrientation: true`, the component checks EXIF orientation on the
+initial load and full image replacements if either `rotatable` or `scalable`
+is enabled. An in-place swap with `cropper.replace(url, true)` skips the check.
+
+The component applies only the enabled transforms. Keep both options enabled
+to handle all EXIF orientations. For example, orientation 5 requires a 90°
+rotation and a vertical flip. With `rotatable: false`, only the flip applies.
+With `scalable: false`, only the rotation applies.
 
 ### Preview targets
 
@@ -196,11 +230,18 @@ Set `preview` in `props$` to a CSS selector, an `HTMLElement`, an `HTMLElement[]
 or a `NodeListOf<HTMLElement>`. For example, `preview: ".preview"` uses every
 element with the `preview` class in the source image's document. No target may
 be the source image or one of its ancestors.
+
+A target also cannot be a mounted cropper root, an ancestor of that root, or
+one of its descendants. Roots include the source image, the generated
+`.cropper-container`, and the optional `.cropper-keyboard-control`. If a target
+overlaps another mounted cropper, initialization stops and the `error` callback
+receives `A preview target cannot overlap another mounted cropper.` in
+`event.detail.message`.
 See [preview troubleshooting](troubleshooting.md#why-does-the-cropper-fail-to-appear-when-i-set-preview)
 for an example layout.
 
 Use distinct targets such as `preview: "#avatar-preview"` and
 `preview: "#cover-preview"` to show two crops at once. If several croppers
-share a target, it shows the cropper that attached most recently. Disposing
+share an external target, it shows the cropper that attached most recently. Disposing
 that component reveals the previous cropper's current image. When the last
 cropper detaches, the target regains its original child nodes and inline style.
