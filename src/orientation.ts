@@ -1,11 +1,11 @@
-import { createOrientationScanner, OrientationEntry } from "./jpeg-orientation";
+import { createOrientationScanner, inlineOrientationEntry, OrientationEntry } from "./jpeg-orientation";
 import { correctedJpegUrl } from "./jpeg-url";
 
 const orientationTimeoutMs = 3000;
 const orientationMaxBytes = 8 * 1024 * 1024;
 
 type Transform = { rotate: number; scaleX: number; scaleY: number };
-type OrientationResult =
+export type OrientationResult =
     | { kind: "unavailable" }
     | ({ kind: "unchanged" } & Transform)
     | ({ kind: "corrected"; readonly url: string } & Transform);
@@ -24,8 +24,13 @@ const orientationTransforms: Record<number, [number, number, number]> = {
     8: [-90, 1, 1]
 };
 
+export const inlineOrientation = (bytes: Uint8Array): OrientationResult => {
+    const entry = inlineOrientationEntry(bytes);
+    return entry ? corrected(entry, bytes) : unchanged;
+};
+
 const corrected = (entry: OrientationEntry, bytes: Uint8Array): OrientationResult => {
-    const [rotate, scaleX, scaleY] = orientationTransforms[entry.orientation]!;
+    const [rotate, scaleX, scaleY] = orientationTransforms[entry.orientation] ?? [0, 1, 1];
     let url: string | undefined;
     return {
         kind: "corrected",
