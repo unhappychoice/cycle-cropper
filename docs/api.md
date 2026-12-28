@@ -41,8 +41,15 @@ With keyboard controls enabled, Enter creates a selection if none exists.
 Arrow keys move it by 10 CSS pixels. Shift+Right or Shift+Down increases
 the width or height, respectively, and Shift+Left or Shift+Up decreases it.
 Cropper.js applies the active aspect ratio and crop box limits. Movement and
-resizing respect `cropBoxMovable` and `cropBoxResizable`. The control acts
-only while focused and the current image is ready and enabled.
+resizing respect `cropBoxMovable` and `cropBoxResizable`. Focus **Crop selection**
+and make sure the cropper is ready and enabled.
+
+The control ignores key presses while an [image update](#image-updates) is
+queued, even if `image$` emits the current URL. For a duplicate URL, try again
+after the microtask runs. For a full replacement, wait for `ready`. During an
+in-place swap with `cropper.replace(url, true)`, the cropper stays ready but
+the control ignores keys until the new image loads. Press the key again once
+the new image appears.
 
 ### Image updates
 
