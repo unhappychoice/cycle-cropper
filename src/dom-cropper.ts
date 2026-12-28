@@ -29,6 +29,12 @@ export class DOMCropper extends RuntimeCropper {
         return this.previewHandle?.active ?? emptyPreviews;
     }
 
+    override clear(): this {
+        // Finish hiding the box and removing the modal before a crop listener can recreate it.
+        this.updateGeometry(() => super.clear());
+        return this;
+    }
+
     override enable(): this {
         const wasDisabled = this.disabled;
         super.enable();
