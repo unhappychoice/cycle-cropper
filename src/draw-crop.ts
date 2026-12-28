@@ -9,23 +9,21 @@ export const drawCrop = (
     source: Cropper.CanvasData,
     image: Cropper.ImageData,
     crop: Cropper.Data,
-    cropBoxWidth: number
+    cropBoxWidth: number,
+    output = cropOutputSize(source, crop)
 ): HTMLCanvasElement | undefined => {
     const { image: element, options } = cropper;
     const { x, y, width, height } = crop;
     if (!element || !(width > 0 && height > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
 
-    const aspectRatio = width / height;
-    const outputWidth = Math.min(width, height * aspectRatio);
-    const outputHeight = outputWidth < height * aspectRatio ? width / aspectRatio : height;
+    const { outputWidth, outputHeight, sourceWidth, sourceHeight, normalized } = output;
     const scale = outputWidth / width;
-    const sourceWidth = canvasInteger(source.naturalWidth);
-    // Cropper.js rescales the crop and output when normalization rounds the source width up.
     const outside = x <= -width || y <= -height || x >= source.naturalWidth || y >= source.naturalHeight;
-    if (!outside && sourceWidth !== Math.floor(source.naturalWidth)) return;
+    if (!outside && normalized) return;
     const horizontal = cropAxis(x, width, sourceWidth, scale);
-    const vertical = cropAxis(y, height, canvasInteger(source.naturalHeight), scale);
-    const empty = horizontal.size <= 0 || vertical.size <= 0 || horizontal.drawSize <= 0 || vertical.drawSize <= 0;
+    const vertical = cropAxis(y, height, sourceHeight, scale);
+    const empty =
+        outside || horizontal.size <= 0 || vertical.size <= 0 || horizontal.drawSize <= 0 || vertical.drawSize <= 0;
     if (!empty && !isDirectCrop(source, image)) return;
 
     const canvas = element.ownerDocument.createElement("canvas");
@@ -42,6 +40,21 @@ export const drawCrop = (
         }
     }
     return canvas;
+};
+
+export const cropOutputSize = (source: Cropper.CanvasData, crop: Cropper.Data) => {
+    const sourceWidth = canvasInteger(source.naturalWidth);
+    const sourceHeight = canvasInteger(source.naturalHeight);
+    // Cropper.js fits the rescaled crop aspect ratio into the source canvas when its width rounds up.
+    const normalized = sourceWidth !== Math.floor(source.naturalWidth);
+    const ratio = normalized ? sourceWidth / Math.floor(source.naturalWidth) : 1;
+    const aspectRatio = (crop.width * ratio) / (crop.height * ratio);
+    const width = normalized ? sourceWidth : crop.width;
+    const height = normalized ? sourceHeight : crop.height;
+    const fitWidth = !height || height * aspectRatio > width;
+    const outputWidth = fitWidth ? width : height * aspectRatio;
+    const outputHeight = fitWidth ? width / aspectRatio : height;
+    return { outputWidth, outputHeight, sourceWidth, sourceHeight, normalized };
 };
 
 const drawSelection = (

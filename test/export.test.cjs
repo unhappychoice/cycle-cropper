@@ -539,23 +539,35 @@ for (const [edge, left, top, borderRadius] of [
     });
 }
 
-test("preserves Cropper.js output dimensions when the transformed source width rounds up", async t => {
-    const naturalWidth = 31.9999999999999;
-    const { window, element, export$, results, cropper } = mountExport(t, {
-        props: { viewMode: 0 },
-        imageData: { width: 32, naturalWidth: 32, naturalHeight: 32, aspectRatio: 1, scaleX: naturalWidth / 32 },
-        canvasData: { naturalWidth, naturalHeight: 32, aspectRatio: naturalWidth / 32 },
-        cropBoxData: { left: 31.5, top: 0, width: 16, height: 16 }
+for (const [left, width, height] of [
+    [31.5, 16, 16],
+    [32, 16, 16],
+    [32, 16, 8],
+    [-8, 8, 16]
+]) {
+    test(`matches Cropper.js for ${width} × ${height} crops at x = ${left} when source width rounds up`, async t => {
+        const naturalWidth = 31.9999999999999;
+        const { window, element, export$, results, cropper } = mountExport(t, {
+            props: { viewMode: 0 },
+            imageData: { width: 32, naturalWidth: 32, naturalHeight: 32, aspectRatio: 1, scaleX: naturalWidth / 32 },
+            canvasData: { naturalWidth, naturalHeight: 32, aspectRatio: naturalWidth / 32 },
+            cropBoxData: { left, top: 0, width, height }
+        });
+        const source = createCanvas(32, 32);
+        source.getContext("2d").fillRect(0, 0, 32, 32);
+        const allocations = trackExportCanvases(t, window, element, () => source);
+
+        export$.shamefullySendNext(null);
+        await setImmediate();
+
+        if (left >= naturalWidth || left <= -width) assert.equal(allocations.length, 1);
+        const reference = cropper.getCroppedCanvas();
+        const pixels = await decodePixels(results[0].blob, reference.width, reference.height);
+        const expected = await decodePixels(reference.toBuffer("image/png"), reference.width, reference.height);
+        assert.ok(expected.every(value => value === 0));
+        assert.deepEqual(pixels, expected);
     });
-    trackExportCanvases(t, window, element, () => createCanvas(32, 32));
-
-    export$.shamefullySendNext(null);
-    await setImmediate();
-
-    const reference = cropper.getCroppedCanvas();
-    const pixels = await decodePixels(results[0].blob, reference.width, reference.height);
-    assert.deepEqual(pixels, new Uint8ClampedArray(32 * 32 * 4));
-});
+}
 
 for (const [label, imageChanges] of [
     ["arbitrarily rotated", { rotate: 45 }],
