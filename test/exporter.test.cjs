@@ -37,6 +37,20 @@ test("rejects oversized crops before requesting a fallback canvas", async t => {
     assert.equal(render.mock.callCount(), 0);
 });
 
+test("rejects oversized normalized output before allocating a canvas", async t => {
+    const cropper = makeCropper();
+    // A source height that truncates to zero makes Cropper.js derive output height from width alone.
+    cropper.getCanvasData = () => ({ naturalWidth: 31.9999999999999, naturalHeight: 0.5 });
+    cropper.getData = () => ({ x: 32, y: 0, width: 1, height: 8193 });
+    const createElement = t.mock.fn();
+    cropper.image = { ownerDocument: { createElement } };
+    const render = t.mock.method(cropper, "getCroppedCanvas");
+
+    assert.deepEqual(await resultOf(createExporter()(cropper)), { ok: false, reason: "pixel-budget-exceeded" });
+    assert.equal(createElement.mock.callCount(), 0);
+    assert.equal(render.mock.callCount(), 0);
+});
+
 function makeCropper(toBlob) {
     return {
         getCanvasData: () => ({ naturalWidth: 64, naturalHeight: 64 }),
