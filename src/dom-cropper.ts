@@ -102,14 +102,11 @@ export class DOMCropper extends RuntimeCropper {
     }
 
     prepareReplacement(image: HTMLImageElement, resolvedUrl: string): void {
-        // The view-box src getter can resolve a relative URL against a later document base.
-        this.previewHandle?.setSource(resolvedUrl);
         const { referrerPolicy } = this.element;
         image.referrerPolicy = referrerPolicy;
         this.viewBoxImage.referrerPolicy = referrerPolicy;
-        this.previews.forEach(preview => {
-            preview.getElementsByTagName("img")[0]!.referrerPolicy = referrerPolicy;
-        });
+        // The view-box src getter can resolve a relative URL against a later document base.
+        this.previewHandle?.prepareReplacement(resolvedUrl, referrerPolicy);
     }
 
     build(): void {

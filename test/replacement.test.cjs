@@ -4,6 +4,7 @@ const { finishLoading, loadWithQueuedDuplicate, mountImage, unmountImage } = req
 const { setImmediate, setTimeout } = require("node:timers/promises");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { trackExportCanvases, decodePixels } = require("./export-canvas.cjs");
+const { attachPreviews } = require("../dist/cropper-preview");
 const { JSDOM } = require("jsdom");
 const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
@@ -605,6 +606,50 @@ test("uses the latest cross-origin image in previews after an early same-size re
         [...images].map(image => image.referrerPolicy),
         Array(3).fill("")
     );
+});
+
+test("applies and clears replacement policies before active and restored previews load", t => {
+    const { window, document, element, sinks, currentCropper } = setup(t, undefined, {
+        initialImage: "https://example.test/first.png",
+        preview: ".preview"
+    });
+    t.after(() => sinks.dispose());
+    const active = document.createElement("div");
+    const shared = document.createElement("div");
+    active.className = shared.className = "preview";
+    document.body.append(active, shared);
+    const cropper = currentCropper();
+    finishLoading(cropper, 320, 240);
+
+    const images = [active.firstChild, shared.firstChild];
+    const requests = [];
+    const { set } = Object.getOwnPropertyDescriptor(window.HTMLImageElement.prototype, "src");
+    t.mock.setter(window.HTMLImageElement.prototype, "src", function (url) {
+        if (images.includes(this)) requests.push([this, url, this.referrerPolicy]);
+        set.call(this, url);
+    });
+
+    for (const [file, policy] of [
+        ["second.png", "no-referrer"],
+        ["third.png", ""]
+    ]) {
+        const visible = document.createElement("img");
+        visible.referrerPolicy = "origin";
+        visible.src = "https://example.test/visible.png";
+        const handle = attachPreviews([shared], { viewBoxImage: visible, preview() {} }, () => visible);
+        const url = `https://example.test/${file}`;
+        element.referrerPolicy = policy;
+        cropper.replace(url, true);
+        assert.deepEqual(requests.splice(0), [[images[0], url, policy]]);
+        assert.equal(shared.firstChild, visible);
+        assert.equal(visible.referrerPolicy, "origin");
+        assert.equal(visible.src, "https://example.test/visible.png");
+
+        cropper.viewBoxImage.referrerPolicy = "origin";
+        handle.release();
+        assert.equal(shared.firstChild, images[1]);
+        assert.deepEqual(requests.splice(0), [[images[1], url, policy]]);
+    }
 });
 
 function setupPixelExport(t, aspectRatio$) {
