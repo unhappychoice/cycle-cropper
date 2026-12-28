@@ -17,24 +17,30 @@ shows the complete setup.
 
 ## Why does the cropper fail to appear when I set `preview`?
 
-Check the `error` callback in `props$`. Both of these configuration errors
+Check the `error` callback in `props$`. Any of these configuration errors can
 stop the cropper from building, so `ready` never fires for that load.
 
 - A `SyntaxError` in `event.detail` means the preview selector is invalid.
   Check it with `document.querySelectorAll()`.
 - `A preview target cannot contain the cropper source element.` means at
-  least one target is the source image or one of its ancestors. Check every
-  match, since a single invalid target prevents all previews from attaching.
+  least one target is the source image or one of its ancestors.
+- `A preview target cannot overlap another mounted cropper.` means a target
+  is, contains, or sits inside a mounted cropper's source image, generated UI,
+  or keyboard control. For example, `preview: ".cropper-keyboard-control"`
+  selects a sibling's control when that sibling has keyboard support enabled.
 
-For example, if your DOM driver mounts at `#app`, put a dedicated preview
-beside it and set `preview: "#preview"` in your mount options.
+Check every match. One invalid target prevents all previews from attaching.
+If your DOM driver mounts at `#app`, put a preview container beside it and
+set `preview: "#preview"` in your mount options.
 
 ```html
 <div id="app"></div>
 <div id="preview" style="width: 100px; height: 100px; overflow: hidden"></div>
 ```
 
-Remount the component with the corrected options.
+Remount the component with the corrected options. Multiple croppers can
+[share this external container](api.md#preview-targets). It shows the crop
+from the most recently attached cropper.
 
 ## Why did changing `props$` have no visible effect?
 
