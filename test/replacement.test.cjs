@@ -2232,6 +2232,35 @@ test("allows zoom$ listeners to cancel zoom synchronously while requesting a rep
     assert.equal(cropper.image.getAttribute("src"), "second.png");
 });
 
+test("a crop recreated synchronously by a crop$ listener during clear stays visible and draggable", async t => {
+    const { window, document, element, image$, sinks, currentCropper } = setup(t, undefined, { autoCrop: true });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    await loadSizedImage(window, element, image$, cropper);
+    const initial = cropper.getCropBoxData();
+    sinks.crop$.addListener({
+        next(event) {
+            if (event.detail.width === 0) cropper.crop();
+        }
+    });
+
+    assert.equal(cropper.clear(), cropper);
+    assert.deepEqual(cropper.getCropBoxData(), initial);
+    assert.equal(cropper.cropBox.classList.contains("cropper-hidden"), false);
+    assert.equal(cropper.dragBox.classList.contains("cropper-modal"), true);
+    const { left, top, width, height } = initial;
+    const { style } = cropper.cropBox;
+    assert.equal(style.width, `${width}px`);
+    assert.equal(style.height, `${height}px`);
+    assert.equal(style.transform, `translateX(${left}px) translateY(${top}px)`);
+
+    const pointer = touchPointer(window);
+    pointer(cropper.face, "pointerdown", 1, 50);
+    pointer(document, "pointermove", 1, 60);
+    pointer(document, "pointerup", 1, 60);
+    assert.deepEqual(cropper.getCropBoxData(), { ...initial, left: left + 10 });
+});
+
 test("exports only a positive crop and rejects saves before selection and after clear", async t => {
     const export$ = Stream.never();
     const { window, element, image$, sinks, currentCropper } = setup(t, export$);
@@ -2262,6 +2291,8 @@ test("exports only a positive crop and rejects saves before selection and after 
     cropper.setCropBoxData({ width: 80, height: 60 });
     export$.shamefullySendNext(null);
     cropper.clear();
+    assert.equal(cropper.cropBox.classList.contains("cropper-hidden"), true);
+    assert.equal(cropper.dragBox.classList.contains("cropper-modal"), false);
     export$.shamefullySendNext(null);
     await setImmediate();
 
