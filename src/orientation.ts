@@ -69,7 +69,7 @@ const readOrientation = async (
     options: Pick<RequestInit, "credentials" | "referrerPolicy">,
     signal: AbortSignal
 ): Promise<OrientationResult> => {
-    const response = await fetch(url, { ...options, signal });
+    const response = await fetch(url, { ...options, signal, redirect: "error" });
     if (!response.ok) return unavailable;
     const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
     if (!response.body || (!url.startsWith("blob:") && mediaType !== "image/jpeg")) return unavailable;
