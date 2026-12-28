@@ -155,9 +155,11 @@ image needs EXIF orientation handling.
 With EXIF handling enabled, mounting or fully replacing a remote image first
 requires loading the original URL under the Content Security Policy `img-src`
 directive. The component then fetches the image for EXIF metadata in a separate
-request governed by `connect-src` and CORS. If the metadata requires an
-orientation change, Cropper.js renders a corrected `data:` URL, which also
-requires `img-src` to allow `data:`.
+request governed by `connect-src` and CORS. If the metadata request encounters
+a redirect, the component skips EXIF correction and displays the original image
+without following the redirect. If a direct response requires an orientation
+change, Cropper.js renders a corrected `data:` URL, which also requires
+`img-src` to allow `data:`.
 
 If a remote JPEG appears without the expected rotation, check the metadata
 request in your browser's Network panel. It must return a successful response
@@ -205,8 +207,9 @@ elements. During an initial load or a full replacement, the component applies
 only the latest selection when the cropper becomes ready.
 
 When `cropper.replace(url, true)` swaps same-size images in place, the cropper
-stays ready. While enabled, it applies each ratio change immediately, so an
-active crop can emit `crop$` updates while the previous image is still visible.
+stays ready. Changing the ratio can trigger `crop$` updates while the previous
+image is still visible. See [when aspect ratio changes take effect](docs/api.md#when-aspect-ratio-changes-take-effect)
+for changes requested by event listeners or while the cropper is disabled.
 
 ### Export a PNG on demand
 

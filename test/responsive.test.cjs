@@ -76,6 +76,29 @@ for (const angle of [0, 30]) {
     });
 }
 
+function exportFirstCrop(sinks, export$) {
+    const results = [];
+    sinks.exportResult$.addListener({ next: result => results.push(result) });
+    const crops = [];
+    sinks.crop$.addListener({
+        next: ({ detail }) => {
+            crops.push(detail);
+            if (crops.length === 1) export$.shamefullySendNext(null);
+        }
+    });
+
+    return { crops, results };
+}
+
+async function exportedPNG(results) {
+    await setImmediate();
+    assert.equal(results.length, 1);
+    assert.equal(results[0].ok, true);
+    const { blob } = results[0];
+    assert.equal(blob.type, "image/png");
+    return blob;
+}
+
 test("exports the restored selection from the first crop after a proportional resize", async t => {
     const size = { width: 320, height: 240 };
     const mounted = mountCropper(t, size, { autoCropArea: 0.8 });
@@ -105,25 +128,13 @@ async function verifyResizeExport(t, size, { window, cropper, sinks, export$, re
     const source = createCanvas(320, 240);
     source.getContext("2d").fillRect(x, y, width, height);
     trackExportCanvases(t, window, cropper.image, () => source);
-    const results = [];
-    sinks.exportResult$.addListener({ next: result => results.push(result) });
-    const crops = [];
-    sinks.crop$.addListener({
-        next: ({ detail }) => {
-            crops.push(detail);
-            if (crops.length === 1) export$.shamefullySendNext(null);
-        }
-    });
+    const { crops, results } = exportFirstCrop(sinks, export$);
 
     Object.assign(size, { width: 640, height: 480 });
     resize();
     assert.deepEqual(crops, [selection]);
     assert.deepEqual(cropper.getData(), selection);
-    await setImmediate();
-    assert.equal(results.length, 1);
-    assert.equal(results[0].ok, true);
-    const { blob } = results[0];
-    assert.equal(blob.type, "image/png");
+    const blob = await exportedPNG(results);
     assert.deepEqual(
         await decodePixels(blob, width, height),
         source.getContext("2d").getImageData(x, y, width, height).data
@@ -157,6 +168,43 @@ test("publishes the automatic crop on resize when restoration is disabled", t =>
     resize();
     assert.deepEqual(crops, [automatic]);
 });
+
+for (const [scenario, scale, angle, recover] of [
+    ["scaling with restore disabled", 2, 0, false],
+    ["rotation with restore disabled", 1, 30, false],
+    ["recovering from zero width", 2, 30, true]
+]) {
+    test(`exports the first automatic crop on resize after ${scenario}`, async t => {
+        const size = { width: 320, height: 240 };
+        const { window, cropper, sinks, export$, resize } = mountCropper(t, size, {
+            restore: recover,
+            minContainerWidth: 0,
+            autoCropArea: 0.8
+        });
+        cropper.scale(scale).rotate(angle);
+        const { naturalWidth, naturalHeight } = cropper.getCanvasData();
+        const automatic = cropper.getData();
+        cropper.setCropBoxData({ left: 40, top: 60, width: 80, height: 80 });
+        if (recover) {
+            size.width = 0;
+            resize();
+        }
+
+        const source = createCanvas(320, 240);
+        source.getContext("2d").fillRect(150, 110, 20, 20);
+        trackExportCanvases(t, window, cropper.image, () => source);
+        const { crops, results } = exportFirstCrop(sinks, export$);
+        Object.assign(size, { width: 640, height: 480 });
+        resize();
+
+        assert.equal(cropper.getCanvasData().naturalWidth, naturalWidth);
+        assert.equal(cropper.getCanvasData().naturalHeight, naturalHeight);
+        assert.deepEqual(crops, [automatic]);
+        const { width, height } = crops[0];
+        const pixels = await decodePixels(await exportedPNG(results), width, height);
+        assert.equal(pixels[((height / 2) * width + width / 2) * 4 + 3], 255);
+    });
+}
 
 for (const restore of [true, false]) {
     test(`measures each dimension once per resize with restore: ${restore}`, t => {
