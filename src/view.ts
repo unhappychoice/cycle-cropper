@@ -1,13 +1,46 @@
 import { div, img, p, VNode } from "@cycle/dom";
-import Stream, { Subscription } from "xstream";
+import Stream from "xstream";
 import { cropperRoots } from "./cropper-preview";
 import type { State } from "./model";
 import type { CropperOptions } from "./options";
 
+export const keyboardHooks = (
+    handleCropKey: (event: KeyboardEvent) => void,
+    state$: Stream<State>,
+    isDisposed: () => boolean
+) => {
+    let release: (() => void) | undefined;
+    const handleKey = (event: KeyboardEvent) => {
+        const control = event.currentTarget as HTMLElement;
+        const root = control.getRootNode();
+        if (event.target === control && "activeElement" in root && root.activeElement === control) handleCropKey(event);
+    };
+    const destroy = () => {
+        release?.();
+        release = undefined;
+    };
+    const insert = ({ elm }: VNode) => {
+        if (isDisposed()) return;
+        const control = elm as HTMLElement;
+        const instructions = control.firstElementChild!;
+        cropperRoots.add(control);
+        control.addEventListener("keydown", handleKey);
+        const subscription = state$.subscribe({
+            next: ({ cropper }) => (instructions.textContent = instructionText(cropper?.options))
+        });
+        release = () => {
+            subscription.unsubscribe();
+            control.removeEventListener("keydown", handleKey);
+            cropperRoots.delete(control);
+        };
+    };
+    return { insert, destroy };
+};
+
 export const view = (
     imageSelector: string,
     onImageElement: (element: HTMLImageElement | undefined) => void,
-    keyboard?: { handleCropKey: (event: KeyboardEvent) => void; state$: Stream<State> }
+    keyboard?: ReturnType<typeof keyboardHooks>
 ): Stream<VNode> => {
     const image = div(".cropper-container", { key: imageSelector }, [
         img(imageSelector, {
@@ -20,12 +53,6 @@ export const view = (
     if (!keyboard) return Stream.of(image);
 
     const instructionsId = `${imageSelector.slice(1)}-keyboard-instructions`;
-    const handleKey = (event: KeyboardEvent) => {
-        const control = event.currentTarget as HTMLElement;
-        const root = control.getRootNode();
-        if (event.target === control && "activeElement" in root && root.activeElement === control)
-            keyboard.handleCropKey(event);
-    };
     return Stream.of(
         div(".cropper-with-keyboard", { key: imageSelector }, [
             div(
@@ -37,38 +64,13 @@ export const view = (
                         "aria-label": "Crop selection",
                         "aria-describedby": instructionsId
                     },
-                    hook: {
-                        insert: (vnode: VNode) => {
-                            const control = vnode.elm as HTMLElement;
-                            cropperRoots.add(control);
-                            control.addEventListener("keydown", handleKey);
-                        },
-                        destroy: (vnode: VNode) => {
-                            const control = vnode.elm as HTMLElement;
-                            cropperRoots.delete(control);
-                            control.removeEventListener("keydown", handleKey);
-                        }
-                    }
+                    hook: keyboard
                 },
-                [instructions(instructionsId, keyboard.state$)]
+                [p(`#${instructionsId}`)]
             ),
             image
         ])
     );
-};
-
-const instructions = (id: string, state$: Stream<State>): VNode => {
-    let subscription: Subscription;
-    return p(`#${id}`, {
-        hook: {
-            insert: ({ elm }: VNode) => {
-                subscription = state$.subscribe({
-                    next: ({ cropper }) => ((elm as HTMLElement).textContent = instructionText(cropper?.options))
-                });
-            },
-            destroy: () => subscription.unsubscribe()
-        }
-    });
 };
 
 const instructionText = (options?: CropperOptions): string =>
