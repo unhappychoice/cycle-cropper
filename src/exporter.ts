@@ -1,7 +1,7 @@
 import Stream from "xstream";
 import { isReplacementReady } from "./cropper";
 import type { CropperRuntime } from "./cropper-runtime";
-import { drawCrop } from "./draw-crop";
+import { cropOutputSize, drawCrop } from "./draw-crop";
 import type { ExportResult } from "./interfaces";
 
 const MAX_PENDING_EXPORTS = 2;
@@ -46,15 +46,17 @@ const encodeCrop = (cropper: CropperRuntime | undefined, finish: (result: Export
     }
     const image = cropper.getImageData();
     const crop = cropper.getData();
+    const output = cropOutputSize(source, crop);
     if (
         !fitsPixelBudget(image.naturalWidth, image.naturalHeight) ||
         !fitsPixelBudget(source.naturalWidth, source.naturalHeight) ||
-        !fitsPixelBudget(crop.width, crop.height)
+        !fitsPixelBudget(crop.width, crop.height) ||
+        !fitsPixelBudget(output.outputWidth, output.outputHeight)
     ) {
         finish({ ok: false, reason: "pixel-budget-exceeded" });
         return;
     }
-    const canvas = drawCrop(cropper, source, image, crop, width) ?? cropper.getCroppedCanvas();
+    const canvas = drawCrop(cropper, source, image, crop, width, output) ?? cropper.getCroppedCanvas();
     if (!canvas) {
         finish({ ok: false, reason: "not-ready" });
         return;

@@ -9,8 +9,12 @@ export const applyRoundedMask = (
     scale: number
 ): void => {
     const [horizontal = "", vertical] = String(borderRadius).trim().split("/");
-    const [tlX, trX, brX, blX] = parseRadii(horizontal, width, scale);
-    const [tlY, trY, brY, blY] = parseRadii(vertical || horizontal, height, scale);
+    const radiiX = parseRadii(horizontal, width, scale);
+    const radiiY = parseRadii(vertical || horizontal, height, scale);
+    if (Number.isInteger(width) && Number.isInteger(height) && radiiX.every(isZero) && radiiY.every(isZero)) return;
+
+    const [tlX, trX, brX, blX] = radiiX;
+    const [tlY, trY, brY, blY] = radiiY;
     const fit = Math.min(
         1,
         width / (tlX + trX || 1),
@@ -29,6 +33,8 @@ export const applyRoundedMask = (
     context.fillStyle = "#000";
     context.fill();
 };
+
+const isZero = (radius: number): boolean => radius === 0;
 
 const parseRadii = (value: string, size: number, scale: number): CornerRadii => {
     const [topLeft = 0, topRight = topLeft, bottomRight = topLeft, bottomLeft = topRight] = value
