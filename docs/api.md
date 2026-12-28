@@ -88,8 +88,9 @@ On initial loads and full replacements via `image$` or `cropper.replace(url)`,
 value before reading canvas properties, or wait for the `ready` callback in
 `props$` before requesting the canvas.
 
-During an initial load or a full replacement, the component queues only the
-latest `aspectRatio$` selection and applies it to the first crop when ready.
+During an initial load or a full replacement, the component uses the latest
+`aspectRatio$` selection to render the image. With `autoCrop: true`, the first
+`crop$` event already reflects that ratio and arrives before the `ready` callback.
 
 When the cropper is ready and has an image clone, `cropper.replace(url, true)`
 swaps same-size images in place. Cropper.js stays ready, so a non-null canvas
@@ -97,9 +98,9 @@ can still show the previous image while the new one loads. The earlier `ready`
 callback applies to the previous image and does not fire again when the swap
 finishes. Use `cropper.replace(url)` for a fresh `ready` callback.
 
-During an in-place swap, an enabled cropper applies each `aspectRatio$` change
-immediately. With an active crop, `crop$` can emit intermediate updates before
-the new image appears. The last selected ratio remains in effect after the swap.
+During an in-place swap, `aspectRatio$` changes can still trigger `crop$` events
+before the new image appears. The last selected ratio remains in effect after
+the swap.
 
 If you only need a PNG, request it through `export$`. While the swap is pending,
 `exportResult$` reports `{ ok: false, reason: "not-ready" }` so you can retry.
@@ -117,6 +118,18 @@ example with `cropper.getImageData().naturalWidth?.toFixed()`.
 Before and after image loading, it omits `rotate` when `rotatable: false` and
 omits `scaleX` and `scaleY` when `scalable: false`. Passing `true` rounds the
 coordinates and dimensions.
+
+### When aspect ratio changes take effect
+
+A ready, enabled cropper normally applies a new `aspectRatio$` value immediately.
+Repeating the current ratio preserves the selection. Two cases defer changes:
+
+- If a crop or zoom listener emits a ratio, the component waits until all
+  listeners have received the current event. For example, if the first
+  `crop$` listener requests a square crop, the next listener can still read
+  the original rectangle with `getData()` during that event.
+- If you call `disable()` on a ready cropper, it keeps only the latest ratio
+  emitted while disabled and applies it when you call `enable()`.
 
 ### Applying transforms when an image loads
 
