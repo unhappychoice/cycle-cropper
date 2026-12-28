@@ -7,9 +7,21 @@ export interface OrientationEntry {
 const exifSignature = [0x45, 0x78, 0x69, 0x66];
 const tiffOffset = 6;
 
+// Cropper.js searches inline JPEGs byte by byte and ignores the declared APP1 length.
+export const inlineOrientationEntry = (bytes: Uint8Array): OrientationEntry | undefined => {
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return undefined;
+    let marker = bytes.indexOf(0xff, 2);
+    while (marker !== -1 && bytes[marker + 1] !== 0xe1) marker = bytes.indexOf(0xff, marker + 1);
+    if (marker === -1 || !exifSignature.every((byte, i) => bytes[marker + 4 + i] === byte)) return undefined;
+
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const word: ReadWord = (index, littleEndian) => view.getUint16(index, littleEndian);
+    return createExifScanner(0xffff)(word, marker + 4 + tiffOffset, bytes.length, bytes.length) || undefined;
+};
+
 export const createOrientationScanner = () => {
     let offset = 0;
-    const scanExif = createExifScanner();
+    const scanExif = createExifScanner(8);
 
     // Resume at the first incomplete marker before appending the incoming chunk.
     return (prefix: Uint8Array, chunk: Uint8Array): OrientationEntry | false | undefined => {
@@ -59,7 +71,7 @@ export const createOrientationScanner = () => {
 
 type ReadWord = (index: number, littleEndian?: boolean) => number;
 
-const createExifScanner = () => {
+const createExifScanner = (maxOrientation: number) => {
     let index = 0;
 
     return (word: ReadWord, tiff: number, end: number, size: number): OrientationEntry | false | undefined => {
@@ -88,7 +100,7 @@ const createExifScanner = () => {
             if (offset + 2 > end) return false;
             if (offset + 2 > size) return undefined;
             const orientation = word(offset, littleEndian);
-            if (orientation < 2 || orientation > 8) return false;
+            if (orientation < 2 || orientation > maxOrientation) return false;
             // A truncated APP1 must never trigger correction.
             if (size < end) return undefined;
             return { offset, littleEndian, orientation };

@@ -2881,8 +2881,23 @@ function mockBase64Decoder(
     return Uint8Array.fromBase64;
 }
 
+function mockBase64Encoder(t) {
+    const original = Object.getOwnPropertyDescriptor(Uint8Array.prototype, "toBase64");
+    t.after(() => {
+        if (original) Object.defineProperty(Uint8Array.prototype, "toBase64", original);
+        else delete Uint8Array.prototype.toBase64;
+    });
+    Uint8Array.prototype.toBase64 = t.mock.fn(
+        Uint8Array.prototype.toBase64 ??
+            function () {
+                return Buffer.from(this).toString("base64");
+            }
+    );
+    return Uint8Array.prototype.toBase64;
+}
+
 for (const padding of ["=", "=="]) {
-    test(`passes the native buffer directly to Cropper and matches fallback orientation with ${padding} padding`, t => {
+    test(`matches native and fallback inline JPEG corrections on mount and replacement with ${padding} padding`, t => {
         const jpeg = createCanvas(4, 3).toBuffer("image/jpeg");
         const exif = Buffer.from("ffe100224578696600004d4d002a00000008000101120003000000010007000000000000", "hex");
         const length = 4 + ((6 - padding.length - ((jpeg.length + exif.length + 4) % 3)) % 3);
@@ -2892,6 +2907,8 @@ for (const padding of ["=", "=="]) {
         assert.equal(payload.match(/=+$/)[0], padding);
         const initialImage = "data:image/jpeg;base64," + payload;
         const decode = mockBase64Decoder(t);
+        const encode = mockBase64Encoder(t);
+        const btoa = t.mock.method(globalThis, "btoa");
         const atob = t.mock.method(globalThis, "atob");
         const { currentCropper, sinks } = setup(t, undefined, { initialImage, checkOrientation: true });
         t.after(sinks.dispose);
@@ -2899,11 +2916,23 @@ for (const padding of ["=", "=="]) {
         const { imageData, url } = cropper;
         assert.deepEqual(imageData, { rotate: 90, scaleX: -1, scaleY: 1 });
         assert.notEqual(url, initialImage);
+        assert.equal(encode.mock.callCount(), 1);
         const read = t.mock.method(cropper, "read");
         cropper.replace(initialImage);
         assert.equal(atob.mock.callCount(), 0);
         assert.equal(decode.mock.callCount(), 2);
         assert.equal(read.mock.calls[0].arguments[0], decode.mock.calls[1].result.buffer);
+
+        assert.equal(encode.mock.callCount(), 2);
+        assert.equal(btoa.mock.callCount(), 0);
+        assert.deepEqual(cropper.imageData, imageData);
+        assert.equal(cropper.url, url);
+
+        Uint8Array.prototype.toBase64 = undefined;
+        cropper.replace(initialImage);
+        assert.equal(btoa.mock.callCount(), 1);
+        assert.deepEqual(cropper.imageData, imageData);
+        assert.equal(cropper.url, url);
 
         Uint8Array.fromBase64 = undefined;
         cropper.replace(initialImage);
@@ -2912,6 +2941,44 @@ for (const padding of ["=", "=="]) {
         assert.equal(cropper.url, url);
     });
 }
+
+test("matches Cropper for an embedded APP1 marker with an unknown inline orientation", t => {
+    // Cropper resets values above 8 but applies no transform, even inside a comment.
+    const jpeg = Buffer.from(
+        "ffd8fffe0026ffe1002245786966000049492a0008000000010012010300010000000900000000000000ffd9",
+        "hex"
+    );
+    const initialImage = "data:image/jpeg;base64," + jpeg.toString("base64");
+    const encode = mockBase64Encoder(t);
+    const { currentCropper, sinks } = setup(t, undefined, { initialImage, checkOrientation: true });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    const { url, imageData } = cropper;
+    assert.equal(encode.mock.callCount(), 1);
+    assert.notEqual(url, initialImage);
+    assert.deepEqual(imageData, { rotate: 0, scaleX: 1, scaleY: 1 });
+
+    Uint8Array.prototype.toBase64 = undefined;
+    cropper.replace(initialImage);
+    assert.equal(cropper.url, url);
+    assert.deepEqual(cropper.imageData, imageData);
+});
+
+test("preserves inline URLs for upright and truncated EXIF data without encoding", t => {
+    const jpeg = Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000ffd9", "hex");
+    const inline = bytes => "data:image/jpeg;base64, " + bytes.toString("base64");
+    const initialImage = inline(jpeg);
+    mockBase64Decoder(t);
+    const encode = mockBase64Encoder(t);
+    const { currentCropper, sinks } = setup(t, undefined, { initialImage, checkOrientation: true });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    assert.equal(cropper.url, initialImage);
+    const truncated = inline(jpeg.subarray(0, 31));
+    cropper.replace(truncated);
+    assert.equal(cropper.url, truncated);
+    assert.equal(encode.mock.callCount(), 0);
+});
 
 test("skips inline JPEGs above the EXIF limit on mount and replacement", async t => {
     const { window, document, CropperComponent } = setupDOM(t);

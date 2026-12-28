@@ -4,7 +4,7 @@ import { cancelSizing, DOMCropper, reportCropperError } from "./dom-cropper";
 import type { CropperInstance as PublicCropperInstance } from "./interfaces";
 import type { CropperOptions } from "./options";
 import { decodeInlineJpeg, exceedsInlineJpegLimit } from "./jpeg-url";
-import { requestOrientation } from "./orientation";
+import { inlineOrientation, OrientationResult, requestOrientation } from "./orientation";
 
 type CropperElement = HTMLImageElement & { cropper?: CropperRuntime };
 
@@ -299,6 +299,12 @@ class ImageCropper extends DOMCropper {
         original.src = resolvedUrl;
     }
 
+    override read(buffer: ArrayBuffer): void {
+        const bytes = new Uint8Array(buffer);
+        if (!("toBase64" in bytes) || typeof bytes.toBase64 !== "function") return super.read(buffer);
+        this.applyOrientation(inlineOrientation(bytes), this.imageData!);
+    }
+
     override uncreate(): void {
         this.cancelOriginalLoad();
         if (this.cancelOrientation) {
@@ -338,13 +344,7 @@ class ImageCropper extends DOMCropper {
                 this.cancelOrientation = undefined;
                 this.reloading = false;
                 try {
-                    if (result.kind === "corrected") this.url = result.url;
-                    if (result.kind !== "unavailable") {
-                        const { rotate, scaleX, scaleY } = result;
-                        if (options.rotatable) imageData.rotate = rotate;
-                        if (options.scalable) Object.assign(imageData, { scaleX, scaleY });
-                    }
-                    this.clone();
+                    this.applyOrientation(result, imageData);
                 } catch (error) {
                     this.uncreate();
                     reportCropperError(element, options, error);
@@ -352,6 +352,17 @@ class ImageCropper extends DOMCropper {
             }
         );
         this.reloading = true;
+    }
+
+    private applyOrientation(result: OrientationResult, imageData: Partial<Cropper.ImageData>): void {
+        const { options } = this;
+        if (result.kind === "corrected") this.url = result.url;
+        if (result.kind !== "unavailable") {
+            const { rotate, scaleX, scaleY } = result;
+            if (options.rotatable) imageData.rotate = rotate;
+            if (options.scalable) Object.assign(imageData, { scaleX, scaleY });
+        }
+        this.clone();
     }
 
     private cancelOriginalLoad(): void {
