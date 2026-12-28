@@ -41,6 +41,7 @@ export interface CropperRuntime extends Cropper {
     cropBoxDragStartAction: string;
 
     load(url: string): void;
+    read(buffer: ArrayBuffer): void;
     clone(): void;
     start(): void;
     stop(): void;

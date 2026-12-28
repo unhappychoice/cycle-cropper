@@ -4,6 +4,7 @@ const { finishLoading, loadWithQueuedDuplicate, mountImage, unmountImage } = req
 const { setImmediate, setTimeout } = require("node:timers/promises");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { trackExportCanvases, decodePixels } = require("./export-canvas.cjs");
+const { attachPreviews } = require("../dist/cropper-preview");
 const { JSDOM } = require("jsdom");
 const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
@@ -213,7 +214,10 @@ for (const target of ["selector", "element", "source ancestor"]) {
 
         assert.equal(error.mock.callCount(), 1);
         assert.equal(error.mock.calls[0].this, sibling);
-        assert.match(error.mock.calls[0].arguments[0].detail.message, /preview target/i);
+        assert.equal(
+            error.mock.calls[0].arguments[0].detail.message,
+            "A preview target cannot overlap another mounted cropper."
+        );
         assert.equal(sibling.cropper.ready, false);
         assert.equal(independent.textContent, "Original");
         assert.equal(independent.cropperPreview, undefined);
@@ -358,6 +362,41 @@ test("disabling from cropMove$ cancels the current move and allows a fresh drag"
     assert.deepEqual(uncaught, []);
 });
 
+test("disabling from zoom$ cancels a pinch and allows movement, zoom and PNG export after enabling", async t => {
+    const export$ = Stream.never();
+    const { window, sinks, currentCropper } = setup(t, export$, { initialImage: "first.png", autoCrop: true });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    trackExportCanvases(t, window, cropper.image, () => createCanvas(320, 240));
+    finishLoading(cropper, 320, 240);
+    const before = cropper.getCanvasData();
+    const touch = (type, distance) =>
+        new window.TouchEvent(type, {
+            cancelable: true,
+            changedTouches: [50, 50 + distance].map((pageX, identifier) => ({ identifier, pageX, pageY: 70 }))
+        });
+    sinks.zoom$.take(1).addListener({ next: () => cropper.disable() });
+
+    cropper.cropStart(touch("touchstart", 100));
+    cropper.cropMove(touch("touchmove", 120));
+    assert.equal(cropper.disabled, true);
+    assert.deepEqual(cropper.getCanvasData(), before);
+
+    cropper.enable();
+    cropper.move(10, 5);
+    assert.equal(cropper.getCanvasData().left, before.left + 10);
+    assert.equal(cropper.getCanvasData().top, before.top + 5);
+    cropper.zoom(0.2);
+    assert.ok(cropper.getCanvasData().width > before.width);
+
+    const result = new Promise(next => sinks.exportResult$.take(1).addListener({ next }));
+    export$.shamefullySendNext(null);
+    const { blob } = await result;
+    assert.equal(blob.type, "image/png");
+    const png = await loadImage(Buffer.from(await blob.arrayBuffer()));
+    assert.ok(png.width > 0 && png.height > 0);
+});
+
 test("disabling removes the temporary modal overlay before a crop is drawn", t => {
     const { window, sinks, currentCropper } = setup(t, undefined, { initialImage: "first.png" });
     t.after(sinks.dispose);
@@ -499,6 +538,49 @@ test("zooms to an absolute ratio and keeps the supplied pivot fixed", async t =>
     assert.equal(zoomed.top, top);
 });
 
+for (const pivot of [undefined, { x: 160, y: 120 }]) {
+    test(`preserves the selected PNG after zero zoom with ${pivot ? "a center pivot" : "zoomAroundCenter"}`, async t => {
+        const export$ = Stream.never();
+        const { window, element, image$, sinks, currentCropper } = setup(t, export$, {
+            viewMode: 0,
+            zoomAroundCenter: !pivot
+        });
+        t.after(() => sinks.dispose());
+        const cropper = currentCropper();
+        await loadSizedImage(window, element, image$, cropper);
+        const selection = { x: 20, y: 30, width: 40, height: 50 };
+        cropper.crop().setData(selection);
+        const source = createCanvas(320, 240);
+        const context = source.getContext("2d");
+        context.fillStyle = "#00ff00";
+        context.fillRect(20, 30, 40, 50);
+        trackExportCanvases(t, window, cropper.image, () => source);
+
+        assert.equal(cropper.zoomTo(0, pivot).zoomTo(1, pivot), cropper);
+        const { left, top, width, height } = cropper.getCanvasData();
+        assert.deepEqual([left, top, width, height], [0, 0, 320, 240]);
+        const data = cropper.getData();
+        assert.deepEqual({ x: data.x, y: data.y, width: data.width, height: data.height }, selection);
+
+        const results = [];
+        sinks.exportResult$.addListener({ next: result => results.push(result) });
+        export$.shamefullySendNext(null);
+        await setImmediate();
+        await assertGreenCrop(results[0]);
+    });
+}
+
+test("positive zoom respects minimum canvas dimensions", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t, undefined, { minCanvasWidth: 160 });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    await loadSizedImage(window, element, image$, cropper);
+
+    cropper.zoomTo(0.25);
+    const { width, height } = cropper.getCanvasData();
+    assert.deepEqual([width, height], [160, 120]);
+});
+
 test("ignores canvas updates before readiness and applies them after loading", async t => {
     const { document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
@@ -528,6 +610,26 @@ test("ignores canvas updates before readiness and applies them after loading", a
     assert.deepEqual({ left, width, height }, { left: 10, width: 240, height: 180 });
 });
 
+for (const [port, crossOrigin] of [
+    [8443, null],
+    [9443, "anonymous"]
+]) {
+    test(`checks the IPv6 image origin when cloning from port ${port}`, t => {
+        const url = `https://[::1]:${port}/photo.jpg?signature=abc`;
+        t.mock.method(Date, "now", () => 123456789);
+        const { sinks, currentCropper } = setup(t, undefined, {
+            documentUrl: "https://[::1]:8443/editor",
+            initialImage: url,
+            checkCrossOrigin: true
+        });
+        t.after(() => sinks.dispose());
+
+        const { image } = currentCropper();
+        assert.equal(image.src, crossOrigin ? `${url}&timestamp=123456789` : url);
+        assert.equal(image.crossOrigin, crossOrigin);
+    });
+}
+
 for (const [checkCrossOrigin, crossOrigin, expected] of [
     [true, null, "anonymous"],
     [true, "use-credentials", "use-credentials"],
@@ -552,14 +654,13 @@ for (const [checkCrossOrigin, crossOrigin, expected] of [
         t.after(() => sinks.dispose());
         mountImage(sinks, element);
         const { cropper } = element;
-        finishLoading(cropper, 320, 240);
-        const initial = cropper.sizingImage;
+        const initial = finishLoading(cropper, 320, 240);
         assert.equal(modes.get(initial), expected);
 
         cropper.replace("https://images.test/replacement.png");
-        finishLoading(cropper, 640, 480);
-        assert.notEqual(cropper.sizingImage, initial);
-        assert.equal(modes.get(cropper.sizingImage), expected);
+        const replacement = finishLoading(cropper, 640, 480);
+        assert.notEqual(replacement, initial);
+        assert.equal(modes.get(replacement), expected);
     });
 }
 
@@ -606,6 +707,50 @@ test("uses the latest cross-origin image in previews after an early same-size re
         [...images].map(image => image.referrerPolicy),
         Array(3).fill("")
     );
+});
+
+test("applies and clears replacement policies before active and restored previews load", t => {
+    const { window, document, element, sinks, currentCropper } = setup(t, undefined, {
+        initialImage: "https://example.test/first.png",
+        preview: ".preview"
+    });
+    t.after(() => sinks.dispose());
+    const active = document.createElement("div");
+    const shared = document.createElement("div");
+    active.className = shared.className = "preview";
+    document.body.append(active, shared);
+    const cropper = currentCropper();
+    finishLoading(cropper, 320, 240);
+
+    const images = [active.firstChild, shared.firstChild];
+    const requests = [];
+    const { set } = Object.getOwnPropertyDescriptor(window.HTMLImageElement.prototype, "src");
+    t.mock.setter(window.HTMLImageElement.prototype, "src", function (url) {
+        if (images.includes(this)) requests.push([this, url, this.referrerPolicy]);
+        set.call(this, url);
+    });
+
+    for (const [file, policy] of [
+        ["second.png", "no-referrer"],
+        ["third.png", ""]
+    ]) {
+        const visible = document.createElement("img");
+        visible.referrerPolicy = "origin";
+        visible.src = "https://example.test/visible.png";
+        const handle = attachPreviews([shared], { viewBoxImage: visible, preview() {} }, () => visible);
+        const url = `https://example.test/${file}`;
+        element.referrerPolicy = policy;
+        cropper.replace(url, true);
+        assert.deepEqual(requests.splice(0), [[images[0], url, policy]]);
+        assert.equal(shared.firstChild, visible);
+        assert.equal(visible.referrerPolicy, "origin");
+        assert.equal(visible.src, "https://example.test/visible.png");
+
+        cropper.viewBoxImage.referrerPolicy = "origin";
+        handle.release();
+        assert.equal(shared.firstChild, images[1]);
+        assert.deepEqual(requests.splice(0), [[images[1], url, policy]]);
+    }
 });
 
 function setupPixelExport(t, aspectRatio$) {
@@ -686,6 +831,14 @@ for (const entryPoint of ["image$", "replace() in a crop listener"]) {
     });
 }
 
+test("retries PNG export after a duplicate URL microtask without another ready event", async t => {
+    const { image$, firstURL, ready, requestExport } = setupPixelExport(t);
+    image$.shamefullySendNext(firstURL);
+    assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
+    assert.equal((await requestExport()).ok, true);
+    assert.equal(ready.mock.callCount(), 1);
+});
+
 test("allows exports after a queued replacement is superseded by the current image", async t => {
     const { image$, firstURL, secondURL, captures, requestExport } = setupPixelExport(t);
     image$.shamefullySendNext(secondURL);
@@ -749,6 +902,7 @@ test("waits for a same-size replacement before exporting the original crop", asy
     assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
     finishSwap();
 
+    assert.equal(cropper.sizingImage, undefined);
     assert.deepEqual(cropper.getCropBoxData(), cropBox);
     const result = await requestExport();
     assert.equal(ready.mock.callCount(), 1);
@@ -863,6 +1017,9 @@ test("deduplicates the URL after a mount subscriber replaces a malformed JPEG su
 });
 
 test("reports a malformed initial JPEG and readies the error callback fallback on the same element", async t => {
+    mockBase64Decoder(t, () => {
+        throw new SyntaxError();
+    });
     const { document, CropperComponent } = setupDOM(t);
     const Cropper = require("cropperjs");
     const destroy = t.mock.method(Cropper.prototype, "destroy");
@@ -902,6 +1059,21 @@ test("reports a malformed initial JPEG and readies the error callback fallback o
     assert.equal(cropper.ready, true);
     assert.equal(error.mock.callCount(), 1);
     assert.deepEqual(errors, []);
+});
+
+test("stops a failed clone exactly once and removes it before the error callback", t => {
+    const { window, currentCropper, error } = setup(t, undefined, { initialImage: "failed.png" });
+    const cropper = currentCropper();
+    const clone = cropper.image;
+    const stop = t.mock.method(cropper, "stop");
+    error.mock.mockImplementation(() => clone.isConnected);
+
+    assert.equal(clone.isConnected, true);
+    clone.dispatchEvent(new window.Event("error"));
+
+    assert.equal(stop.mock.callCount(), 1);
+    assert.equal(error.mock.callCount(), 1);
+    assert.equal(error.mock.calls[0].result, false);
 });
 
 test("disposes safely from the clone load error callback", async t => {
@@ -1088,6 +1260,7 @@ test("removes both sizing images and their callbacks on teardown", async t => {
             assert.deepEqual([...document.images], [element]);
             assert.equal(cropper.sizing, false);
             assert.equal(cropper.image, null);
+            assert.equal(cropper.sizingImage, undefined);
             for (const image of [clone, sizingImage]) {
                 assert.equal(image.onload, null);
                 assert.equal(image.onerror, null);
@@ -1259,6 +1432,53 @@ test("isolates sizing images and binds both handlers before requesting initial a
     ]);
 });
 
+function assertSizingImageReleased(image) {
+    assert.equal(image.isConnected, false);
+    assert.equal(image.onload, null);
+    assert.equal(image.onerror, null);
+}
+
+test("releases the sizing image before a same-size replacement", t => {
+    const { window, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
+    const cropper = currentCropper();
+    const clone = cropper.image;
+    const initial = finishLoading(cropper, 320, 240);
+    assertSizingImageReleased(initial);
+    assert.equal(cropper.sizingImage, undefined);
+
+    cropper.replace("replacement.png", true);
+    clone.dispatchEvent(new window.Event("load"));
+    assert.equal(cropper.image, clone);
+    assert.equal(cropper.sizingImage, undefined);
+});
+
+test("preserves sizing started by a ready listener", t => {
+    const { window, element, currentCropper } = setup(t, undefined, { initialImage: "initial.png" });
+    const cropper = currentCropper();
+    let sizingImageAtReady;
+    let replacement;
+    element.addEventListener(
+        "ready",
+        () => {
+            sizingImageAtReady = cropper.sizingImage;
+            cropper.replace("replacement.png");
+            cropper.image.dispatchEvent(new window.Event("load"));
+            replacement = cropper.sizingImage;
+        },
+        { once: true }
+    );
+
+    const initial = finishLoading(cropper, 320, 240);
+    assert.equal(sizingImageAtReady, undefined);
+    assertSizingImageReleased(initial);
+    assert.equal(cropper.sizingImage, replacement);
+    replacement.width = 640;
+    replacement.height = 480;
+    replacement.dispatchEvent(new window.Event("load"));
+    assert.equal(cropper.getImageData().naturalWidth, 640);
+    assertSizingImageReleased(replacement);
+});
+
 test("readies the cropper from a detached sizing image on iOS WebKit", t => {
     const ready = t.mock.fn();
     const { window, currentCropper, sinks } = setup(t, undefined, { initialImage: "initial.png", ready });
@@ -1276,6 +1496,8 @@ test("readies the cropper from a detached sizing image on iOS WebKit", t => {
     sizingImage.height = 480;
     sizingImage.dispatchEvent(new window.Event("load"));
 
+    assertSizingImageReleased(sizingImage);
+    assert.equal(cropper.sizingImage, undefined);
     assert.equal(ready.mock.callCount(), 1);
     assert.equal(cropper.getImageData().naturalWidth, 640);
     assert.equal(cropper.getImageData().naturalHeight, 480);
@@ -1301,6 +1523,33 @@ test("cleans up a failed sizing attempt for the initial image", async t => {
     await Promise.resolve();
     assert.equal(cropper.image.getAttribute("src"), "initial.png");
 });
+
+for (const event of ["load", "error"]) {
+    test(`ignores a late sizing ${event} callback while measuring a replacement`, t => {
+        const ready = t.mock.fn();
+        const { window, currentCropper, error } = setup(t, undefined, { initialImage: "first.png", ready });
+        const cropper = currentCropper();
+        cropper.image.dispatchEvent(new window.Event("load"));
+        const first = cropper.sizingImage;
+        first.width = 320;
+        first.height = 240;
+        const lateCallback = first[`on${event}`];
+
+        cropper.replace("next.png");
+        cropper.image.dispatchEvent(new window.Event("load"));
+        const replacement = cropper.sizingImage;
+        lateCallback.call(first, new window.Event(event));
+        assert.equal(ready.mock.callCount(), 0);
+        assert.equal(error.mock.callCount(), 0);
+
+        replacement.width = 640;
+        replacement.height = 360;
+        replacement.dispatchEvent(new window.Event("load"));
+        assert.equal(ready.mock.callCount(), 1);
+        assert.equal(cropper.getImageData().naturalWidth, 640);
+        assert.equal(cropper.getImageData().naturalHeight, 360);
+    });
+}
 
 test("cleans up failed and canceled sizing attempts and readies the latest replacement", async t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
@@ -1710,6 +1959,9 @@ test("reports a streamed URL resolution failure once and loads the fallback", as
 });
 
 test("reports a malformed first streamed JPEG once and readies the fallback emitted by the error callback", async t => {
+    mockBase64Decoder(t, () => {
+        throw new SyntaxError();
+    });
     const ready = t.mock.fn();
     const { image$, sinks, currentCropper, error } = setup(t, undefined, { checkOrientation: true, ready });
     t.after(() => sinks.dispose());
@@ -1726,6 +1978,29 @@ test("reports a malformed first streamed JPEG once and readies the fallback emit
     const cropper = currentCropper();
     assert.equal(cropper.image.src, fallback);
     finishLoading(cropper, 320, 240);
+    assert.equal(ready.mock.callCount(), 1);
+    assert.equal(error.mock.callCount(), 1);
+});
+
+test("reports the original JPEG decoder error and readies the next streamed image", async t => {
+    const failure = new RangeError("Cannot allocate JPEG buffer");
+    mockBase64Decoder(t).mock.mockImplementationOnce(() => {
+        throw failure;
+    });
+    const ready = t.mock.fn();
+    const { image$, element, sinks, currentCropper, error } = setup(t, undefined, { checkOrientation: true, ready });
+    t.after(sinks.dispose);
+
+    image$.shamefullySendNext(createCanvas(4, 3).toDataURL("image/jpeg"));
+    await Promise.resolve();
+    assertCropperError(error, element, failure);
+    assert.equal(ready.mock.callCount(), 0);
+
+    const nextImage = createCanvas(8, 6).toDataURL("image/jpeg");
+    image$.shamefullySendNext(nextImage);
+    await Promise.resolve();
+    assert.equal(currentCropper().image.src, nextImage);
+    finishLoading(currentCropper(), 8, 6);
     assert.equal(ready.mock.callCount(), 1);
     assert.equal(error.mock.callCount(), 1);
 });
@@ -2138,6 +2413,35 @@ test("allows zoom$ listeners to cancel zoom synchronously while requesting a rep
     assert.equal(cropper.image.getAttribute("src"), "second.png");
 });
 
+test("a crop recreated synchronously by a crop$ listener during clear stays visible and draggable", async t => {
+    const { window, document, element, image$, sinks, currentCropper } = setup(t, undefined, { autoCrop: true });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    await loadSizedImage(window, element, image$, cropper);
+    const initial = cropper.getCropBoxData();
+    sinks.crop$.addListener({
+        next(event) {
+            if (event.detail.width === 0) cropper.crop();
+        }
+    });
+
+    assert.equal(cropper.clear(), cropper);
+    assert.deepEqual(cropper.getCropBoxData(), initial);
+    assert.equal(cropper.cropBox.classList.contains("cropper-hidden"), false);
+    assert.equal(cropper.dragBox.classList.contains("cropper-modal"), true);
+    const { left, top, width, height } = initial;
+    const { style } = cropper.cropBox;
+    assert.equal(style.width, `${width}px`);
+    assert.equal(style.height, `${height}px`);
+    assert.equal(style.transform, `translateX(${left}px) translateY(${top}px)`);
+
+    const pointer = touchPointer(window);
+    pointer(cropper.face, "pointerdown", 1, 50);
+    pointer(document, "pointermove", 1, 60);
+    pointer(document, "pointerup", 1, 60);
+    assert.deepEqual(cropper.getCropBoxData(), { ...initial, left: left + 10 });
+});
+
 test("exports only a positive crop and rejects saves before selection and after clear", async t => {
     const export$ = Stream.never();
     const { window, element, image$, sinks, currentCropper } = setup(t, export$);
@@ -2168,6 +2472,8 @@ test("exports only a positive crop and rejects saves before selection and after 
     cropper.setCropBoxData({ width: 80, height: 60 });
     export$.shamefullySendNext(null);
     cropper.clear();
+    assert.equal(cropper.cropBox.classList.contains("cropper-hidden"), true);
+    assert.equal(cropper.dragBox.classList.contains("cropper-modal"), false);
     export$.shamefullySendNext(null);
     await setImmediate();
 
@@ -2729,6 +3035,118 @@ test("requests EXIF metadata only when orientation checking and an image transfo
     }
 });
 
+function mockBase64Decoder(
+    t,
+    decode = Uint8Array.fromBase64 ?? (payload => Uint8Array.from(Buffer.from(payload, "base64")))
+) {
+    const original = Object.getOwnPropertyDescriptor(Uint8Array, "fromBase64");
+    t.after(() => {
+        if (original) Object.defineProperty(Uint8Array, "fromBase64", original);
+        else delete Uint8Array.fromBase64;
+    });
+    Uint8Array.fromBase64 = t.mock.fn(decode);
+    return Uint8Array.fromBase64;
+}
+
+function mockBase64Encoder(t) {
+    const original = Object.getOwnPropertyDescriptor(Uint8Array.prototype, "toBase64");
+    t.after(() => {
+        if (original) Object.defineProperty(Uint8Array.prototype, "toBase64", original);
+        else delete Uint8Array.prototype.toBase64;
+    });
+    Uint8Array.prototype.toBase64 = t.mock.fn(
+        Uint8Array.prototype.toBase64 ??
+            function () {
+                return Buffer.from(this).toString("base64");
+            }
+    );
+    return Uint8Array.prototype.toBase64;
+}
+
+for (const padding of ["=", "=="]) {
+    test(`matches native and fallback inline JPEG corrections on mount and replacement with ${padding} padding`, t => {
+        const jpeg = createCanvas(4, 3).toBuffer("image/jpeg");
+        const exif = Buffer.from("ffe100224578696600004d4d002a00000008000101120003000000010007000000000000", "hex");
+        const length = 4 + ((6 - padding.length - ((jpeg.length + exif.length + 4) % 3)) % 3);
+        const comment = Buffer.alloc(length);
+        comment.set([0xff, 0xfe, 0, length - 2]);
+        const payload = Buffer.concat([jpeg.subarray(0, 2), exif, comment, jpeg.subarray(2)]).toString("base64");
+        assert.equal(payload.match(/=+$/)[0], padding);
+        const initialImage = "data:image/jpeg;base64," + payload;
+        const decode = mockBase64Decoder(t);
+        const encode = mockBase64Encoder(t);
+        const btoa = t.mock.method(globalThis, "btoa");
+        const atob = t.mock.method(globalThis, "atob");
+        const { currentCropper, sinks } = setup(t, undefined, { initialImage, checkOrientation: true });
+        t.after(sinks.dispose);
+        const cropper = currentCropper();
+        const { imageData, url } = cropper;
+        assert.deepEqual(imageData, { rotate: 90, scaleX: -1, scaleY: 1 });
+        assert.notEqual(url, initialImage);
+        assert.equal(encode.mock.callCount(), 1);
+        const read = t.mock.method(cropper, "read");
+        cropper.replace(initialImage);
+        assert.equal(atob.mock.callCount(), 0);
+        assert.equal(decode.mock.callCount(), 2);
+        assert.equal(read.mock.calls[0].arguments[0], decode.mock.calls[1].result.buffer);
+
+        assert.equal(encode.mock.callCount(), 2);
+        assert.equal(btoa.mock.callCount(), 0);
+        assert.deepEqual(cropper.imageData, imageData);
+        assert.equal(cropper.url, url);
+
+        Uint8Array.prototype.toBase64 = undefined;
+        cropper.replace(initialImage);
+        assert.equal(btoa.mock.callCount(), 1);
+        assert.deepEqual(cropper.imageData, imageData);
+        assert.equal(cropper.url, url);
+
+        Uint8Array.fromBase64 = undefined;
+        cropper.replace(initialImage);
+        assert.equal(atob.mock.callCount(), 1);
+        assert.deepEqual(cropper.imageData, imageData);
+        assert.equal(cropper.url, url);
+    });
+}
+
+test("matches Cropper for an embedded APP1 marker with an unknown inline orientation", t => {
+    // Cropper resets values above 8 but applies no transform, even inside a comment.
+    const jpeg = Buffer.from(
+        "ffd8fffe0026ffe1002245786966000049492a0008000000010012010300010000000900000000000000ffd9",
+        "hex"
+    );
+    const initialImage = "data:image/jpeg;base64," + jpeg.toString("base64");
+    const encode = mockBase64Encoder(t);
+    const { currentCropper, sinks } = setup(t, undefined, { initialImage, checkOrientation: true });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    const { url, imageData } = cropper;
+    assert.equal(encode.mock.callCount(), 1);
+    assert.notEqual(url, initialImage);
+    assert.deepEqual(imageData, { rotate: 0, scaleX: 1, scaleY: 1 });
+
+    Uint8Array.prototype.toBase64 = undefined;
+    cropper.replace(initialImage);
+    assert.equal(cropper.url, url);
+    assert.deepEqual(cropper.imageData, imageData);
+});
+
+test("preserves inline URLs for upright and truncated EXIF data without encoding", t => {
+    const jpeg = Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000ffd9", "hex");
+    const inline = bytes => "data:image/jpeg;base64, " + bytes.toString("base64");
+    const initialImage = inline(jpeg);
+    mockBase64Decoder(t);
+    const encode = mockBase64Encoder(t);
+    const { currentCropper, sinks } = setup(t, undefined, { initialImage, checkOrientation: true });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    assert.equal(cropper.url, initialImage);
+    const truncated = inline(jpeg.subarray(0, 31));
+    cropper.replace(truncated);
+    assert.equal(cropper.url, truncated);
+    assert.equal(encode.mock.callCount(), 0);
+});
+
 test("skips inline JPEGs above the EXIF limit on mount and replacement", async t => {
     const { window, document, CropperComponent } = setupDOM(t);
     // Keep multi-megabyte URLs out of jsdom's image loader while retaining the src attribute.
@@ -2750,7 +3168,7 @@ test("skips inline JPEGs above the EXIF limit on mount and replacement", async t
         Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex").toString(
             "base64"
         );
-    const decode = t.mock.method(globalThis, "atob");
+    const decode = mockBase64Decoder(t);
     const image$ = Stream.never();
     const sinks = CropperComponent({
         DOM: {},
@@ -2820,13 +3238,15 @@ function setupOrientationRequests(t, { initialImage = "initial.jpg", loadOrigina
 
     const finishOriginalLoad = observeOriginalLoads(t, window);
     const requests = [];
-    t.mock.method(globalThis, "fetch", (url, { signal, credentials }) => {
+    t.mock.method(globalThis, "fetch", (url, { signal, credentials, redirect }) => {
         return new Promise((resolve, reject) => {
             signal.addEventListener("abort", () => reject(signal.reason), { once: true });
             requests.push({
                 url,
                 signal,
                 credentials,
+                redirect,
+                reject,
                 respond(body, init) {
                     signal.addEventListener("abort", () => body?.cancel().catch(() => {}), { once: true });
                     resolve(new Response(body, init));
@@ -2978,6 +3398,27 @@ test("gates remote EXIF correction on the original image load", async t => {
     assert.equal(cropper.imageData.rotate, 90);
     finishImageLoad();
     assert.equal(ready.mock.callCount(), 2);
+});
+
+test("falls back to the original image on EXIF redirects during mount and full replacement", async t => {
+    const { cropper, error, finishImageLoad, finishOriginalLoad, ready, requests } = setupOrientationRequests(t);
+
+    const checkFallback = async (request, path) => {
+        assert.equal(request.redirect, "error");
+        request.reject(new TypeError("Unexpected redirect"));
+        await setImmediate();
+
+        assert.equal(new URL(cropper.image.src).pathname, path);
+        assert.equal(cropper.imageData.rotate, undefined);
+        finishImageLoad();
+    };
+
+    await checkFallback(requests[0], "/initial.jpg");
+    cropper.replace("replacement.jpg");
+    finishOriginalLoad("load");
+    await checkFallback(requests[1], "/replacement.jpg");
+    assert.equal(ready.mock.callCount(), 2);
+    assert.equal(error.mock.callCount(), 0);
 });
 
 test("clears image geometry while probing a remote replacement and after failure", async t => {
@@ -3136,6 +3577,32 @@ for (const [description, header, expectedReads] of [
         38
     ],
     ["normal orientation", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000", 32],
+    [
+        "big-endian orientation count 0",
+        "ffd8ffe100224578696600004d4d002a00000008000101120003000000000006000000000000",
+        30
+    ],
+    [
+        "big-endian orientation count 2",
+        "ffd8ffe100224578696600004d4d002a00000008000101120003000000020006000000000000",
+        30
+    ],
+    ["big-endian LONG orientation", "ffd8ffe100224578696600004d4d002a00000008000101120004000000010006000000000000", 26],
+    [
+        "little-endian orientation count 0",
+        "ffd8ffe1002245786966000049492a0008000000010012010300000000000600000000000000",
+        30
+    ],
+    [
+        "little-endian orientation count 2",
+        "ffd8ffe1002245786966000049492a0008000000010012010300020000000600000000000000",
+        30
+    ],
+    [
+        "little-endian LONG orientation",
+        "ffd8ffe1002245786966000049492a0008000000010012010400010000000600000000000000",
+        26
+    ],
     ["big-endian orientation 9", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010009000000000000", 32],
     [
         "big-endian orientation 65535",

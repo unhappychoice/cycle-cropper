@@ -22,6 +22,7 @@ tests, the packed consumer in `test/consumer.ts`, TypeScript type tests,
 release scripts in `.github/scripts`, and the
 VitePress configuration in `docs/.vitepress/config.mjs`. The rules
 in `.oxlintrc.json` apply locally and in CI, and lint warnings fail the check.
+Remove unused `oxlint-disable` and `eslint-disable` comments before submitting a change.
 Oxlint rejects undefined variables in CommonJS files and the VitePress config.
 If a new test uses browser globals through jsdom or Playwright, add it to the
 browser override in `.oxlintrc.json`.
