@@ -184,11 +184,19 @@ Disposal stops new export requests. Pending PNG results can still reach an activ
 except for `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom`. Subscribe to
 the corresponding sinks to handle those events.
 
-- `checkOrientation` defaults to `false`. Cropper.js EXIF orientation handling requires
-  `checkOrientation: true` and at least one of `rotatable` or `scalable` to be enabled.
-  If both transforms are `false`, Cropper.js skips EXIF handling on mount and on
-  image replacement via `image$`, even with `checkOrientation: true`.
+- `checkOrientation` defaults to `false`. Set it to `true` to [check JPEG orientation](#jpeg-orientation).
 - `wheelZoomRation` is a deprecated alias for `wheelZoomRatio`. The alias applies when `wheelZoomRatio` is omitted or `undefined`.
+
+### JPEG orientation
+
+With `checkOrientation: true`, the component checks EXIF orientation on the
+initial load and full image replacements if either `rotatable` or `scalable`
+is enabled. An in-place swap with `cropper.replace(url, true)` skips the check.
+
+The component applies only the enabled transforms. Keep both options enabled
+to handle all EXIF orientations. For example, orientation 5 requires a 90°
+rotation and a vertical flip. With `rotatable: false`, only the flip applies.
+With `scalable: false`, only the rotation applies.
 
 ### Preview targets
 
