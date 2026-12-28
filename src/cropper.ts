@@ -94,7 +94,6 @@ export const createCropper = (
     cropper.setCanvasData = whenReady(cropper.setCanvasData);
     cropper.move = whenReady(cropper.move);
     cropper.zoom = whenReady(cropper.zoom);
-    cropper.zoomTo = whenReady(cropper.zoomTo);
     cropper.rotate = whenReady(cropper.rotate);
     cropper.scaleX = whenReady(cropper.scaleX);
     cropper.scaleY = whenReady(cropper.scaleY);
@@ -239,6 +238,11 @@ class ImageCropper extends DOMCropper {
     // Cropper calls load() from its constructor.
     declare private originalLoad: HTMLImageElement | undefined;
     declare private cancelOrientation: (() => void) | undefined;
+
+    override zoomTo(ratio: number, pivot?: { x: number; y: number }): this {
+        // Cropper.js divides by the previous canvas dimensions when zooming around a pivot.
+        return this.ready && ratio > 0 ? super.zoomTo(ratio, pivot) : this;
+    }
 
     override disable(): this {
         if (this.ready && !this.disabled) cancelGesture(this);

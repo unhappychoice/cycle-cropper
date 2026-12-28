@@ -500,6 +500,49 @@ test("zooms to an absolute ratio and keeps the supplied pivot fixed", async t =>
     assert.equal(zoomed.top, top);
 });
 
+for (const pivot of [undefined, { x: 160, y: 120 }]) {
+    test(`preserves the selected PNG after zero zoom with ${pivot ? "a center pivot" : "zoomAroundCenter"}`, async t => {
+        const export$ = Stream.never();
+        const { window, element, image$, sinks, currentCropper } = setup(t, export$, {
+            viewMode: 0,
+            zoomAroundCenter: !pivot
+        });
+        t.after(() => sinks.dispose());
+        const cropper = currentCropper();
+        await loadSizedImage(window, element, image$, cropper);
+        const selection = { x: 20, y: 30, width: 40, height: 50 };
+        cropper.crop().setData(selection);
+        const source = createCanvas(320, 240);
+        const context = source.getContext("2d");
+        context.fillStyle = "#00ff00";
+        context.fillRect(20, 30, 40, 50);
+        trackExportCanvases(t, window, cropper.image, () => source);
+
+        assert.equal(cropper.zoomTo(0, pivot).zoomTo(1, pivot), cropper);
+        const { left, top, width, height } = cropper.getCanvasData();
+        assert.deepEqual([left, top, width, height], [0, 0, 320, 240]);
+        const data = cropper.getData();
+        assert.deepEqual({ x: data.x, y: data.y, width: data.width, height: data.height }, selection);
+
+        const results = [];
+        sinks.exportResult$.addListener({ next: result => results.push(result) });
+        export$.shamefullySendNext(null);
+        await setImmediate();
+        await assertGreenCrop(results[0]);
+    });
+}
+
+test("positive zoom respects minimum canvas dimensions", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t, undefined, { minCanvasWidth: 160 });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    await loadSizedImage(window, element, image$, cropper);
+
+    cropper.zoomTo(0.25);
+    const { width, height } = cropper.getCanvasData();
+    assert.deepEqual([width, height], [160, 120]);
+});
+
 test("ignores canvas updates before readiness and applies them after loading", async t => {
     const { document, CropperComponent } = setupDOM(t);
     const element = document.querySelector("#cropper-image");
