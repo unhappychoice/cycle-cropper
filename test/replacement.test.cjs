@@ -1415,6 +1415,33 @@ test("cleans up a failed sizing attempt for the initial image", async t => {
     assert.equal(cropper.image.getAttribute("src"), "initial.png");
 });
 
+for (const event of ["load", "error"]) {
+    test(`ignores a late sizing ${event} callback while measuring a replacement`, t => {
+        const ready = t.mock.fn();
+        const { window, currentCropper, error } = setup(t, undefined, { initialImage: "first.png", ready });
+        const cropper = currentCropper();
+        cropper.image.dispatchEvent(new window.Event("load"));
+        const first = cropper.sizingImage;
+        first.width = 320;
+        first.height = 240;
+        const lateCallback = first[`on${event}`];
+
+        cropper.replace("next.png");
+        cropper.image.dispatchEvent(new window.Event("load"));
+        const replacement = cropper.sizingImage;
+        lateCallback.call(first, new window.Event(event));
+        assert.equal(ready.mock.callCount(), 0);
+        assert.equal(error.mock.callCount(), 0);
+
+        replacement.width = 640;
+        replacement.height = 360;
+        replacement.dispatchEvent(new window.Event("load"));
+        assert.equal(ready.mock.callCount(), 1);
+        assert.equal(cropper.getImageData().naturalWidth, 640);
+        assert.equal(cropper.getImageData().naturalHeight, 360);
+    });
+}
+
 test("cleans up failed and canceled sizing attempts and readies the latest replacement", async t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
     const { window, document, element, image$, currentCropper, error } = setup(t, undefined, { data: savedCrop });
