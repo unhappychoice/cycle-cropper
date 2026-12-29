@@ -121,7 +121,6 @@ export const createCropper = (
             (this as DOMCropper).prepareReplacement(image, resolvedUrl);
             // Cropper leaves this listener behind after a successful load.
             element.removeEventListener("error", cropperOptions.error);
-            sameSizeReplacements.set(this, resolvedUrl);
         } else {
             sameSizeReplacements.delete(this);
         }
@@ -129,7 +128,11 @@ export const createCropper = (
         // Cropper clears data in replace() before the asynchronous load builds the crop box.
         if (!replaceInPlace && resolvedUrl === initialImageUrl && initialData) this.options.data = initialData;
         appliedImage = resolvedUrl;
-        if (image) stopObservingReplacement = observeReplacement(this, image);
+        if (image) {
+            // Capture the browser-normalized URL before the document base can change.
+            sameSizeReplacements.set(this, image.src);
+            stopObservingReplacement = observeReplacement(this, image);
+        }
         return result;
     };
 

@@ -29,18 +29,21 @@ function startRelativeSwap(cropper) {
     const base = document.createElement("base");
     base.href = "https://example.test/before/";
     document.head.appendChild(base);
-    cropper.replace("photo.png", true);
+    return { base, finish: startSwap(cropper, "photo.png") };
+}
+
+function startSwap(cropper, url) {
+    cropper.replace(url, true);
     const clone = cropper.image;
     const requestedURL = clone.src;
-    const finish = () => {
+    return () => {
         Object.defineProperties(clone, {
             complete: { value: true, configurable: true },
             currentSrc: { value: requestedURL, configurable: true },
             naturalWidth: { value: 320, configurable: true }
         });
-        clone.dispatchEvent(new document.defaultView.Event("load"));
+        clone.dispatchEvent(new clone.ownerDocument.defaultView.Event("load"));
     };
-    return { base, finish };
 }
 
 function loadWithQueuedDuplicate(cropper, image$) {
@@ -50,4 +53,4 @@ function loadWithQueuedDuplicate(cropper, image$) {
     return base;
 }
 
-module.exports = { mountImage, unmountImage, finishLoading, startRelativeSwap, loadWithQueuedDuplicate };
+module.exports = { mountImage, unmountImage, finishLoading, startSwap, startRelativeSwap, loadWithQueuedDuplicate };

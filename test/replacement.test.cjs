@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
     finishLoading,
+    startSwap,
     startRelativeSwap,
     loadWithQueuedDuplicate,
     mountImage,
@@ -936,6 +937,16 @@ test("exports the requested image when the base URL changes during a same-size r
     finish();
     await assertGreenCrop(await requestExport());
     assert.deepEqual(captures, ["https://example.test/before/photo.png"]);
+});
+
+test("exports a same-size replacement with a line break in its data URL", async t => {
+    const { cropper, requestExport, captures } = setupPixelExport(t);
+    const finish = startSwap(cropper, "data:image/png;base64,AA\nAA");
+    assert.deepEqual(await requestExport(), { ok: false, reason: "not-ready" });
+
+    finish();
+    await assertGreenCrop(await requestExport());
+    assert.deepEqual(captures, ["data:image/png;base64,AAAA"]);
 });
 
 test("blocks export after a same-size replacement fails across a base URL change", async t => {
