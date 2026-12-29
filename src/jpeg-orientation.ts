@@ -11,7 +11,11 @@ const tiffOffset = 6;
 export const inlineOrientationEntry = (bytes: Uint8Array): OrientationEntry | undefined => {
     if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return undefined;
     let marker = bytes.indexOf(0xff, 2);
-    while (marker !== -1 && bytes[marker + 1] !== 0xe1) marker = bytes.indexOf(0xff, marker + 1);
+    while (marker !== -1) {
+        while (bytes[marker + 1] === 0xff) marker++;
+        if (bytes[marker + 1] === 0xe1) break;
+        marker = bytes.indexOf(0xff, marker + 2);
+    }
     if (marker === -1 || !exifSignature.every((byte, i) => bytes[marker + 4 + i] === byte)) return undefined;
 
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

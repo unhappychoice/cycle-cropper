@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { queryObjects } = require("node:v8");
+const { inlineOrientationEntry } = require("../dist/jpeg-orientation");
 const jpegUrl = require("../dist/jpeg-url");
 const { requestOrientation } = require("../dist/orientation");
 const requestOptions = { credentials: "omit", referrerPolicy: "no-referrer" };
@@ -133,6 +134,20 @@ const comments = Buffer.concat([
 ]);
 const app1 = Buffer.from("e100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex");
 const startOfScan = Buffer.from([0xda]);
+
+for (const [name, suffix, expected] of [
+    ["APP1", app1, { offset: fillBytes.length + 27, littleEndian: false, orientation: 6 }],
+    ["end of image", Buffer.from([0xd9]), undefined],
+    ["truncated input", Buffer.alloc(0), undefined]
+]) {
+    test(`scans inline JPEG fill bytes with bounded indexOf calls for ${name}`, t => {
+        const jpeg = Uint8Array.from(Buffer.concat([fillBytes, suffix]));
+        const search = t.mock.method(jpeg, "indexOf");
+
+        assert.deepEqual(inlineOrientationEntry(jpeg), expected);
+        assert.ok(search.mock.callCount() <= 2);
+    });
+}
 
 test("encodes a fragmented 7 MiB JPEG directly from the accumulation buffer at EOF", async t => {
     const jpeg = Buffer.alloc(7 * 1024 * 1024, 0xab);
