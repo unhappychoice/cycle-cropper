@@ -241,6 +241,21 @@ for (const [description, chunks] of [
     });
 }
 
+for (const offset of [10, 11]) {
+    test(`stops at nonzero EXIF identifier byte at offset ${offset} in a fragmented JPEG`, async t => {
+        const jpeg = Buffer.from(littleEndianHeader);
+        jpeg[offset] = 0x41;
+        const { reader } = mockJpegResponse(t, [
+            jpeg.subarray(0, offset),
+            jpeg.subarray(offset, offset + 1),
+            jpeg.subarray(offset + 1)
+        ]);
+
+        assert.deepEqual(await request(), unchanged);
+        assert.equal(reader.read.mock.callCount(), 2);
+    });
+}
+
 test("stops after the last directory tag when none specifies orientation", async t => {
     const jpeg = Buffer.from(bigEndianHeader);
     jpeg.writeUInt16BE(0xffff, 4);

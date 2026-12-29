@@ -4,8 +4,8 @@ export interface OrientationEntry {
     orientation: number;
 }
 
-const exifSignature = [0x45, 0x78, 0x69, 0x66];
-const tiffOffset = 6;
+const exifSignature = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00];
+const tiffOffset = exifSignature.length;
 
 // Cropper.js searches inline JPEGs byte by byte and ignores the declared APP1 length.
 export const inlineOrientationEntry = (bytes: Uint8Array): OrientationEntry | undefined => {
