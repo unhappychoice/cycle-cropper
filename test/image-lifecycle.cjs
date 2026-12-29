@@ -24,21 +24,33 @@ function finishLoading(cropper, width, height) {
     return sizingImage;
 }
 
-function loadWithQueuedDuplicate(cropper, image$) {
+function startRelativeSwap(cropper) {
     const document = cropper.element.ownerDocument;
     const base = document.createElement("base");
     base.href = "https://example.test/before/";
     document.head.appendChild(base);
-    cropper.replace("photo.png", true);
+    return { base, finish: startSwap(cropper, "photo.png") };
+}
+
+function startSwap(cropper, url) {
+    cropper.replace(url, true);
     const clone = cropper.image;
-    Object.defineProperties(clone, {
-        complete: { value: true },
-        currentSrc: { value: clone.src },
-        naturalWidth: { value: 320 }
-    });
+    const requestedURL = clone.src;
+    return () => {
+        Object.defineProperties(clone, {
+            complete: { value: true, configurable: true },
+            currentSrc: { value: requestedURL, configurable: true },
+            naturalWidth: { value: 320, configurable: true }
+        });
+        clone.dispatchEvent(new clone.ownerDocument.defaultView.Event("load"));
+    };
+}
+
+function loadWithQueuedDuplicate(cropper, image$) {
+    const { base, finish } = startRelativeSwap(cropper);
     image$.shamefullySendNext("photo.png");
-    clone.dispatchEvent(new document.defaultView.Event("load"));
+    finish();
     return base;
 }
 
-module.exports = { mountImage, unmountImage, finishLoading, loadWithQueuedDuplicate };
+module.exports = { mountImage, unmountImage, finishLoading, startSwap, startRelativeSwap, loadWithQueuedDuplicate };
