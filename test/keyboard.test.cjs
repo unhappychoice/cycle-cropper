@@ -160,15 +160,15 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     assert.equal(cropper.getCropBoxData().width, free.width - 10);
     assert.equal(cropper.getCropBoxData().height, free.height);
 
+    const pointer = (target, type, clientX, clientY) =>
+        target.dispatchEvent(new window.PointerEvent(type, { bubbles: true, pointerId: 1, clientX, clientY }));
+
     for (const [operation, modifiers, left, width] of [
         ["movement", {}, 40, 100],
         ["resizing", shift, 30, 110]
     ]) {
         await t.test(`preserves keyboard ${operation} through a dragStart face drag and release`, () => {
             cropper.setCropBoxData({ left: 20, top: 10, width: 100, height: 80 });
-            const pointer = (target, type, clientX, clientY) =>
-                target.dispatchEvent(new window.PointerEvent(type, { bubbles: true, pointerId: 1, clientX, clientY }));
-
             pointer(cropper.face, "pointerdown", 50, 50);
             pointer(document, "pointermove", 55, 53);
             assert.equal(key(first, "ArrowRight", modifiers), true);
@@ -182,6 +182,30 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
             assert.deepEqual({ x, y, width: w, height }, { x: left, y: 16, width, height: 80 });
         });
     }
+
+    for (const [edit, apply] of [
+        ["keyboard movement", () => assertStep("ArrowDown", undefined, true)],
+        ["an aspect ratio change", () => ratio$.shamefullySendNext(2)]
+    ]) {
+        await t.test(`keeps the west handle active after reversing a dragStart resize and applying ${edit}`, () => {
+            cropper.setCropBoxData({ left: 120, top: 20, width: 100, height: 80 });
+            pointer(cropper.cropBox.querySelector(".point-e"), "pointerdown", 220, 60);
+            pointer(document, "pointermove", 40, 60);
+            assert.equal(cropper.action, "w");
+            assert.deepEqual(cropper.getCropBoxData(), { left: 40, top: 20, width: 80, height: 80 });
+
+            apply();
+            const box = cropper.getCropBoxData();
+            pointer(document, "pointermove", 35, 60);
+            assert.equal(cropper.action, "w");
+            const resized = cropper.getCropBoxData();
+            pointer(document, "pointerup", 35, 60);
+            assert.equal(resized.left, box.left - 5);
+            assert.equal(resized.left + resized.width, box.left + box.width);
+            assert.deepEqual(cropper.getCropBoxData(), resized);
+        });
+    }
+    ratio$.shamefullySendNext(NaN);
 
     cropper.disable();
     assert.equal(key(first, "ArrowLeft"), false);
