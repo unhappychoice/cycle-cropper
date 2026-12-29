@@ -305,7 +305,6 @@ class ImageCropper extends DOMCropper {
 
     override read(buffer: ArrayBuffer): void {
         const bytes = new Uint8Array(buffer);
-        if (!("toBase64" in bytes) || typeof bytes.toBase64 !== "function") return super.read(buffer);
         this.applyOrientation(inlineOrientation(bytes), this.imageData!);
     }
 

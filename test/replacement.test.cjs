@@ -3131,6 +3131,28 @@ test("matches Cropper for an embedded APP1 marker with an unknown inline orienta
     assert.deepEqual(cropper.imageData, imageData);
 });
 
+for (const offset of [10, 11]) {
+    test(`preserves the inline JPEG when EXIF identifier byte at offset ${offset} is nonzero`, t => {
+        const jpeg = Buffer.from(
+            "ffd8ffe1002245786966000049492a0008000000010012010300010000000600000000000000ffd9",
+            "hex"
+        );
+        jpeg[offset] = 0x41;
+        const initialImage = "data:image/jpeg;base64," + jpeg.toString("base64");
+        mockBase64Encoder(t);
+        const { currentCropper, sinks } = setup(t, undefined, { initialImage, checkOrientation: true });
+        t.after(sinks.dispose);
+        const cropper = currentCropper();
+        assert.equal(cropper.url, initialImage);
+        assert.deepEqual(cropper.imageData, { rotate: 0, scaleX: 1, scaleY: 1 });
+
+        Uint8Array.prototype.toBase64 = undefined;
+        cropper.replace(initialImage);
+        assert.equal(cropper.url, initialImage);
+        assert.deepEqual(cropper.imageData, { rotate: 0, scaleX: 1, scaleY: 1 });
+    });
+}
+
 test("preserves inline URLs for upright and truncated EXIF data without encoding", t => {
     const jpeg = Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000ffd9", "hex");
     const inline = bytes => "data:image/jpeg;base64, " + bytes.toString("base64");
