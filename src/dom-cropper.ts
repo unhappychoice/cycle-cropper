@@ -306,6 +306,7 @@ export const cancelSizing = <T>(instance: CropperRuntime, cancel: () => T): T =>
 };
 
 const isCrossOriginImage = (url: string, document: Document): boolean => {
+    if (url.startsWith("data:")) return false;
     try {
         const { protocol, origin } = new URL(url, document.baseURI);
         return (protocol === "http:" || protocol === "https:") && origin !== document.location?.origin;

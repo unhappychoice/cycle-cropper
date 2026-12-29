@@ -630,6 +630,18 @@ for (const [port, crossOrigin] of [
     });
 }
 
+test("clones inline images without parsing their data URL for cross-origin checks", t => {
+    const initialImage = "data:image/png;base64,AAAA";
+    const parse = t.mock.method(globalThis, "URL");
+    const { currentCropper, sinks } = setup(t, undefined, { initialImage, checkCrossOrigin: true });
+    t.after(() => sinks.dispose());
+
+    const { image } = currentCropper();
+    assert.equal(image.src, initialImage);
+    assert.equal(image.crossOrigin, null);
+    assert.ok(!parse.mock.calls.some(call => call.arguments[0] === initialImage));
+});
+
 for (const [checkCrossOrigin, crossOrigin, expected] of [
     [true, null, "anonymous"],
     [true, "use-credentials", "use-credentials"],
@@ -3660,7 +3672,7 @@ for (const [crossOrigin, query, credentials] of [
 ]) {
     test(`sets the cross-origin EXIF request URL and credentials for crossOrigin=${crossOrigin}`, async t => {
         const url = `https://images.test/photo.jpg${query}`;
-        const { element, finishOriginalLoad, requests, finishImageLoad } = setupOrientationRequests(t, {
+        const { cropper, element, finishOriginalLoad, requests, finishImageLoad } = setupOrientationRequests(t, {
             initialImage: url,
             loadOriginal: false
         });
@@ -3673,8 +3685,18 @@ for (const [crossOrigin, query, credentials] of [
         assert.equal(requests[0].credentials, credentials);
         assert.equal(element.src, url);
 
-        requests[0].complete(new ArrayBuffer(0));
+        const parse = t.mock.method(globalThis, "URL");
+        const jpeg = Buffer.from(
+            "ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9",
+            "hex"
+        );
+        requests[0].complete(jpeg);
         await setImmediate();
+
+        const { image } = cropper;
+        assert.match(image.src, /^data:image\/jpeg;base64,/);
+        assert.equal(image.crossOrigin, crossOrigin);
+        assert.ok(!parse.mock.calls.some(call => call.arguments[0] === image.src));
         finishImageLoad();
     });
 }
