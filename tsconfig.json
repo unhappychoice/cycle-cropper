@@ -33,6 +33,7 @@
     "traceResolution": false
   },
   "include": [
+    "index.d.ts",
     "src/**/*.ts"
   ],
   "exclude": [
