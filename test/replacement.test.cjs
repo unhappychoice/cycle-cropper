@@ -3654,13 +3654,17 @@ for (const [description, header, expectedReads] of [
     });
 }
 
-for (const [crossOrigin, query, credentials] of [
-    ["anonymous", "", "same-origin"],
-    ["use-credentials", "?size=large", "include"]
+for (const [crossOrigin, suffix, expected] of [
+    ["anonymous", "", "?timestamp=123456789"],
+    ["anonymous", "?#view", "?timestamp=123456789#view"],
+    ["anonymous", "#view?part=1", "?timestamp=123456789#view?part=1"],
+    ["use-credentials", "?size=large&key=a%20b#view", "?size=large&key=a%20b&timestamp=123456789#view"],
+    [null, "", "?timestamp=123456789"]
 ]) {
-    test(`sets the cross-origin EXIF request URL and credentials for crossOrigin=${crossOrigin}`, async t => {
-        const url = `https://images.test/photo.jpg${query}`;
-        const { element, finishOriginalLoad, requests, finishImageLoad } = setupOrientationRequests(t, {
+    test(`builds EXIF and clone URLs for photo.jpg${suffix} with crossOrigin=${crossOrigin}`, async t => {
+        const base = "https://[::1]:8443/photo.jpg";
+        const url = base + suffix;
+        const { cropper, element, finishOriginalLoad, requests, finishImageLoad } = setupOrientationRequests(t, {
             initialImage: url,
             loadOriginal: false
         });
@@ -3669,12 +3673,14 @@ for (const [crossOrigin, query, credentials] of [
         finishOriginalLoad("load");
 
         assert.equal(requests.length, 1);
-        assert.equal(requests[0].url, `${url}${query ? "&" : "?"}timestamp=123456789`);
-        assert.equal(requests[0].credentials, credentials);
+        assert.equal(requests[0].url, crossOrigin ? base + expected : url);
+        assert.equal(requests[0].credentials, crossOrigin === "use-credentials" ? "include" : "same-origin");
         assert.equal(element.src, url);
 
         requests[0].complete(new ArrayBuffer(0));
         await setImmediate();
+        assert.equal(cropper.image.src, base + expected);
+        assert.equal(cropper.image.crossOrigin, crossOrigin || "anonymous");
         finishImageLoad();
     });
 }

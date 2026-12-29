@@ -1,4 +1,5 @@
 import Cropper from "cropperjs";
+import { appendTimestamp, isCrossOriginImage } from "./image-url";
 import type { CropperRuntime } from "./cropper-runtime";
 import {
     attachPreviews,
@@ -51,9 +52,10 @@ export class DOMCropper extends RuntimeCropper {
     // These Cropper.js 1.7.0 hooks set the policy before each image starts loading.
     override clone(): void {
         const { element, options, url } = this;
-        const crossOriginRequest = options.checkCrossOrigin && isCrossOriginImage(url, element.ownerDocument);
+        const crossOriginRequest = options.checkCrossOrigin && crossOriginImageUrl(url, element.ownerDocument);
+        if (crossOriginRequest) appendTimestamp(crossOriginRequest);
         this.crossOrigin = element.crossOrigin || (crossOriginRequest ? "anonymous" : null);
-        this.crossOriginUrl = crossOriginRequest ? timestampUrl(url) : url;
+        this.crossOriginUrl = crossOriginRequest ? crossOriginRequest.href : url;
 
         const image = this.createDerivedImage(element.alt || "The image to crop", this.crossOrigin);
         this.image = image;
@@ -305,20 +307,13 @@ export const cancelSizing = <T>(instance: CropperRuntime, cancel: () => T): T =>
     }
 };
 
-const isCrossOriginImage = (url: string, document: Document): boolean => {
+const crossOriginImageUrl = (url: string, document: Document): URL | undefined => {
     try {
-        const { protocol, origin } = new URL(url, document.baseURI);
-        return (protocol === "http:" || protocol === "https:") && origin !== document.location?.origin;
+        const parsed = new URL(url, document.baseURI);
+        return isCrossOriginImage(parsed, document) ? parsed : undefined;
     } catch {
-        return false;
+        return undefined;
     }
-};
-
-const timestampUrl = (url: string): string => {
-    const hashIndex = url.indexOf("#");
-    const base = hashIndex === -1 ? url : url.slice(0, hashIndex);
-    const hash = hashIndex === -1 ? "" : url.slice(hashIndex);
-    return `${base}${base.includes("?") ? "&" : "?"}timestamp=${Date.now()}${hash}`;
 };
 
 const effectiveSize = (size: number, minimum: number | undefined, fallback: number) => {
