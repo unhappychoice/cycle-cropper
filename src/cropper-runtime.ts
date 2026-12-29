@@ -30,6 +30,7 @@ export interface CropperRuntime extends Cropper {
     face: HTMLElement;
     viewBoxImage: HTMLImageElement;
     containerData: Cropper.ContainerData;
+    canvasData: Cropper.CanvasData & { minWidth: number; minHeight: number };
     cropBoxData: CropBox;
 
     pointers: Record<string, { startX: number; startY: number; endX: number; endY: number }>;

@@ -538,8 +538,13 @@ test("zooms to an absolute ratio and keeps the supplied pivot fixed", async t =>
     assert.equal(zoomed.top, top);
 });
 
-for (const pivot of [undefined, { x: 160, y: 120 }]) {
-    test(`preserves the selected PNG after zero zoom with ${pivot ? "a center pivot" : "zoomAroundCenter"}`, async t => {
+for (const [operation, update, pivot] of [
+    ["zero zoom with zoomAroundCenter", cropper => cropper.zoomTo(0)],
+    ["zero zoom with a center pivot", (cropper, pivot) => cropper.zoomTo(0, pivot), { x: 160, y: 120 }],
+    ["zero canvas width", cropper => cropper.setCanvasData({ width: 0 })],
+    ["zero canvas height", cropper => cropper.setCanvasData({ height: 0 })]
+]) {
+    test(`preserves the selected PNG after ${operation} followed by positive zoom`, async t => {
         const export$ = Stream.never();
         const { window, element, image$, sinks, currentCropper } = setup(t, export$, {
             viewMode: 0,
@@ -556,7 +561,7 @@ for (const pivot of [undefined, { x: 160, y: 120 }]) {
         context.fillRect(20, 30, 40, 50);
         trackExportCanvases(t, window, cropper.image, () => source);
 
-        assert.equal(cropper.zoomTo(0, pivot).zoomTo(1, pivot), cropper);
+        assert.equal(update(cropper, pivot).zoomTo(1, pivot), cropper);
         const { left, top, width, height } = cropper.getCanvasData();
         assert.deepEqual([left, top, width, height], [0, 0, 320, 240]);
         const data = cropper.getData();
@@ -570,12 +575,33 @@ for (const pivot of [undefined, { x: 160, y: 120 }]) {
     });
 }
 
-test("positive zoom respects minimum canvas dimensions", async t => {
+test("applies position and positive dimensions alongside zero dimensions", async t => {
+    const { window, element, image$, sinks, currentCropper } = setup(t, undefined, { viewMode: 0 });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    await loadSizedImage(window, element, image$, cropper);
+
+    cropper.setCanvasData({ left: 160, top: 120, width: 0 }).zoomTo(1);
+    assert.deepEqual(cropper.getCanvasData(), {
+        left: 160,
+        top: 120,
+        width: 320,
+        height: 240,
+        naturalWidth: 320,
+        naturalHeight: 240
+    });
+    cropper.setCanvasData({ width: 0, height: 180 });
+    assert.equal(cropper.getCanvasData().width, 240);
+});
+
+test("canvas updates and positive zoom respect minimum canvas dimensions", async t => {
     const { window, element, image$, sinks, currentCropper } = setup(t, undefined, { minCanvasWidth: 160 });
     t.after(() => sinks.dispose());
     const cropper = currentCropper();
     await loadSizedImage(window, element, image$, cropper);
 
+    cropper.setCanvasData({ height: 0 });
+    assert.equal(cropper.getCanvasData().width, 160);
     cropper.zoomTo(0.25);
     const { width, height } = cropper.getCanvasData();
     assert.deepEqual([width, height], [160, 120]);

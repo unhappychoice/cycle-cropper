@@ -91,7 +91,6 @@ export const createCropper = (
         });
     }
 
-    cropper.setCanvasData = whenReady(cropper.setCanvasData);
     cropper.move = whenReady(cropper.move);
     cropper.zoom = whenReady(cropper.zoom);
     cropper.rotate = whenReady(cropper.rotate);
@@ -238,6 +237,16 @@ class ImageCropper extends DOMCropper {
     // Cropper calls load() from its constructor.
     declare private originalLoad: HTMLImageElement | undefined;
     declare private cancelOrientation: (() => void) | undefined;
+
+    override setCanvasData(data: Cropper.SetCanvasDataOptions): this {
+        if (!this.ready || this.disabled || !data) return this;
+        const { width, height, ...position } = data;
+        if (width !== undefined && width > 0) return super.setCanvasData(data);
+        if (height !== undefined && height > 0) return super.setCanvasData({ ...position, height });
+        // Let Cropper.js clamp undersized requests when its effective limits prevent collapse.
+        const { minWidth, minHeight } = this.canvasData;
+        return super.setCanvasData(minWidth > 0 && minHeight > 0 ? data : position);
+    }
 
     override zoomTo(ratio: number, pivot?: { x: number; y: number }): this {
         // Cropper.js divides by the previous canvas dimensions when zooming around a pivot.
