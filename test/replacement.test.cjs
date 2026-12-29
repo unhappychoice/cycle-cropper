@@ -3143,6 +3143,27 @@ test("matches Cropper for an embedded APP1 marker with an unknown inline orienta
     assert.deepEqual(cropper.imageData, imageData);
 });
 
+test("ignores inline EXIF rotation unless both JPEG start marker bytes match", t => {
+    const inline = marker =>
+        "data:image/jpeg;base64," +
+        Buffer.from(
+            marker + "ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9",
+            "hex"
+        ).toString("base64");
+    const initialImage = inline("00d8");
+    const { currentCropper, sinks } = setup(t, undefined, { initialImage, checkOrientation: true });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    assert.equal(cropper.image.src, initialImage);
+
+    cropper.replace(inline("ff00"));
+    assert.equal(cropper.image.src, inline("ff00"));
+
+    cropper.replace(inline("ffd8"));
+    finishLoading(cropper, 320, 240);
+    assert.equal(cropper.getImageData().rotate, 90);
+});
+
 test("preserves inline URLs for upright and truncated EXIF data without encoding", t => {
     const jpeg = Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000ffd9", "hex");
     const inline = bytes => "data:image/jpeg;base64, " + bytes.toString("base64");
