@@ -58,9 +58,17 @@ addressing the reported condition.
 | --- | --- |
 | `not-ready` | Wait for any queued image update to run and check that the image is loaded and the cropper has a canvas. See the retry steps below. |
 | `no-crop` | Select a region with positive width and height. This can occur with `autoCrop: false` or after clearing the crop. |
-| `pixel-budget-exceeded` | Use a smaller source image or reduce the transform or selection dimensions. The original image, transformed source canvas, and selected crop each have a limit of 8,388,608 pixels. |
+| `pixel-budget-exceeded` | Check the original image, transformed source canvas, selected crop, and calculated PNG output separately. Each has a limit of 8,388,608 pixels. See the sizing example below. |
 | `busy` | Wait for one of the two active exports on this component to finish before retrying. |
 | `encoding-failed` | Retry the export. If it keeps failing, try a local image to check whether the failure is specific to the original image. |
+
+For `pixel-budget-exceeded`, round each dimension up before multiplying.
+For example, a 4096 × 2048.1 crop counts as 4096 × 2049 pixels, over the limit.
+Reducing the height to 2048 brings that crop within budget. If the original
+image exceeds the limit, use a smaller image. If only the transformed canvas
+is too large, try reducing the image scale. The output size can also
+differ from the selection when Cropper.js rounds the source canvas width up
+and fits the crop's aspect ratio to the canvas.
 
 If you get `not-ready` after an image update, retry based on how the image changed.
 
