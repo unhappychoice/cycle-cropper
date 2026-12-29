@@ -1,4 +1,5 @@
 import Cropper from "cropperjs";
+import { appendTimestamp, isCrossOriginImage } from "./image-url";
 import type { CropperRuntime } from "./cropper-runtime";
 import { cancelSizing, DOMCropper, reportCropperError } from "./dom-cropper";
 import type { CropperInstance as PublicCropperInstance } from "./interfaces";
@@ -322,13 +323,8 @@ class ImageCropper extends DOMCropper {
     private loadOrientation(url: string): void {
         const { element, options } = this;
         const requestUrl = new URL(url);
-        if (
-            options.checkCrossOrigin &&
-            element.crossOrigin &&
-            (requestUrl.protocol === "http:" || requestUrl.protocol === "https:") &&
-            requestUrl.origin !== element.ownerDocument.location?.origin
-        ) {
-            requestUrl.search += `${requestUrl.search ? "&" : "?"}timestamp=${Date.now()}`;
+        if (options.checkCrossOrigin && element.crossOrigin && isCrossOriginImage(requestUrl, element.ownerDocument)) {
+            appendTimestamp(requestUrl);
         }
 
         this.url = url;
