@@ -67,6 +67,10 @@ If you get `not-ready` after an image update, retry based on how the image chang
 - **Same URL on `image$`** — Even a duplicate blocks export until the queued
   update runs. If the crop was already loaded, retry in a microtask scheduled
   after the emission. No new `ready` event will fire.
-- **New image on `image$`** — Wait for the replacement's `ready` callback.
+- **New image on `image$`** — If the cropper was disabled when you emitted the
+  URL or when the replacement microtask ran, the update was discarded and
+  `ready` will never fire for it. Call `enable()`, emit the URL again, and keep
+  the cropper enabled through the microtask. Once the replacement starts, wait
+  for its `ready` callback before retrying.
 - **`cropper.replace(url, true)`** — Wait until the new image appears even if
   the previous crop box is still visible.

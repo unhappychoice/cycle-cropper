@@ -55,8 +55,12 @@ the new image appears.
 
 After mount, the component applies the last nonempty URL emitted synchronously
 on `image$` in a microtask. A later `cropper.replace()` call supersedes a pending
-stream update. If you emit a URL while the cropper is disabled, emit it again
-after calling `enable()` to update the same mounted instance.
+stream update.
+
+Keep the cropper enabled from emission through the replacement microtask.
+If the cropper is disabled when you emit the URL or when the microtask runs,
+the component discards the update. Calling `enable()` does not replay it.
+Emit the URL again after enabling the cropper.
 
 If the URL resolves to the current image URL, the component keeps the selection
 and skips the reload, so `ready` does not fire again. The comparison uses the
