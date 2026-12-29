@@ -21,6 +21,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     const showThird$ = Stream.never().startWith(true);
     const thirdProps$ = Stream.never().startWith({ cropBoxResizable: false });
     const croppers = [];
+    let disposeThird;
     const crops = [];
     let onCrop;
     const dispose = run(
@@ -53,6 +54,7 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
                             onCrop?.();
                         }
                     });
+                if (index === 2) disposeThird = sinks.dispose;
                 t.after(sinks.dispose);
                 return sinks.DOM;
             });
@@ -98,7 +100,10 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     croppers.forEach(cropper => finishLoading(cropper, 320, 240));
     await t.test("rejects sibling previews targeting keyboard controls and preserves their descriptions", () => {
         assert.equal(previewError.mock.callCount(), 1);
-        assert.match(previewError.mock.calls[0].arguments[0].detail.message, /preview target/i);
+        assert.equal(
+            previewError.mock.calls[0].arguments[0].detail.message,
+            "A preview target cannot overlap another mounted cropper."
+        );
         assertInstructions(first, enter, move, resize);
         assertInstructions(second, enter);
         assertInstructions(third, enter, move);
@@ -228,8 +233,10 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     assert.equal(key(third, "ArrowDown", shift), false);
     thirdProps$.shamefullySendNext({ cropBoxMovable: false });
     assertInstructions(third, enter, move);
+    const { overlapsCropper } = require("../dist/cropper-preview");
     showThird$.shamefullySendNext(false);
     await setImmediate();
+    assert.equal(overlapsCropper(third), false);
     showThird$.shamefullySendNext(true);
     await setImmediate();
     const remounted = document.querySelectorAll(".cropper-keyboard-control")[2];
@@ -240,8 +247,67 @@ test("keyboard crops are scoped to the focused, ready instance and use Cropper.j
     assert.equal(key(remounted, "ArrowLeft"), false);
     assert.equal(key(remounted, "ArrowDown", shift), true);
 
+    await t.test("disposal releases the mounted control and keeps later insertions inactive", async () => {
+        const remove = t.mock.method(remounted, "removeEventListener");
+        assert.equal(overlapsCropper(remounted), true);
+        disposeThird();
+        assert.equal(remounted.isConnected, true);
+        assert.equal(overlapsCropper(remounted), false);
+        assert.equal(overlapsCropper(first), true);
+        assert.equal(overlapsCropper(second), true);
+        assertInstructions(remounted, enter, resize);
+        const removals = () => remove.mock.calls.filter(call => call.arguments[0] === "keydown").length;
+        assert.equal(removals(), 1);
+
+        showThird$.shamefullySendNext(false);
+        await setImmediate();
+        assert.equal(removals(), 1);
+        showThird$.shamefullySendNext(true);
+        await setImmediate();
+        const inactive = document.querySelectorAll(".cropper-keyboard-control")[2];
+        assert.notEqual(inactive, remounted);
+        assert.equal(overlapsCropper(inactive), false);
+        assert.equal(inactive.textContent, "");
+    });
+
     second.focus();
     locked.destroy();
     assert.equal(document.activeElement, second);
     assert.equal(key(second, "Enter"), false);
+});
+
+test("disposing before first insertion leaves the keyboard control available for previews", async t => {
+    const { window } = new JSDOM('<div id="app"></div>', { url: "https://example.test/", pretendToBeVisual: true });
+    installDOMGlobals(t, window, "MutationObserver", "CustomEvent");
+    if (window.document.readyState !== "complete")
+        await new Promise(resolve => window.addEventListener("load", resolve));
+
+    const { div, makeDOMDriver } = require("@cycle/dom");
+    const { run } = require("@cycle/run");
+    const { CropperComponent } = require("..");
+    const add = t.mock.method(window.HTMLElement.prototype, "addEventListener");
+    let cropper;
+    const stop = run(
+        ({ DOM }) => {
+            const image$ = Stream.of("/image.png");
+            const inactive = CropperComponent({ DOM, image$, keyboard: true, props$: Stream.of({}) });
+            inactive.dispose();
+            const live = CropperComponent({ DOM, image$, props$: Stream.of({ preview: ".cropper-keyboard-control" }) });
+            live.cropper$.addListener({ next: value => (cropper = value) });
+            t.after(live.dispose);
+            return { DOM: Stream.combine(inactive.DOM, live.DOM).map(nodes => div(nodes)) };
+        },
+        { DOM: makeDOMDriver("#app") }
+    );
+    t.after(stop);
+    await setImmediate();
+
+    const control = window.document.querySelector(".cropper-keyboard-control");
+    assert.equal(control.textContent, "");
+    assert.equal(
+        add.mock.calls.some(call => call.this === control && call.arguments[0] === "keydown"),
+        false
+    );
+    finishLoading(cropper, 320, 240);
+    assert.ok(control.querySelector("img"));
 });

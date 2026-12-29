@@ -24,7 +24,6 @@
     "noUnusedParameters": true,
     "outDir": "dist",
     "rootDir": "src",
-    "skipDefaultLibCheck": true,
     "skipLibCheck": false,
     "strict": true,
     "stripInternal": true,
