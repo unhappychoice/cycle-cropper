@@ -99,7 +99,7 @@ const readOrientation = async (
             if (size > bytes.length) {
                 const capacity = Math.min(orientationMaxBytes, Math.max(size, bytes.length * 2));
                 const expanded = new Uint8Array(capacity);
-                expanded.set(bytes);
+                expanded.set(bytes.subarray(0, start));
                 bytes = expanded;
             }
             bytes.set(value, start);
