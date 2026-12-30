@@ -149,6 +149,24 @@ for (const [name, suffix, expected] of [
     });
 }
 
+test("copies only populated JPEG bytes when uneven chunks grow a partially filled buffer", async t => {
+    const middle = Uint8Array.of(0xcd);
+    const tail = Buffer.alloc(bigEndianHeader.length, 0xab);
+    tail.set([0xff, 0xd9], tail.length - 2);
+    const jpeg = Buffer.concat([bigEndianHeader, middle, tail]);
+    mockJpegResponse(t, [bigEndianHeader, middle, tail]);
+    const set = t.mock.method(Uint8Array.prototype, "set");
+
+    const result = await request();
+    const accumulator = set.mock.calls.at(-1).this;
+    const writes = set.mock.calls.filter(call => call.this === accumulator);
+    assert.deepEqual(
+        writes.map(call => call.arguments[0].length),
+        [bigEndianHeader.length + middle.length, tail.length]
+    );
+    assert.equal(result.url, correctedUrl(jpeg));
+});
+
 test("encodes a fragmented 7 MiB JPEG directly from the accumulation buffer at EOF", async t => {
     const jpeg = Buffer.alloc(7 * 1024 * 1024, 0xab);
     jpeg.set(bigEndianHeader);
