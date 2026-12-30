@@ -63,6 +63,29 @@ type CropBox = Cropper.CropBoxData & {
     maxHeight: number;
 };
 
+// Cropper.js skips pointer cleanup while disabled or unbound during replacement.
+export const cancelGesture = (cropper: CropperRuntime): void => {
+    if (cropper.cropping) {
+        cropper.dragBox.classList.toggle("cropper-modal", cropper.cropped && !!cropper.options.modal);
+    }
+    cropper.pointers = {};
+    cropper.action = "";
+    cropper.cropping = false;
+    cropper.cropBoxDragStartData = null;
+    cropper.cropBoxDragStartAction = "";
+};
+
+export const guardGesture = (
+    cropper: CropperRuntime | undefined,
+    event: Pick<Event, "preventDefault">,
+    deliver: () => void
+): void => {
+    // cancelGesture replaces the pointers even if a listener immediately re-enables the cropper.
+    const pointers = cropper?.pointers;
+    deliver();
+    if (cropper?.pointers !== pointers) event.preventDefault();
+};
+
 export const rebaseCropBoxDrag = (cropper: CropperRuntime) => {
     if (!cropper.cropBoxDragStartData) return;
     // Cropper.js snapshots the box on the next move and measures displacement from the pointer start.

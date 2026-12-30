@@ -1,7 +1,7 @@
 import Stream from "xstream";
 import dropRepeats from "xstream/extra/dropRepeats";
 import { createCropper, isReplacementReady } from "./cropper";
-import { type CropperRuntime, rebaseCropBoxDrag } from "./cropper-runtime";
+import { type CropperRuntime, guardGesture, rebaseCropBoxDrag } from "./cropper-runtime";
 import { Actions } from "./intent";
 import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, EventSinks, Props, ZoomEvent } from "./interfaces";
 import { handleCropKey } from "./keyboard";
@@ -159,15 +159,9 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
         emit(crop$, e);
     };
     const cropend = (e: CropEndEvent) => emit(cropEnd$, e);
-    const emitGesture = <T extends CropMoveEvent | ZoomEvent>(stream: Stream<T>, event: T) => {
-        const pointers = cropper?.pointers;
-        emit(stream, event);
-        // disable() replaces the pointers that Cropper.js needs to finish the gesture.
-        if (cropper?.pointers !== pointers) event.preventDefault();
-    };
-    const cropmove = (e: CropMoveEvent) => emitGesture(cropMove$, e);
+    const cropmove = (e: CropMoveEvent) => guardGesture(cropper, e, () => emit(cropMove$, e));
     const cropstart = (e: CropStartEvent) => emit(cropStart$, e);
-    const zoom = (e: ZoomEvent) => emitGesture(zoom$, e);
+    const zoom = (e: ZoomEvent) => guardGesture(cropper, e, () => emit(zoom$, e));
 
     const cropperOptions = toCropperOptions(props);
     const options: CropperOptions = {

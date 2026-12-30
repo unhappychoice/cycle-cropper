@@ -331,70 +331,93 @@ test("disabling cancels the drag and lets a new finger resize without zooming", 
     assert.deepEqual(cropper.getCropBoxData(), { left: 30, top: 10, width: 120, height: 80 });
 });
 
-test("disabling from cropMove$ cancels the current move and allows a fresh drag", t => {
-    const { window, document, sinks, currentCropper } = setup(t, undefined, {
-        initialImage: "first.png",
-        autoCrop: true
-    });
-    t.after(sinks.dispose);
-    const cropper = currentCropper();
-    const pointer = touchPointer(window);
-    const uncaught = [];
-    window.addEventListener("error", event => uncaught.push(event.error));
-    sinks.cropMove$.take(1).addListener({ next: () => cropper.disable() });
-
-    finishLoading(cropper, 320, 240);
-    cropper.setCropBoxData({ left: 20, top: 10, width: 100, height: 80 });
-    pointer(cropper.face, "pointerdown", 1, 50);
-    pointer(document, "pointermove", 1, 60);
-    assert.deepEqual(uncaught, []);
-    assert.equal(cropper.disabled, true);
-
-    cropper.enable();
-    pointer(document, "pointermove", 1, 80);
-    pointer(document, "pointerup", 1, 80);
-    assert.equal(cropper.getCropBoxData().left, 20);
-
-    pointer(cropper.face, "pointerdown", 2, 50);
-    pointer(document, "pointermove", 2, 70);
-    pointer(document, "pointerup", 2, 70);
-    assert.equal(cropper.getCropBoxData().left, 40);
-    assert.deepEqual(uncaught, []);
-});
-
-test("disabling from zoom$ cancels a pinch and allows movement, zoom and PNG export after enabling", async t => {
-    const export$ = Stream.never();
-    const { window, sinks, currentCropper } = setup(t, export$, { initialImage: "first.png", autoCrop: true });
-    t.after(sinks.dispose);
-    const cropper = currentCropper();
-    trackExportCanvases(t, window, cropper.image, () => createCanvas(320, 240));
-    finishLoading(cropper, 320, 240);
-    const before = cropper.getCanvasData();
-    const touch = (type, distance) =>
-        new window.TouchEvent(type, {
-            cancelable: true,
-            changedTouches: [50, 50 + distance].map((pageX, identifier) => ({ identifier, pageX, pageY: 70 }))
+[
+    { action: "disabling", interrupt: cropper => cropper.disable(), disabled: true },
+    {
+        action: "disabling and immediately re-enabling",
+        interrupt: cropper => cropper.disable().enable(),
+        disabled: false
+    }
+].forEach(({ action, interrupt, disabled }) => {
+    test(`${action} from cropMove$ cancels the current move and allows a fresh drag`, t => {
+        const { window, document, sinks, currentCropper } = setup(t, undefined, {
+            initialImage: "first.png",
+            autoCrop: true
         });
-    sinks.zoom$.take(1).addListener({ next: () => cropper.disable() });
+        t.after(sinks.dispose);
+        const cropper = currentCropper();
+        let gesture;
+        const pointer = touchPointer(window);
+        const uncaught = [];
+        window.addEventListener("error", event => uncaught.push(event.error));
+        sinks.cropMove$.take(1).addListener({
+            next: event => {
+                interrupt(cropper);
+                gesture = event;
+            }
+        });
 
-    cropper.cropStart(touch("touchstart", 100));
-    cropper.cropMove(touch("touchmove", 120));
-    assert.equal(cropper.disabled, true);
-    assert.deepEqual(cropper.getCanvasData(), before);
+        finishLoading(cropper, 320, 240);
+        cropper.setCropBoxData({ left: 20, top: 10, width: 100, height: 80 });
+        pointer(cropper.face, "pointerdown", 1, 50);
+        pointer(document, "pointermove", 1, 60);
+        assert.deepEqual(uncaught, []);
+        assert.equal(cropper.disabled, disabled);
+        assert.equal(gesture.defaultPrevented, true);
 
-    cropper.enable();
-    cropper.move(10, 5);
-    assert.equal(cropper.getCanvasData().left, before.left + 10);
-    assert.equal(cropper.getCanvasData().top, before.top + 5);
-    cropper.zoom(0.2);
-    assert.ok(cropper.getCanvasData().width > before.width);
+        if (disabled) cropper.enable();
+        pointer(document, "pointermove", 1, 80);
+        pointer(document, "pointerup", 1, 80);
+        assert.equal(cropper.getCropBoxData().left, 20);
 
-    const result = new Promise(next => sinks.exportResult$.take(1).addListener({ next }));
-    export$.shamefullySendNext(null);
-    const { blob } = await result;
-    assert.equal(blob.type, "image/png");
-    const png = await loadImage(Buffer.from(await blob.arrayBuffer()));
-    assert.ok(png.width > 0 && png.height > 0);
+        pointer(cropper.face, "pointerdown", 2, 50);
+        pointer(document, "pointermove", 2, 70);
+        pointer(document, "pointerup", 2, 70);
+        assert.equal(cropper.getCropBoxData().left, 40);
+        assert.deepEqual(uncaught, []);
+    });
+
+    test(`${action} from zoom$ cancels a pinch and allows movement, zoom and PNG export after enabling`, async t => {
+        const export$ = Stream.never();
+        const { window, sinks, currentCropper } = setup(t, export$, { initialImage: "first.png", autoCrop: true });
+        t.after(sinks.dispose);
+        const cropper = currentCropper();
+        let gesture;
+        trackExportCanvases(t, window, cropper.image, () => createCanvas(320, 240));
+        finishLoading(cropper, 320, 240);
+        const before = cropper.getCanvasData();
+        const touch = (type, distance) =>
+            new window.TouchEvent(type, {
+                cancelable: true,
+                changedTouches: [50, 50 + distance].map((pageX, identifier) => ({ identifier, pageX, pageY: 70 }))
+            });
+        sinks.zoom$.take(1).addListener({
+            next: event => {
+                interrupt(cropper);
+                gesture = event;
+            }
+        });
+
+        cropper.cropStart(touch("touchstart", 100));
+        cropper.cropMove(touch("touchmove", 120));
+        assert.equal(cropper.disabled, disabled);
+        assert.equal(gesture.defaultPrevented, true);
+        assert.deepEqual(cropper.getCanvasData(), before);
+
+        if (disabled) cropper.enable();
+        cropper.move(10, 5);
+        assert.equal(cropper.getCanvasData().left, before.left + 10);
+        assert.equal(cropper.getCanvasData().top, before.top + 5);
+        cropper.zoom(0.2);
+        assert.ok(cropper.getCanvasData().width > before.width);
+
+        const result = new Promise(next => sinks.exportResult$.take(1).addListener({ next }));
+        export$.shamefullySendNext(null);
+        const { blob } = await result;
+        assert.equal(blob.type, "image/png");
+        const png = await loadImage(Buffer.from(await blob.arrayBuffer()));
+        assert.ok(png.width > 0 && png.height > 0);
+    });
 });
 
 test("disabling removes the temporary modal overlay before a crop is drawn", t => {
