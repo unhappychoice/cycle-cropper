@@ -33,6 +33,7 @@ window.mountCropper = (
                 image$: image$.startWith(initialImage),
                 props$: Stream.of({
                     preview,
+                    checkCrossOrigin: true,
                     ...(checkOrientation === undefined ? {} : { checkOrientation }),
                     aspectRatio: keyboard ? 1 : undefined,
                     autoCrop: !keyboard,
@@ -63,6 +64,9 @@ window.mountCropper = (
                 renderCount++;
                 render();
             };
+        },
+        setCrop: data => {
+            instance.setData(data);
         },
         crop: () => instance.getData(true),
         imageData: () => instance.getImageData(),

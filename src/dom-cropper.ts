@@ -1,6 +1,7 @@
 import Cropper from "cropperjs";
 import type { CropperRuntime } from "./cropper-runtime";
 import {
+    applyImagePolicy,
     attachPreviews,
     cropperRoots,
     overlapsCropper,
@@ -103,11 +104,15 @@ export class DOMCropper extends RuntimeCropper {
     }
 
     prepareReplacement(image: HTMLImageElement, resolvedUrl: string): void {
-        const { referrerPolicy } = this.element;
-        image.referrerPolicy = referrerPolicy;
-        this.viewBoxImage.referrerPolicy = referrerPolicy;
+        const { element, options, viewBoxImage } = this;
+        const crossOriginRequest = options.checkCrossOrigin && isCrossOriginImage(resolvedUrl, element.ownerDocument);
+        this.crossOrigin = element.crossOrigin || (crossOriginRequest ? "anonymous" : null);
+        this.crossOriginUrl = resolvedUrl;
+        const policy = { referrerPolicy: element.referrerPolicy, crossOrigin: this.crossOrigin };
+        applyImagePolicy(image, policy);
+        applyImagePolicy(viewBoxImage, policy);
         // The view-box src getter can resolve a relative URL against a later document base.
-        this.previewHandle?.prepareReplacement(resolvedUrl, referrerPolicy);
+        this.previewHandle?.prepareReplacement(resolvedUrl, policy);
     }
 
     build(): void {

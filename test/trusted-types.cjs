@@ -171,6 +171,53 @@ test("mounts, exports, replaces and restores previews with Trusted Types enforce
     }
 });
 
+test("exports replacement pixels after a same-size cross-origin swap", { timeout: 30000 }, async t => {
+    const { browser, url } = await startBrowser(t);
+    const page = await browser.newPage();
+    const remote = "https://images.example.test/green.png";
+    const canvas = createCanvas(160, 120);
+    const context = canvas.getContext("2d");
+    await page.route(url + "/local.png", route =>
+        route.fulfill({ contentType: "image/png", body: canvas.toBuffer("image/png") })
+    );
+    await page.route(remote, route => {
+        context.fillStyle = "#00ff00";
+        context.fillRect(0, 0, 160, 120);
+        return route.fulfill({
+            headers: { "Access-Control-Allow-Origin": "*" },
+            contentType: "image/png",
+            body: canvas.toBuffer("image/png")
+        });
+    });
+    await page.goto(url);
+    await page.evaluate(() => window.mountCropper("#preview", false, "#app", { initialImage: "/local.png" }));
+    await page.waitForFunction(() => window.cropperTest.readyCount() === 1);
+    const before = await page.evaluate(() => {
+        window.cropperTest.setCrop({ x: 30, y: 20, width: 60, height: 40, scaleX: -1 });
+        return window.cropperTest.crop();
+    });
+    await page.evaluate(url => window.cropperTest.replaceSameSize(url), remote);
+    const images = page.locator(".cropper-canvas img, .cropper-view-box img, #preview img");
+    const modes = await images.evaluateAll(async images => {
+        await Promise.all(images.map(image => image.decode()));
+        return images.map(image => [image.currentSrc, image.crossOrigin]);
+    });
+    await page.evaluate(() => window.cropperTest.exportPNG());
+    await page.waitForFunction(() => window.cropperTest.result());
+    const png = await page.evaluate(async () => {
+        const result = window.cropperTest.result();
+        if (!result.ok) return result;
+        const bitmap = await createImageBitmap(result.blob);
+        const context = new OffscreenCanvas(1, 1).getContext("2d");
+        context.drawImage(bitmap, 0, 0, 1, 1);
+        return { type: result.blob.type, pixel: Array.from(context.getImageData(0, 0, 1, 1).data) };
+    });
+    assert.deepEqual(png, { type: "image/png", pixel: [0, 255, 0, 255] });
+    assert.deepEqual(modes, Array(3).fill([remote, "anonymous"]));
+    assert.deepEqual(await page.evaluate(() => window.cropperTest.crop()), before);
+    assert.equal(await page.evaluate(() => window.cropperTest.readyCount()), 1);
+});
+
 for (const direct of [false, true]) {
     test(
         `exports protocol-relative images replaced via ${direct ? "replace()" : "image$"}`,

@@ -13,10 +13,11 @@ export type PreviewElement = HTMLElement & { cropperPreview?: PreviewData };
 
 type PreviewCropper = Pick<CropperRuntime, "preview" | "viewBoxImage">;
 
-type Owner = {
+type ImagePolicy = Pick<HTMLImageElement, "referrerPolicy" | "crossOrigin">;
+
+type Owner = ImagePolicy & {
     cropper: PreviewCropper;
     src: string;
-    referrerPolicy: string;
     cached?: readonly PreviewElement[];
 };
 
@@ -42,7 +43,7 @@ const activeAttachments = new WeakMap<PreviewElement, Attachment>();
 
 export type PreviewHandle = {
     readonly active: readonly PreviewElement[];
-    prepareReplacement(src: string, referrerPolicy: string): void;
+    prepareReplacement(src: string, policy: ImagePolicy): void;
     release(): void;
 };
 
@@ -51,8 +52,8 @@ export const attachPreviews = (
     cropper: PreviewCropper,
     createImage: () => HTMLImageElement
 ): PreviewHandle => {
-    const { src, referrerPolicy } = cropper.viewBoxImage;
-    const owner: Owner = { cropper, src, referrerPolicy };
+    const { src, referrerPolicy, crossOrigin } = cropper.viewBoxImage;
+    const owner: Owner = { cropper, src, referrerPolicy, crossOrigin };
     const elements = [...targets];
     elements.forEach(savePreview);
     let attached = elements.map(element => attachPreview(element, owner, createImage));
@@ -60,11 +61,12 @@ export const attachPreviews = (
         get active() {
             return (owner.cached ??= Object.freeze(attached.filter(entry => !entry.next).map(entry => entry.element)));
         },
-        prepareReplacement(src, referrerPolicy) {
+        prepareReplacement(src, { referrerPolicy, crossOrigin }) {
             owner.src = src;
             owner.referrerPolicy = referrerPolicy;
+            owner.crossOrigin = crossOrigin;
             attached.forEach(entry => {
-                if (!entry.next) applyReferrerPolicy(entry);
+                if (!entry.next) applyImagePolicy(entry.image, owner);
             });
         },
         release() {
@@ -107,8 +109,9 @@ const attachPreview = (element: PreviewElement, owner: Owner, createImage: () =>
     return entry;
 };
 
-const applyReferrerPolicy = ({ image, owner }: Attachment): void => {
-    image.referrerPolicy = owner.referrerPolicy;
+export const applyImagePolicy = (image: HTMLImageElement, { referrerPolicy, crossOrigin }: ImagePolicy): void => {
+    image.referrerPolicy = referrerPolicy;
+    if (image.crossOrigin !== crossOrigin) image.crossOrigin = crossOrigin;
 };
 
 const restorePreview = (entry: Attachment, resumed: Set<PreviewCropper>): void => {
@@ -123,7 +126,7 @@ const restorePreview = (entry: Attachment, resumed: Set<PreviewCropper>): void =
         activeAttachments.set(element, previous);
         delete previous.owner.cached;
         restoreStyle(element, previous.style);
-        applyReferrerPolicy(previous);
+        applyImagePolicy(previous.image, previous.owner);
         previous.image.src = previous.owner.src;
         element.replaceChildren(previous.image);
         resumed.add(previous.owner.cropper);
