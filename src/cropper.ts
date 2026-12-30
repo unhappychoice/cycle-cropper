@@ -1,5 +1,5 @@
 import Cropper from "cropperjs";
-import type { CropperRuntime } from "./cropper-runtime";
+import { cancelGesture, type CropperRuntime } from "./cropper-runtime";
 import { cancelSizing, DOMCropper, reportCropperError } from "./dom-cropper";
 import type { CropperInstance as PublicCropperInstance } from "./interfaces";
 import type { CropperOptions } from "./options";
@@ -213,18 +213,6 @@ const guardGetData = (cropper: CropperRuntime): void => {
 const reloadImage = (cropper: CropperRuntime, replace: CropperRuntime["replace"], url: string): CropperRuntime => {
     cancelGesture(cropper);
     return cancelSizing(cropper, () => replace.call(cropper, url));
-};
-
-// Cropper.js skips pointer cleanup while disabled or unbound during replacement.
-const cancelGesture = (cropper: CropperRuntime): void => {
-    if (cropper.cropping) {
-        cropper.dragBox.classList.toggle("cropper-modal", cropper.cropped && !!cropper.options.modal);
-    }
-    cropper.pointers = {};
-    cropper.action = "";
-    cropper.cropping = false;
-    cropper.cropBoxDragStartData = null;
-    cropper.cropBoxDragStartAction = "";
 };
 
 const resolveImageUrl = (document: Document, url: string): string => {
