@@ -1,5 +1,5 @@
 import Cropper from "cropperjs";
-import type { CropperRuntime } from "./cropper-runtime";
+import { type CropperRuntime, rebaseCropBoxDrag } from "./cropper-runtime";
 import { cancelSizing, DOMCropper, reportCropperError } from "./dom-cropper";
 import type { CropperInstance as PublicCropperInstance } from "./interfaces";
 import type { CropperOptions } from "./options";
@@ -238,6 +238,18 @@ class ImageCropper extends DOMCropper {
     // Cropper calls load() from its constructor.
     declare private originalLoad: HTMLImageElement | undefined;
     declare private cancelOrientation: (() => void) | undefined;
+
+    override setCropBoxData(data: Cropper.SetCropBoxDataOptions): this {
+        // Cropper.js also routes setData through this method after converting image coordinates.
+        if (!this.cropBoxDragStartData) return super.setCropBoxData(data);
+        const { left, top, width, height } = this.cropBoxData;
+        super.setCropBoxData(data);
+        const box = this.cropBoxData;
+        if (box.left !== left || box.top !== top || box.width !== width || box.height !== height) {
+            rebaseCropBoxDrag(this);
+        }
+        return this;
+    }
 
     override zoomTo(ratio: number, pivot?: { x: number; y: number }): this {
         // Cropper.js divides by the previous canvas dimensions when zooming around a pivot.

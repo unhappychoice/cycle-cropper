@@ -2648,6 +2648,66 @@ function setupRatioSelection(t) {
     };
 }
 
+for (const method of ["setData", "setCropBoxData"]) {
+    test(`preserves ${method} through movement and release of a dragStart face drag`, async t => {
+        const export$ = Stream.never();
+        const { window, document, element, image$, sinks, currentCropper } = setup(t, export$, {
+            autoCrop: true,
+            cropBoxMoveMode: "dragStart"
+        });
+        t.after(sinks.dispose);
+        const cropper = currentCropper();
+        await loadSizedImage(window, element, image$, cropper);
+        const pointer = touchPointer(window);
+        const crops = [];
+        sinks.crop$.addListener({ next: ({ detail }) => crops.push(detail) });
+
+        pointer(cropper.face, "pointerdown", 1, 100);
+        pointer(document, "pointermove", 1, 105);
+        const data = { x: 40, y: 50, width: 40, height: 50 };
+        const selection = { ...cropper.getData(), ...data };
+        const box = { left: 40, top: 50, width: 40, height: 50 };
+        assert.equal(cropper[method](method === "setData" ? data : box), cropper);
+        assert.deepEqual(cropper.getData(), selection);
+
+        pointer(document, "pointermove", 1, 110);
+        const moved = { ...selection, x: 45 };
+        assert.deepEqual(cropper.getData(), moved);
+        pointer(document, "pointerup", 1, 110);
+        assert.deepEqual(cropper.getData(), moved);
+        assert.deepEqual(crops.slice(1), [selection, moved]);
+
+        const source = createCanvas(320, 240);
+        const context = source.getContext("2d");
+        context.fillStyle = "#00ff00";
+        context.fillRect(moved.x, moved.y, moved.width, moved.height);
+        trackExportCanvases(t, window, cropper.image, () => source);
+        const result = new Promise(next => sinks.exportResult$.take(1).addListener({ next }));
+        export$.shamefullySendNext(null);
+        await assertGreenCrop(await result);
+    });
+}
+
+test("keeps the dragStart origin when a setter is clamped to the current crop box", async t => {
+    const { window, document, element, image$, sinks, currentCropper } = setup(t, undefined, {
+        autoCrop: true,
+        cropBoxMoveMode: "dragStart"
+    });
+    t.after(sinks.dispose);
+    const cropper = currentCropper();
+    await loadSizedImage(window, element, image$, cropper);
+    const pointer = touchPointer(window);
+    pointer(cropper.face, "pointerdown", 1, 100);
+    pointer(document, "pointermove", 1, 150);
+    assert.equal(cropper.getData().x, 64);
+    cropper.setCropBoxData({ left: 80 });
+    pointer(document, "pointermove", 1, 145);
+    assert.equal(cropper.getData().x, 64);
+    pointer(document, "pointermove", 1, 130);
+    pointer(document, "pointerup", 1, 130);
+    assert.equal(cropper.getData().x, 62);
+});
+
 test("keeps a new aspect ratio through movement and release of a dragStart face drag", async t => {
     const aspectRatio$ = Stream.never();
     const export$ = Stream.never();
