@@ -4,12 +4,27 @@
 
 ## Follow the component
 
-1. Start in [`src/component.ts`](../src/component.ts) at `CropperComponent`. It connects the input streams to the model, returns the DOM stream from the view, and exposes the model's cropper and event streams.
+1. Start in [`src/component.ts`](../src/component.ts) at `CropperComponent`. It connects the input streams to the model, returns the DOM stream from the view, and builds `cropper$` and the event sinks from the model's `state$`.
 2. [`src/view.ts`](../src/view.ts) renders `.cropper-container` with an image with a per-instance ID. The image VNode's `insert` hook passes its `HTMLImageElement` to the component callback, and its `destroy` hook passes `undefined`. [`src/component.ts`](../src/component.ts) forwards both values through `imageElement$`, which starts with `undefined` before the first insertion. [`src/intent.ts`](../src/intent.ts) passes the supplied stream through as `actions.onImageElementLoaded$`, alongside the actions for `image$` and `props$`. The component accepts `sources.DOM` for [API compatibility](api.md#sources).
-3. [`src/model.ts`](../src/model.ts) receives the element through `actions.onImageElementLoaded$` and waits for both an image element and a props emission before creating the cropper. The initial mount uses the first props emission, even if newer props arrive before the image element. When the element changes or the stream emits `undefined` on destruction, the model destroys the previous instance. Each subsequent mount uses the latest props. [`src/options.ts`](../src/options.ts) normalizes the options before the model wires Cropper.js callbacks to the event streams. The model sets the latest image URL before constructing each cropper when a URL is available. When the options include saved crop data, the model waits for a nonempty image URL before constructing the cropper so Cropper.js applies the data on load. The model keeps the mounted instance available to later subscribers.
+3. [`src/model.ts`](../src/model.ts) receives the element through `actions.onImageElementLoaded$` and waits for both an image element and a props emission before creating the cropper. The initial mount uses the first props emission, even if newer props arrive before the image element. When the element changes or the stream emits `undefined` on destruction, the model destroys the previous instance. Each subsequent mount uses the latest props. [`src/options.ts`](../src/options.ts) normalizes the options before the model wires Cropper.js callbacks to the event streams. The model sets the latest image URL before constructing each cropper when a URL is available. When the options include saved crop data, the model waits for a nonempty image URL before constructing the cropper so Cropper.js applies the data on load. The model remembers the latest state for [later subscribers](#trace-a-cropper-remount).
 4. Calling `dispose()` in `component.ts` tells the model to destroy the mounted cropper and release the element, image, props, and aspect ratio subscriptions.
 
 The package entry point, [`src/index.ts`](../src/index.ts), exports the component and its public types. See [`src/interfaces.ts`](../src/interfaces.ts) for the source and sink contracts.
+
+## Trace a cropper remount
+
+When the image element unmounts or a caller invokes `cropper.destroy()`,
+[`src/model.ts`](../src/model.ts) emits a state with no cropper. In
+[`src/component.ts`](../src/component.ts), `currentEvent` switches each event
+sink to the new state's stream, so events from the old instance stop reaching
+subscribers.
+
+For `cropper$`, [`createMountedStream`](../src/mounted-stream.ts) uses an
+internal `undefined` to clear the remembered instance without forwarding it
+to subscribers. This also clears values derived with `.map(...).remember()`.
+If a listener destroys the cropper during mount notification, `notifyMount`
+stops delivering that instance to the remaining listeners. Subscribers waiting
+for a cropper receive the next live instance when the image remounts.
 
 ## Trace an aspect ratio change
 
