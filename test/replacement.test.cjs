@@ -453,6 +453,29 @@ test("disabling removes the temporary modal overlay before a crop is drawn", t =
     assert.ok(!cropper.dragBox.classList.contains("cropper-modal"));
 });
 
+[true, false].forEach(modal => {
+    test(`disabling at the start of a new crop restores the existing selection with modal=${modal}`, t => {
+        const { window, sinks, currentCropper } = setup(t, undefined, {
+            initialImage: "first.png",
+            autoCrop: true,
+            modal
+        });
+        t.after(sinks.dispose);
+        const cropper = currentCropper();
+        finishLoading(cropper, 320, 240);
+        const selection = cropper.getCropBoxData();
+        const hasOverlay = () => cropper.dragBox.classList.contains("cropper-modal");
+        assert.equal(hasOverlay(), modal);
+
+        assert.equal(touchPointer(window)(cropper.dragBox, "pointerdown", 1, 5), false);
+        assert.ok(hasOverlay());
+        cropper.disable();
+
+        assert.equal(hasOverlay(), modal);
+        assert.deepEqual(cropper.getCropBoxData(), selection);
+    });
+});
+
 [
     {
         entryPoint: "image$",
