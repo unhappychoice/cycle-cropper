@@ -99,6 +99,28 @@ async function exportedPNG(results) {
     return blob;
 }
 
+for (const axis of ["width", "height"]) {
+    test(`preserves the selection and first PNG when only the container ${axis} doubles`, async t => {
+        const size = { width: 320, height: 240 };
+        const { window, cropper, sinks, export$, resize } = mountCropper(t, size, { viewMode: 0 });
+        const selection = cropper.getData();
+        assert.deepEqual(selection, { ...selection, x: 32, y: 24, width: 256, height: 192 });
+        const source = createCanvas(320, 240);
+        const context = source.getContext("2d");
+        context.fillRect(32, 24, 256, 192);
+        trackExportCanvases(t, window, cropper.image, () => source);
+        const { crops, results } = exportFirstCrop(sinks, export$);
+
+        size[axis] *= 2;
+        resize();
+
+        assert.deepEqual(crops, [selection]);
+        assert.deepEqual(cropper.getData(), selection);
+        const blob = await exportedPNG(results);
+        assert.deepEqual(await decodePixels(blob, 256, 192), context.getImageData(32, 24, 256, 192).data);
+    });
+}
+
 test("exports the restored selection from the first crop after a proportional resize", async t => {
     const size = { width: 320, height: 240 };
     const { window, cropper, sinks, export$, resize } = mountCropper(t, size, { autoCropArea: 0.8 });
