@@ -26,6 +26,7 @@ type Attachment = {
     next: Attachment | undefined;
     owner: Owner;
     image: HTMLImageElement;
+    needsRefresh?: boolean;
     style: string | null;
 };
 
@@ -64,7 +65,8 @@ export const attachPreviews = (
             owner.src = src;
             owner.referrerPolicy = referrerPolicy;
             attached.forEach(entry => {
-                if (!entry.next) applyReferrerPolicy(entry);
+                if (entry.next) entry.needsRefresh = true;
+                else applyReferrerPolicy(entry);
             });
         },
         release() {
@@ -123,8 +125,11 @@ const restorePreview = (entry: Attachment, resumed: Set<PreviewCropper>): void =
         activeAttachments.set(element, previous);
         delete previous.owner.cached;
         restoreStyle(element, previous.style);
-        applyReferrerPolicy(previous);
-        previous.image.src = previous.owner.src;
+        if (previous.needsRefresh || previous.image.src !== previous.owner.src) {
+            applyReferrerPolicy(previous);
+            previous.image.src = previous.owner.src;
+            previous.needsRefresh = false;
+        }
         element.replaceChildren(previous.image);
         resumed.add(previous.owner.cropper);
         return;

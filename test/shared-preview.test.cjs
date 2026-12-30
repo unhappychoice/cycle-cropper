@@ -100,6 +100,37 @@ function moveCropBox(cropper) {
     cropper.setCropBoxData({ left: left - 5 });
 }
 
+test("restores an unchanged shared preview without assigning its source again", t => {
+    const { document } = new JSDOM("<div></div>", { url: "https://example.test/" }).window;
+    const preview = document.querySelector("div");
+    const first = attach(preview, 0);
+    const image = preview.firstChild;
+    const setter = t.mock.setter(image, "src");
+
+    attach(preview, 1).release();
+    assert.equal(preview.firstChild, image);
+    assert.equal(setter.mock.callCount(), 0);
+    first.release();
+});
+
+test("refreshes a covered preview only once when just the referrer policy changes", t => {
+    const { document } = new JSDOM("<div></div>", { url: "https://example.test/" }).window;
+    const preview = document.querySelector("div");
+    const first = attach(preview, 0);
+    const image = preview.firstChild;
+    const setter = t.mock.setter(image, "src");
+    const second = attach(preview, 1);
+
+    first.prepareReplacement(image.src, "no-referrer");
+    assert.equal(setter.mock.callCount(), 0);
+    second.release();
+    assert.equal(image.referrerPolicy, "no-referrer");
+    assert.equal(setter.mock.callCount(), 1);
+    attach(preview, 2).release();
+    assert.equal(setter.mock.callCount(), 1);
+    first.release();
+});
+
 test("releasing a covered attachment twice leaves the active preview intact", () => {
     const { document } = new JSDOM('<div style="width: 100px"><button>Original</button></div>').window;
     const preview = document.querySelector("div");
@@ -125,8 +156,9 @@ test("releasing a covered attachment twice leaves the active preview intact", ()
 });
 
 function attach(preview, index) {
-    const owner = { viewBoxImage: { src: `/image-${index}.png` }, preview() {} };
-    return attachPreviews([preview], owner, () => preview.ownerDocument.createElement("img"));
+    const image = preview.ownerDocument.createElement("img");
+    image.src = `/image-${index}.png`;
+    return attachPreviews([preview], { viewBoxImage: { src: image.src }, preview() {} }, () => image);
 }
 
 test("removes active owners in reverse mount order without searching the preview stack", t => {
