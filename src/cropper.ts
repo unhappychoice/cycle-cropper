@@ -51,10 +51,10 @@ export const createCropper = (
     };
 
     const applyImage = (image: string): void => {
-        const { disabled } = cropper;
-        if (!image || disabled || appliedImage === resolveImageUrl(element.ownerDocument, image)) return;
-
-        cropper.replace(image);
+        if (!image || cropper.disabled) return;
+        withReplacementUrl(cropper, image, resolvedUrl => {
+            if (appliedImage !== resolvedUrl) cropper.replace(image);
+        });
     };
 
     const cropperOptions = {
@@ -108,29 +108,30 @@ export const createCropper = (
             return this;
         }
 
-        pendingReplacements.delete(cropper);
-        stopObservingReplacement?.();
-        stopObservingReplacement = undefined;
-        initialLoadReplaced = true;
-        appliedImage = undefined;
-        reportedLoadError = false;
-        const image = hasSameSize && this.ready ? this.image : undefined;
-        const resolvedUrl = resolveImageUrl(element.ownerDocument, url);
-        const replaceInPlace = !!image;
-        if (replaceInPlace) {
-            (this as DOMCropper).prepareReplacement(image, resolvedUrl);
-            // Cropper leaves this listener behind after a successful load.
-            element.removeEventListener("error", cropperOptions.error);
-            sameSizeReplacements.add(this);
-        } else {
-            sameSizeReplacements.delete(this);
-        }
-        const result = replaceInPlace ? replace.call(this, url, hasSameSize) : reloadImage(this, replace, url);
-        // Cropper clears data in replace() before the asynchronous load builds the crop box.
-        if (!replaceInPlace && resolvedUrl === initialImageUrl && initialData) this.options.data = initialData;
-        appliedImage = resolvedUrl;
-        if (image) stopObservingReplacement = observeReplacement(this, image);
-        return result;
+        return withReplacementUrl(cropper, url, resolvedUrl => {
+            pendingReplacements.delete(cropper);
+            stopObservingReplacement?.();
+            stopObservingReplacement = undefined;
+            initialLoadReplaced = true;
+            appliedImage = undefined;
+            reportedLoadError = false;
+            const image = hasSameSize && this.ready ? this.image : undefined;
+            const replaceInPlace = !!image;
+            if (replaceInPlace) {
+                (this as DOMCropper).prepareReplacement(image, resolvedUrl);
+                // Cropper leaves this listener behind after a successful load.
+                element.removeEventListener("error", cropperOptions.error);
+                sameSizeReplacements.add(this);
+            } else {
+                sameSizeReplacements.delete(this);
+            }
+            const result = replaceInPlace ? replace.call(this, url, hasSameSize) : reloadImage(this, replace, url);
+            // Cropper clears data in replace() before the asynchronous load builds the crop box.
+            if (!replaceInPlace && resolvedUrl === initialImageUrl && initialData) this.options.data = initialData;
+            appliedImage = resolvedUrl;
+            if (image) stopObservingReplacement = observeReplacement(this, image);
+            return result;
+        });
     };
 
     const destroy = cropper.destroy;
@@ -222,6 +223,22 @@ const resolveImageUrl = (document: Document, url: string): string => {
     return link.href;
 };
 
+const replacementUrls = new WeakMap<CropperRuntime, { url: string; resolvedUrl: string }>();
+
+// Cropper.js synchronously passes the original replace() argument to load().
+const withReplacementUrl = <T>(cropper: CropperRuntime, url: string, run: (resolvedUrl: string) => T): T => {
+    const previous = replacementUrls.get(cropper);
+    if (previous?.url === url) return run(previous.resolvedUrl);
+    const resolvedUrl = resolveImageUrl(cropper.element.ownerDocument, url);
+    replacementUrls.set(cropper, { url, resolvedUrl });
+    try {
+        return run(resolvedUrl);
+    } finally {
+        if (previous) replacementUrls.set(cropper, previous);
+        else replacementUrls.delete(cropper);
+    }
+};
+
 class ImageCropper extends DOMCropper {
     // Cropper calls load() from its constructor.
     declare private originalLoad: HTMLImageElement | undefined;
@@ -241,7 +258,8 @@ class ImageCropper extends DOMCropper {
         const { element, options } = this;
         const { checkOrientation } = options;
         const { ownerDocument } = element;
-        const resolvedUrl = resolveImageUrl(ownerDocument, url);
+        const replacement = replacementUrls.get(this);
+        const resolvedUrl = replacement?.url === url ? replacement.resolvedUrl : resolveImageUrl(ownerDocument, url);
         if (!checkOrientation || (!options.rotatable && !options.scalable)) {
             super.load(resolvedUrl);
             return;
