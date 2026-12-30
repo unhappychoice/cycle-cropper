@@ -237,6 +237,27 @@ for (const target of ["selector", "element", "source ancestor"]) {
     });
 }
 
+for (const direct of [false, true]) {
+    test(`resolves a relative URL once for a full replacement via ${direct ? "replace()" : "image$"}`, async t => {
+        const { document, element, image$, currentCropper, sinks } = setup(t, undefined, {
+            documentUrl: "https://example.test/editor/",
+            initialImage: "first.png"
+        });
+        t.after(() => sinks.dispose());
+        const cropper = currentCropper();
+        finishLoading(cropper, 320, 240);
+        const createElement = t.mock.method(document, "createElement");
+
+        if (direct) cropper.replace("next.png");
+        else image$.shamefullySendNext("next.png");
+        await Promise.resolve();
+
+        assert.equal(createElement.mock.calls.filter(call => call.arguments[0] === "a").length, 1);
+        assert.equal(element.getAttribute("src"), "next.png");
+        assert.equal(cropper.image.getAttribute("src"), "https://example.test/editor/next.png");
+    });
+}
+
 test("reloads a relative image after navigation and preserves the crop on repeated emissions", async t => {
     const { window, image$, currentCropper, sinks } = setup(t, undefined, {
         documentUrl: "https://example.test/editor/one/",
