@@ -818,6 +818,30 @@ async function assertGreenCrop(result) {
 }
 
 for (const entryPoint of ["image$", "replace() in a crop listener"]) {
+    test(`direct canvas reads show the previous image while a replacement via ${entryPoint} is queued`, async t => {
+        const { image$, sinks, cropper, secondURL, ready } = setupPixelExport(t);
+        const readPixel = () => {
+            const canvas = cropper.getCroppedCanvas();
+            assert.ok(canvas);
+            return Array.from(canvas.getContext("2d").getImageData(20, 25, 1, 1).data);
+        };
+
+        if (entryPoint === "image$") {
+            image$.shamefullySendNext(secondURL);
+        } else {
+            sinks.crop$.take(1).addListener({ next: () => cropper.replace(secondURL) });
+            cropper.setData({ x: 21 });
+        }
+
+        assert.deepEqual(readPixel(), [0, 0, 0, 255]);
+        await Promise.resolve();
+        assert.equal(cropper.getCroppedCanvas(), null);
+        finishLoading(cropper, 320, 240);
+        assert.equal(ready.mock.callCount(), 2);
+        cropper.crop().setData({ x: 20, y: 30, width: 40, height: 50 });
+        assert.deepEqual(readPixel(), [0, 255, 0, 255]);
+    });
+
     test(`blocks PNG capture while a replacement via ${entryPoint} is queued`, async t => {
         const { image$, sinks, cropper, secondURL, captures, requestExport } = setupPixelExport(t);
         let pending;
