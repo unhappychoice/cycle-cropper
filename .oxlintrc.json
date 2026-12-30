@@ -4,6 +4,7 @@
         "correctness": "error"
     },
     "rules": {
+        "eqeqeq": "error",
         "typescript/ban-ts-comment": "error",
         "typescript/no-explicit-any": "error"
     },

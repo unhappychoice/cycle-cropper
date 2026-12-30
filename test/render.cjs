@@ -38,7 +38,7 @@ async function main() {
         const { promise, resolve, reject } = Promise.withResolvers();
         const timeout = setTimeout(() => reject(new Error("Timed out waiting for cropper$ to emit a Cropper")), 2000);
         const subscription = cropper$
-            .filter(cropper => cropper != null)
+            .filter(cropper => cropper !== null && cropper !== undefined)
             .take(1)
             .subscribe({ next: resolve, error: reject });
         try {
