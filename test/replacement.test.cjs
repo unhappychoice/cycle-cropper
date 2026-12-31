@@ -605,8 +605,14 @@ test("zooms to an absolute ratio and keeps the supplied pivot fixed", async t =>
     assert.equal(zoomed.top, top);
 });
 
-for (const pivot of [undefined, { x: 160, y: 120 }]) {
-    test(`preserves the selected PNG after zero zoom with ${pivot ? "a center pivot" : "zoomAroundCenter"}`, async t => {
+const centerPivot = { x: 160, y: 120 };
+for (const [description, ratio, pivot] of [
+    ["zero zoom with zoomAroundCenter", 0],
+    ["zero zoom with a center pivot", 0, centerPivot],
+    ["infinite zoom", Infinity],
+    ["overflowing finite zoom", Number.MAX_VALUE / 300, centerPivot]
+]) {
+    test(`preserves the selected PNG after ${description}`, async t => {
         const export$ = Stream.never();
         const { window, element, image$, sinks, currentCropper } = setup(t, export$, {
             viewMode: 0,
@@ -623,7 +629,7 @@ for (const pivot of [undefined, { x: 160, y: 120 }]) {
         context.fillRect(20, 30, 40, 50);
         trackExportCanvases(t, window, cropper.image, () => source);
 
-        assert.equal(cropper.zoomTo(0, pivot).zoomTo(1, pivot), cropper);
+        assert.equal(cropper.zoomTo(ratio, pivot).zoomTo(1, pivot), cropper);
         const { left, top, width, height } = cropper.getCanvasData();
         assert.deepEqual([left, top, width, height], [0, 0, 320, 240]);
         const data = cropper.getData();

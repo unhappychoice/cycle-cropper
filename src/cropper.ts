@@ -246,7 +246,10 @@ class ImageCropper extends DOMCropper {
 
     override zoomTo(ratio: number, pivot?: { x: number; y: number }): this {
         // Cropper.js divides by the previous canvas dimensions when zooming around a pivot.
-        return this.ready && ratio > 0 ? super.zoomTo(ratio, pivot) : this;
+        if (!this.ready || !Number.isFinite(ratio) || ratio <= 0) return this;
+        const { naturalWidth, naturalHeight } = this.getCanvasData();
+        if (!Number.isFinite(naturalWidth * ratio) || !Number.isFinite(naturalHeight * ratio)) return this;
+        return super.zoomTo(ratio, pivot);
     }
 
     override disable(): this {
