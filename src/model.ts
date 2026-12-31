@@ -126,6 +126,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     const zoom$ = Stream.never<ZoomEvent>();
 
     let cropper: CropperRuntime | undefined;
+    let selectedRatio: number | undefined;
     let pendingRatio: number | undefined;
     let eventDepth = 0;
     const applyPendingRatio = () => {
@@ -166,7 +167,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
     const cropperOptions = toCropperOptions(props);
     const options: CropperOptions = {
         ...cropperOptions,
-        getPendingRatio: () => pendingRatio,
+        getSelectedRatio: () => selectedRatio,
         applyPendingRatio,
         ready(event) {
             applyPendingRatio();
@@ -186,6 +187,7 @@ const createState = (element?: HTMLImageElement, props?: Props, image?: string, 
 
     cropper = mounted?.cropper;
     const setAspectRatio = (ratio: number) => {
+        selectedRatio = ratio;
         pendingRatio = ratio;
         applyPendingRatio();
     };

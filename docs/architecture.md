@@ -32,10 +32,11 @@ for a cropper receive the next live instance when the image remounts.
    `onAspectRatioChanged$`. [`src/model.ts`](../src/model.ts) keeps the latest
    selection in `latestRatio` across remounts. Each mounted state tracks its
    own `pendingRatio`.
-2. If a selection arrives while an image is loading, `finishBuild` in
-   [`src/dom-cropper.ts`](../src/dom-cropper.ts) reads it through
-   `getPendingRatio()` before rendering. The first crop event already reflects
-   that ratio, even before the `ready` callback runs.
+2. On initial loads and full replacements, `finishBuild` in
+   [`src/dom-cropper.ts`](../src/dom-cropper.ts) reads the mount's latest
+   selection through `getSelectedRatio()` before rendering. The first crop
+   reflects that selection even after an imperative `setAspectRatio()` call.
+   Without a stream selection, the cropper keeps its current ratio.
 3. For a ready, enabled cropper, `applyPendingRatio` in `model.ts` skips
    unchanged ratios and calls `setAspectRatio` for changes. If a crop or zoom
    listener selects a ratio, the model waits until event delivery finishes so

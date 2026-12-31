@@ -5,7 +5,7 @@ type LifecycleCallbacks = "ready" | "error";
 export type CropperOptions = Omit<Cropper.Options, LifecycleCallbacks> &
     Pick<Props, LifecycleCallbacks> & {
         checkOrientation: boolean;
-        getPendingRatio?: () => number | undefined;
+        getSelectedRatio?: () => number | undefined;
         applyPendingRatio?: () => void;
     };
 

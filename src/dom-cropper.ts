@@ -232,8 +232,8 @@ export class DOMCropper extends RuntimeCropper {
         options.aspectRatio = Math.max(0, options.aspectRatio) || NaN;
         options.viewMode = (Math.max(0, Math.min(3, Math.round(options.viewMode))) || 0) as Cropper.ViewMode;
 
-        const queuedRatio = options.getPendingRatio?.();
-        if (queuedRatio !== undefined) options.aspectRatio = queuedRatio;
+        const selectedRatio = options.getSelectedRatio?.();
+        if (selectedRatio !== undefined) options.aspectRatio = selectedRatio;
         this.render();
         this.ready = true;
         this.setDragMode(options.dragMode);

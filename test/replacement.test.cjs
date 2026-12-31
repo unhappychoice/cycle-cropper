@@ -2843,6 +2843,51 @@ test("carries the ratio selected while disabled over to the first crop of the re
     assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
 });
 
+test("restores the selected ratio on the first crop after replacement and remount", async t => {
+    const { document, element, image$, sinks, crop$, currentCropper, selectRatio, loadImage } = setupRatioSelection(t);
+    t.after(sinks.dispose);
+    image$.shamefullySendNext("first.png");
+    await Promise.resolve();
+    loadImage();
+    selectRatio(1);
+    currentCropper().setAspectRatio(2);
+
+    const ratios = [];
+    crop$.addListener({ next: ({ detail }) => ratios.push(detail.width / detail.height) });
+    image$.shamefullySendNext("second.png");
+    await Promise.resolve();
+    loadImage();
+    assert.deepEqual(ratios, [1]);
+
+    const remounted = document.createElement("img");
+    element.replaceWith(remounted);
+    unmountImage(sinks);
+    mountImage(sinks, remounted);
+    loadImage();
+    assert.deepEqual(ratios, [1, 1]);
+});
+
+test("keeps an imperative ratio on replacement until the stream selects a ratio", async t => {
+    const { image$, sinks, crop$, currentCropper, selectRatio, loadImage } = setupRatioSelection(t);
+    t.after(sinks.dispose);
+    image$.shamefullySendNext("first.png");
+    await Promise.resolve();
+    loadImage();
+    currentCropper().setAspectRatio(2);
+
+    const ratios = [];
+    crop$.addListener({ next: ({ detail }) => ratios.push(detail.width / detail.height) });
+    currentCropper().replace("second.png");
+    loadImage();
+    assert.deepEqual(ratios, [2]);
+
+    selectRatio(1);
+    currentCropper().replace("third.png");
+    selectRatio(0.5);
+    loadImage();
+    assert.deepEqual(ratios, [2, 1, 0.5]);
+});
+
 test("preserves the crop for repeated presets and carries changes over to replacements and remounts", async t => {
     const {
         document,
