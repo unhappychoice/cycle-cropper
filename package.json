@@ -32,7 +32,7 @@
   },
   "homepage": "https://github.com/unhappychoice/cycle-cropper#readme",
   "dependencies": {
-    "cropperjs": "1.7.0"
+    "cropperjs": "1.7.1"
   },
   "peerDependencies": {
     "@cycle/dom": "^22.2.0 || ^23.0.0",
