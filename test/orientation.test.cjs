@@ -4,23 +4,15 @@ const { queryObjects } = require("node:v8");
 const { inlineOrientationEntry } = require("../dist/jpeg-orientation");
 const jpegUrl = require("../dist/jpeg-url");
 const { requestOrientation } = require("../dist/orientation");
+const { exifJpeg, jpegHeader, orientationOffset } = require("./fixtures/exif-jpeg.cjs");
 const requestOptions = { credentials: "omit", referrerPolicy: "no-referrer" };
-
-const bigEndianHeader = Buffer.from(
-    "ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000",
-    "hex"
-);
-const littleEndianHeader = Buffer.from(
-    "ffd8ffe1002245786966000049492a0008000000010012010300010000000600000000000000",
-    "hex"
-);
 
 const unchanged = { kind: "unchanged", rotate: 0, scaleX: 1, scaleY: 1 };
 const request = () => new Promise(resolve => requestOrientation("photo.jpg", requestOptions, resolve));
 
-function correctedUrl(jpeg, offset = 30) {
+function correctedUrl(jpeg) {
     const expected = Buffer.from(jpeg);
-    expected.writeUInt16BE(1, offset);
+    expected.set(jpegHeader(1));
     return "data:image/jpeg;base64," + expected.toString("base64");
 }
 
@@ -44,22 +36,29 @@ for (const [orientation, rotate, scaleX, scaleY] of [
     [8, -90, 1, 1]
 ]) {
     test(`returns the corrected URL and transforms for orientation ${orientation}`, async t => {
-        const jpeg = Buffer.from(bigEndianHeader);
-        jpeg.writeUInt16BE(orientation, 30);
+        const jpeg = jpegHeader(orientation);
         mockJpegResponse(t, [Uint8Array.from(jpeg)]);
         assert.deepEqual(await request(), { kind: "corrected", url: correctedUrl(jpeg), rotate, scaleX, scaleY });
     });
 }
 
-for (const [order, header] of [
-    ["big", bigEndianHeader],
-    ["little", littleEndianHeader]
-]) {
+for (const order of ["big", "little"]) {
+    test(`returns independent ${order}-endian JPEG buffers`, () => {
+        const jpeg = exifJpeg(6, { order });
+        const other = exifJpeg(6, { order });
+        jpeg.fill(0);
+        assert.deepEqual(other, exifJpeg(6, { order }));
+        assert.notDeepEqual(jpeg, other);
+    });
+
     test(`stops at a split ${order}-endian orientation of 1 without reading the APP1 remainder`, async t => {
-        const jpeg = Buffer.from(header);
+        const jpeg = jpegHeader(1, order);
         jpeg.writeUInt16BE(0xffff, 4);
-        jpeg.set(order === "little" ? [1, 0] : [0, 1], 30);
-        const { reader } = mockJpegResponse(t, [jpeg.subarray(0, 31), jpeg.subarray(31, 32), Buffer.alloc(65507)]);
+        const { reader } = mockJpegResponse(t, [
+            jpeg.subarray(0, orientationOffset + 1),
+            jpeg.subarray(orientationOffset + 1, orientationOffset + 2),
+            Buffer.alloc(65507)
+        ]);
 
         assert.deepEqual(await request(), unchanged);
         assert.equal(reader.read.mock.callCount(), 2);
@@ -69,7 +68,7 @@ for (const [order, header] of [
         test(`matches native and fallback Base64 for a ${size}-byte ${order}-endian JPEG`, t => {
             const littleEndian = order === "little";
             const jpeg = Buffer.alloc(size, 0xab);
-            jpeg.set(header);
+            jpeg.set(jpegHeader(6, order));
             jpeg.set([0xff, 0xd9], size - 2);
 
             class Bytes extends Uint8Array {}
@@ -81,7 +80,7 @@ for (const [order, header] of [
             const correct = () => {
                 const bytes = new Bytes(size + 2).subarray(1, -1);
                 bytes.set(jpeg);
-                return jpegUrl.correctedJpegUrl({ bytes, offset: 30, littleEndian });
+                return jpegUrl.correctedJpegUrl({ bytes, offset: orientationOffset, littleEndian });
             };
             const encode = t.mock.method(Bytes.prototype, "toBase64");
             const fromCharCode = t.mock.method(String, "fromCharCode");
@@ -91,7 +90,7 @@ for (const [order, header] of [
 
             Bytes.prototype.toBase64 = undefined;
             assert.equal(correct(), url);
-            jpeg.set(littleEndian ? [1, 0] : [0, 1], 30);
+            jpeg.set(jpegHeader(1, order));
             assert.equal(url, "data:image/jpeg;base64," + jpeg.toString("base64"));
         });
     }
@@ -99,7 +98,7 @@ for (const [order, header] of [
 
 test("keeps bounded live chunks while reading a fragmented JPEG for correction", async t => {
     class Chunk extends Uint8Array {}
-    const jpeg = Buffer.concat([bigEndianHeader, Buffer.alloc(16384, 0xab), Buffer.from("ffd9", "hex")]);
+    const jpeg = Buffer.concat([jpegHeader(6), Buffer.alloc(16384, 0xab), Buffer.from("ffd9", "hex")]);
     const headers = { "content-type": "image/jpeg" };
     const fetch = t.mock.method(globalThis, "fetch", async () => new Response(jpeg, { headers }));
     const read = () =>
@@ -132,11 +131,17 @@ const comments = Buffer.concat([
     Buffer.alloc(65536, Buffer.from([0xff, 0xfe, 0x00, 0x02])),
     Buffer.from([0xff])
 ]);
-const app1 = Buffer.from("e100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex");
+const markerPrefixLength = 3;
+const app1 = exifJpeg(6).subarray(markerPrefixLength);
+const uprightApp1 = exifJpeg(1).subarray(markerPrefixLength);
 const startOfScan = Buffer.from([0xda]);
 
 for (const [name, suffix, expected] of [
-    ["APP1", app1, { offset: fillBytes.length + 27, littleEndian: false, orientation: 6 }],
+    [
+        "APP1",
+        app1,
+        { offset: fillBytes.length + orientationOffset - markerPrefixLength, littleEndian: false, orientation: 6 }
+    ],
     ["end of image", Buffer.from([0xd9]), undefined],
     ["truncated input", Buffer.alloc(0), undefined]
 ]) {
@@ -150,11 +155,12 @@ for (const [name, suffix, expected] of [
 }
 
 test("copies only populated JPEG bytes when uneven chunks grow a partially filled buffer", async t => {
+    const header = jpegHeader(6);
     const middle = Uint8Array.of(0xcd);
-    const tail = Buffer.alloc(bigEndianHeader.length, 0xab);
+    const tail = Buffer.alloc(header.length, 0xab);
     tail.set([0xff, 0xd9], tail.length - 2);
-    const jpeg = Buffer.concat([bigEndianHeader, middle, tail]);
-    mockJpegResponse(t, [bigEndianHeader, middle, tail]);
+    const jpeg = Buffer.concat([header, middle, tail]);
+    mockJpegResponse(t, [header, middle, tail]);
     const set = t.mock.method(Uint8Array.prototype, "set");
 
     const result = await request();
@@ -162,14 +168,14 @@ test("copies only populated JPEG bytes when uneven chunks grow a partially fille
     const writes = set.mock.calls.filter(call => call.this === accumulator);
     assert.deepEqual(
         writes.map(call => call.arguments[0].length),
-        [bigEndianHeader.length + middle.length, tail.length]
+        [header.length + middle.length, tail.length]
     );
     assert.equal(result.url, correctedUrl(jpeg));
 });
 
 test("encodes a fragmented 7 MiB JPEG directly from the accumulation buffer at EOF", async t => {
     const jpeg = Buffer.alloc(7 * 1024 * 1024, 0xab);
-    jpeg.set(bigEndianHeader);
+    jpeg.set(jpegHeader(6));
     jpeg.set([0xff, 0xd9], jpeg.length - 2);
     const chunkSize = 64 * 1024;
     const chunks = Array.from({ length: jpeg.length / chunkSize }, (_, i) =>
@@ -191,7 +197,7 @@ test("encodes a fragmented 7 MiB JPEG directly from the accumulation buffer at E
     assert.ok(entry.bytes.buffer === accumulator.buffer);
     assert.equal(entry.bytes.length, jpeg.length);
     if (entry.bytes.toBase64) {
-        entry.bytes.set(bigEndianHeader);
+        entry.bytes.set(jpegHeader(6));
         entry.bytes.toBase64 = undefined;
         assert.ok(jpegUrl.correctedJpegUrl(entry) === expected);
     }
@@ -199,7 +205,7 @@ test("encodes a fragmented 7 MiB JPEG directly from the accumulation buffer at E
 
 test("reuses a full JPEG chunk for correction without allocating or copying the payload", async t => {
     const jpeg = new Uint8Array(8 * 1024 * 1024);
-    jpeg.set([0xff, 0xd8, 0xff, ...app1.subarray(0, -2)]);
+    jpeg.set(jpegHeader(6));
     jpeg.set([0xff, 0xd9], jpeg.length - 2);
     mockJpegResponse(t, [jpeg]);
     const set = t.mock.method(Uint8Array.prototype, "set");
@@ -221,7 +227,7 @@ for (const [description, createChunk] of [
     ["a resizable buffer", size => new Uint8Array(new ArrayBuffer(size, { maxByteLength: size * 2 }))]
 ]) {
     test(`isolates a JPEG received in ${description} before correction`, async t => {
-        const jpeg = Uint8Array.of(0xff, 0xd8, 0xff, ...app1);
+        const jpeg = Uint8Array.from(exifJpeg(6));
         const chunk = createChunk(jpeg.length);
         chunk.set(jpeg);
         mockJpegResponse(t, [chunk]);
@@ -275,7 +281,7 @@ for (const [description, chunks] of [
 }
 
 test("stops after the last directory tag when none specifies orientation", async t => {
-    const jpeg = Buffer.from(bigEndianHeader);
+    const jpeg = jpegHeader(6);
     jpeg.writeUInt16BE(0xffff, 4);
     jpeg.writeUInt16BE(2, 20);
     jpeg.writeUInt16BE(0x0100, 22);
@@ -287,18 +293,13 @@ test("stops after the last directory tag when none specifies orientation", async
 });
 
 test("ignores a supported correction when EOF truncates the APP1 segment", async t => {
-    mockJpegResponse(t, [bigEndianHeader.subarray(0, 32)]);
+    mockJpegResponse(t, [jpegHeader(6).subarray(0, 32)]);
     assert.deepEqual(await request(), unchanged);
 });
 
 test("preserves the entire JPEG when the orientation value spans chunks", async t => {
-    const jpeg = Buffer.concat([
-        Buffer.from([0xff, 0xd8, 0xff]),
-        app1.subarray(0, -2),
-        Buffer.alloc(65536, 0xab),
-        Buffer.from([0xff, 0xd9])
-    ]);
-    const split = jpeg.indexOf(Buffer.from([0x00, 0x06])) + 1;
+    const jpeg = Buffer.concat([jpegHeader(6), Buffer.alloc(65536, 0xab), Buffer.from([0xff, 0xd9])]);
+    const split = orientationOffset + 1;
     assert.ok(split > 0);
     mockJpegResponse(t, [Uint8Array.from(jpeg.subarray(0, split)), jpeg.subarray(split)]);
 
@@ -343,8 +344,10 @@ for (const [name, marker] of [
                 assert.equal(reader.releaseLock.mock.callCount(), 1);
                 assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true);
                 const [result] = complete.mock.calls[0].arguments;
-                if (marker === app1) assert.equal(result.url, correctedUrl(jpeg, prefix.length + 27));
-                else assert.deepEqual(result, unchanged);
+                if (marker === app1) {
+                    const expected = Buffer.concat([prefix, uprightApp1]);
+                    assert.equal(result.url, "data:image/jpeg;base64," + expected.toString("base64"));
+                } else assert.deepEqual(result, unchanged);
             });
         }
     }
