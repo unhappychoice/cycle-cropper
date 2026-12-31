@@ -1,12 +1,12 @@
 import { div, img, p, VNode } from "@cycle/dom";
 import Stream from "xstream";
 import { cropperRoots } from "./cropper-preview";
-import type { State } from "./model";
+import type { CurrentState } from "./model";
 import type { CropperOptions } from "./options";
 
 export const keyboardHooks = (
     handleCropKey: (event: KeyboardEvent) => void,
-    state$: Stream<State>,
+    state$: Stream<CurrentState>,
     isDisposed: () => boolean
 ) => {
     let release: (() => void) | undefined;

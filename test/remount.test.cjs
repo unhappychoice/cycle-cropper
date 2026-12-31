@@ -327,20 +327,24 @@ test("keeps the synchronous remount when the previous mount's predicate returns 
     assert.deepEqual(late, [croppers[1]]);
 });
 
-test("keeps later crop and export subscribers on the empty state after destruction during mount", async t => {
+test("keeps later subscribers on the empty state after synchronous destruction until remount", async t => {
     const export$ = Stream.never();
-    const { props$, sinks } = setup(export$);
+    const { props$, sinks, croppers } = setup(export$);
+    t.after(sinks.dispose);
+    const mounts = [];
     const events = [];
     const results = [];
     const readCanvas = t.mock.fn(() => ({}));
     let destroyedCropper;
-    sinks.cropper$.take(1).addListener({
+    sinks.cropper$.addListener({
         next: cropper => {
+            if (destroyedCropper) return;
             destroyedCropper = cropper;
             cropper.getCanvasData = readCanvas;
             cropper.destroy();
         }
     });
+    sinks.cropper$.addListener({ next: cropper => mounts.push(cropper) });
     sinks.crop$.addListener({ next: event => events.push(event) });
     sinks.exportResult$.addListener({ next: result => results.push(result) });
 
@@ -351,6 +355,7 @@ test("keeps later crop and export subscribers on the empty state after destructi
     export$.shamefullySendNext(null);
     await setImmediate();
 
+    assert.deepEqual(mounts, []);
     assert.deepEqual(
         { events, canvasReads: readCanvas.mock.callCount(), results },
         {
@@ -359,6 +364,19 @@ test("keeps later crop and export subscribers on the empty state after destructi
             results: [{ ok: false, reason: "not-ready" }]
         }
     );
+
+    mountImage(sinks, {});
+    const current = croppers[1];
+    assert.deepEqual(mounts, [current]);
+    const currentEvent = { type: "crop" };
+    current.options.crop(currentEvent);
+    current.getCanvasData = () => ({ naturalWidth: 320 });
+    current.getCropBoxData = () => ({ width: 0, height: 0 });
+    export$.shamefullySendNext(null);
+    await setImmediate();
+
+    assert.deepEqual(events, [currentEvent]);
+    assert.deepEqual(results.at(-1), { ok: false, reason: "no-crop" });
 });
 
 test("replays filtered croppers only during matching mounts", t => {

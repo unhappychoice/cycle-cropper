@@ -5,7 +5,7 @@ import { cropperRoots } from "./cropper-preview";
 import { createExporter } from "./exporter";
 import { intent } from "./intent";
 import { CropperInstance, EventSinks, ExportResult, Sinks, Sources } from "./interfaces";
-import { model, State } from "./model";
+import { model } from "./model";
 import { createMountedStream, MountedValue } from "./mounted-stream";
 import { keyboardHooks, view } from "./view";
 
@@ -16,18 +16,14 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const imageElement$ = Stream.never<HTMLImageElement | undefined>();
     const actions = intent(sources, imageElement$.startWith(undefined));
     const disposed$ = Stream.never<void>();
-    const { state$, isDisposed, isMounted, handleCropKey, dispose: disposeModel } = model(actions);
+    const { currentState$, isDisposed, handleCropKey, dispose: disposeModel } = model(actions);
     let source: HTMLImageElement | undefined;
     const setSource = (element?: HTMLImageElement) => {
         if (source) cropperRoots.delete(source);
         source = element;
         if (source) cropperRoots.add(source);
     };
-    // Invalidation can arrive during delivery of the original mount.
-    const currentState = ({ cropper }: State) => cropper === undefined || isMounted(cropper);
-    const keyboard = sources.keyboard
-        ? keyboardHooks(handleCropKey, state$.filter(currentState), isDisposed)
-        : undefined;
+    const keyboard = sources.keyboard ? keyboardHooks(handleCropKey, currentState$(), isDisposed) : undefined;
     const vdom$ = view(
         imageSelector,
         element => {
@@ -39,16 +35,14 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     );
 
     const cropper$ = createMountedStream(
-        state$
-            .filter(currentState)
-            .map<MountedValue<CropperInstance>>(({ cropper }) =>
-                cropper === undefined ? undefined : { value: cropper, isCurrent: () => isMounted(cropper) }
+        currentState$()
+            .map<MountedValue<CropperInstance>>(({ cropper, isCurrent }) =>
+                cropper === undefined ? undefined : { value: cropper, isCurrent }
             )
             .remember(),
         isDisposed
     );
-    const currentEvent = <T>(select: (events: EventSinks) => Stream<T>) =>
-        state$.filter(currentState).map(select).flatten();
+    const currentEvent = <T>(select: (events: EventSinks) => Stream<T>) => currentState$().map(select).flatten();
     const crop$ = currentEvent(state => state.crop$);
     const cropEnd$ = currentEvent(state => state.cropEnd$);
     const cropMove$ = currentEvent(state => state.cropMove$);
@@ -57,15 +51,13 @@ export const CropperComponent = (sources: Sources): Sinks & { dispose(): void } 
     const exportCrop = createExporter();
     const exports$ = (sources.export$ || Stream.empty())
         .endWhen(disposed$)
-        .compose(sampleCombine(state$.filter(currentState)))
+        .compose(sampleCombine(currentState$()))
         .filter(() => !isDisposed())
         .map(([, state]) => exportCrop(state.cropper));
     // Deliver results only to the subscription cycle that accepted each request.
     const exportResult$ = Stream.of(exports$)
         .map(requests$ => (isDisposed() ? Stream.empty<ExportResult>() : flattenConcurrently(requests$)))
         .flatten();
-
-    state$.addListener({});
 
     const dispose = () => {
         if (isDisposed()) return;
