@@ -2173,6 +2173,24 @@ test("ignores streamed replacements after destruction and loads the latest image
     sinks.dispose();
 });
 
+test("ignores direct replacements from a stale cropper after remounting the same image element", t => {
+    const { element, image$, sinks, currentCropper } = setup(t, undefined, { initialImage: "first.png" });
+    t.after(sinks.dispose);
+    const previous = currentCropper();
+    finishLoading(previous, 320, 240);
+    unmountImage(sinks);
+    image$.shamefullySendNext("second.png");
+    mountImage(sinks, element);
+    const current = currentCropper();
+    assert.notEqual(current, previous);
+
+    assert.equal(previous.replace("stale.png"), previous);
+    assert.equal(element.getAttribute("src"), "second.png");
+    assert.equal(current.image.getAttribute("src"), "second.png");
+    finishLoading(current, 640, 240);
+    assert.equal(current.getImageData().naturalWidth, 640);
+});
+
 test("discards an error-triggered replacement queued before destruction", async t => {
     const { window, document, element, image$, currentCropper } = setup(t, undefined, {
         initialImage: "first.png",
