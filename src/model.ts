@@ -7,12 +7,14 @@ import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, EventSinks, Pro
 import { handleCropKey } from "./keyboard";
 import { CropperOptions, toCropperOptions } from "./options";
 
-export interface State extends EventSinks {
+interface State extends EventSinks {
     cropper: CropperRuntime | undefined;
     setAspectRatio: (ratio: number) => void;
     replaceImage: ((image: string | undefined) => void) | undefined;
     handleCropKey: (event: KeyboardEvent) => void;
 }
+
+export type CurrentState = State & { isCurrent: () => boolean };
 
 const invalidated = Symbol("invalidated");
 
@@ -101,13 +103,16 @@ export const model = (actions: Actions) => {
         .map(({ state }) => state)
         .compose(dropRepeats())
         .compose(state$ => Stream.merge(state$, Stream.never<State>()))
+        .map<CurrentState>(state => ({ ...state, isCurrent: () => state.cropper === undefined || mounted === state }))
         .remember();
 
+    state$.addListener({});
+
     return {
-        state$,
+        // An earlier listener can invalidate the mount during synchronous delivery.
+        currentState$: () => state$.filter(state => state.isCurrent()),
         isDisposed: () => disposed,
         handleCropKey: (event: KeyboardEvent) => mounted?.handleCropKey(event),
-        isMounted: (cropper: CropperRuntime) => mounted?.cropper === cropper,
         dispose() {
             if (disposed) return;
             disposed = true;
