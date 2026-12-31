@@ -22,14 +22,7 @@ jobs:
           cache: yarn
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn install --frozen-lockfile
       - name: Verify the release tag
-        run: |
-          node <<'NODE'
-          const assert = require('node:assert/strict');
-          const { valid } = require('semver');
-          const { version } = require('./package.json');
-          assert.ok(valid(version), 'package.json must contain a valid SemVer version');
-          assert.equal(process.env.GITHUB_REF_NAME, `v${version}`, 'The release tag must match package.json');
-          NODE
+        run: node .github/scripts/verify-release-tag.cjs
       - run: npm exec --yes --package=yarn@1.22.22 -- yarn test
       - run: npm pack --pack-destination "$RUNNER_TEMP"
       - name: Generate release notes
