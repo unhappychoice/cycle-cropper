@@ -295,12 +295,7 @@ class ImageCropper extends DOMCropper {
         this.originalLoad = original;
         original.onload = () => {
             this.cancelOriginalLoad();
-            try {
-                this.loadOrientation(resolvedUrl);
-            } catch (error) {
-                this.uncreate();
-                reportCropperError(element, options, error);
-            }
+            this.runOrientationStep(() => this.loadOrientation(resolvedUrl));
         };
         original.onerror = event => {
             this.cancelOriginalLoad();
@@ -323,6 +318,15 @@ class ImageCropper extends DOMCropper {
             this.reloading = false;
         }
         super.uncreate();
+    }
+
+    private runOrientationStep(step: () => void): void {
+        try {
+            step();
+        } catch (error) {
+            this.uncreate();
+            reportCropperError(this.element, this.options, error);
+        }
     }
 
     private loadOrientation(url: string): void {
@@ -353,12 +357,7 @@ class ImageCropper extends DOMCropper {
             result => {
                 this.cancelOrientation = undefined;
                 this.reloading = false;
-                try {
-                    this.applyOrientation(result, imageData);
-                } catch (error) {
-                    this.uncreate();
-                    reportCropperError(element, options, error);
-                }
+                this.runOrientationStep(() => this.applyOrientation(result, imageData));
             }
         );
         this.reloading = true;
