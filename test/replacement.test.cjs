@@ -3848,8 +3848,10 @@ for (const { url, status, contentType, rotation } of [
 for (const hasAbortController of [true, false]) {
     const scenario = hasAbortController ? "after EXIF processing" : "without AbortController";
     test(`reports a clone exception once and retries the same URL ${scenario}`, async t => {
-        const { document, element, error, finishImageLoad, finishOriginalLoad, image$, ready, requests } =
+        const { cropper, document, element, error, finishImageLoad, finishOriginalLoad, image$, ready, requests } =
             setupOrientationRequests(t, { loadOriginal: false });
+        const uncreate = t.mock.method(cropper, "uncreate");
+        error.mock.mockImplementation(() => uncreate.mock.callCount());
         const failure = new Error("Could not create the image clone");
         const createElement = document.createElement.bind(document);
         const create = t.mock.method(document, "createElement", (tag, ...args) => {
@@ -3870,6 +3872,7 @@ for (const hasAbortController of [true, false]) {
         create.mock.restore();
 
         assertCropperError(error, element, failure);
+        assert.equal(error.mock.calls[0].result, 1, "cleanup runs before error notification");
         assert.equal(ready.mock.callCount(), 0);
 
         image$.shamefullySendNext("initial.jpg");
