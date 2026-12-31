@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { exifJpeg, exifSegment, jpegHeader } = require("./fixtures/exif-jpeg.cjs");
 const { finishLoading, loadWithQueuedDuplicate, mountImage, unmountImage } = require("./image-lifecycle.cjs");
 const { setImmediate, setTimeout } = require("node:timers/promises");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
@@ -3145,7 +3146,7 @@ function mockBase64Encoder(t) {
 for (const padding of ["=", "=="]) {
     test(`matches native and fallback inline JPEG corrections on mount and replacement with ${padding} padding`, t => {
         const jpeg = createCanvas(4, 3).toBuffer("image/jpeg");
-        const exif = Buffer.from("ffe100224578696600004d4d002a00000008000101120003000000010007000000000000", "hex");
+        const exif = exifSegment(7);
         const length = 4 + ((6 - padding.length - ((jpeg.length + exif.length + 4) % 3)) % 3);
         const comment = Buffer.alloc(length);
         comment.set([0xff, 0xfe, 0, length - 2]);
@@ -3212,11 +3213,7 @@ test("matches Cropper for an embedded APP1 marker with an unknown inline orienta
 
 test("ignores inline EXIF rotation unless both JPEG start marker bytes match", t => {
     const inline = marker =>
-        "data:image/jpeg;base64," +
-        Buffer.from(
-            marker + "ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9",
-            "hex"
-        ).toString("base64");
+        "data:image/jpeg;base64," + exifJpeg(6, { prefix: Buffer.from(marker, "hex") }).toString("base64");
     const initialImage = inline("00d8");
     const { currentCropper, sinks } = setup(t, undefined, { initialImage, checkOrientation: true });
     t.after(sinks.dispose);
@@ -3232,7 +3229,7 @@ test("ignores inline EXIF rotation unless both JPEG start marker bytes match", t
 });
 
 test("preserves inline URLs for upright and truncated EXIF data without encoding", t => {
-    const jpeg = Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000ffd9", "hex");
+    const jpeg = exifJpeg(1);
     const inline = bytes => "data:image/jpeg;base64, " + bytes.toString("base64");
     const initialImage = inline(jpeg);
     mockBase64Decoder(t);
@@ -3262,12 +3259,7 @@ test("skips inline JPEGs above the EXIF limit on mount and replacement", async t
     const prefix = "data:image/jpeg;base64,";
     const oversized = prefix + "A".repeat(4 * 1024 * 1024 + 4);
     const atLimit = prefix + "A".repeat(4 * 1024 * 1024);
-    // JPEG SOI and EXIF APP1 segment with orientation 6 (90 degrees clockwise).
-    const rotated =
-        prefix +
-        Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex").toString(
-            "base64"
-        );
+    const rotated = prefix + exifJpeg(6).toString("base64");
     const decode = mockBase64Decoder(t);
     const image$ = Stream.never();
     const sinks = CropperComponent({
@@ -3459,10 +3451,7 @@ test("gates remote EXIF correction on the original image load", async t => {
         t,
         { initialImage: blocked, loadOriginal: false }
     );
-    const jpeg = () =>
-        Uint8Array.from(
-            Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex")
-        ).buffer;
+    const jpeg = () => Uint8Array.from(exifJpeg(6)).buffer;
 
     // Model an img-src rejection despite a metadata endpoint that would return an oriented JPEG.
     assert.equal(requests.length, 0);
@@ -3611,12 +3600,9 @@ for (const [orientation, fragmented] of [
     const delivery = fragmented ? "across chunks" : "in one chunk";
     test(`corrects EXIF orientation ${orientation} after APP1 bytes in a comment ${delivery}`, async t => {
         const { cropper, finishImageLoad, requests } = setupOrientationRequests(t);
-        const soi = Buffer.from("ffd8", "hex");
-        const comment = Buffer.from("fffe0004ffe1", "hex");
-        const exif = Buffer.from("ffe100224578696600004d4d002a00000008000101120003000000010001000000000000ffd9", "hex");
-        const expected = Buffer.concat([soi, comment, exif]);
-        exif.writeUInt16BE(orientation, 28);
-        const jpeg = Buffer.concat([soi, comment, exif]);
+        const prefix = Buffer.from("ffd8fffe0004ffe1", "hex");
+        const expected = exifJpeg(1, { prefix });
+        const jpeg = exifJpeg(orientation, { prefix });
         requests[0].complete(
             fragmented
                 ? new ReadableStream({
@@ -3639,7 +3625,7 @@ for (const [orientation, fragmented] of [
         if (orientation === 6) assert.equal(corrected.rotate, 90);
 
         // Inline JPEGs use Cropper.js's own orientation handling.
-        cropper.replace(`data:image/jpeg;base64,${Buffer.concat([soi, exif]).toString("base64")}`);
+        cropper.replace(`data:image/jpeg;base64,${exifJpeg(orientation).toString("base64")}`);
         finishImageLoad();
         assert.deepEqual(corrected, transform());
     });
@@ -3673,10 +3659,10 @@ for (const [description, header, expectedReads] of [
     ["a TEM marker followed by end of image", "ffd8ff01ffd9"],
     [
         "normal orientation after APP1 bytes in a comment",
-        "ffd8fffe0004ffe1ffe100224578696600004d4d002a00000008000101120003000000010001000000000000",
+        Buffer.concat([Buffer.from("ffd8fffe0004ffe1", "hex"), exifSegment(1)]).toString("hex"),
         38
     ],
-    ["normal orientation", "ffd8ffe100224578696600004d4d002a00000008000101120003000000010001000000000000", 32],
+    ["normal orientation", jpegHeader(1).toString("hex"), 32],
     [
         "big-endian orientation count 0",
         "ffd8ffe100224578696600004d4d002a00000008000101120003000000000006000000000000",
@@ -3774,10 +3760,7 @@ for (const [crossOrigin, query, credentials] of [
         assert.equal(element.src, url);
 
         const parse = t.mock.method(globalThis, "URL");
-        const jpeg = Buffer.from(
-            "ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9",
-            "hex"
-        );
+        const jpeg = exifJpeg(6);
         requests[0].complete(jpeg);
         await setImmediate();
 
@@ -3816,10 +3799,7 @@ for (const { url, status, contentType, rotation } of [
             loadOriginal: false
         });
         element.crossOrigin = "anonymous";
-        const jpeg = Buffer.from(
-            "ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9",
-            "hex"
-        );
+        const jpeg = exifJpeg(6);
         finishOriginalLoad("load");
         assert.equal(requests[0].url, url);
         requests[0].respond(
@@ -4055,15 +4035,11 @@ test("ignores a late EXIF chunk when an image is replaced during a read", async 
 
 test("loads the original JPEG when reading its EXIF response body fails", async t => {
     const { cropper, error, finishImageLoad, ready, requests } = setupOrientationRequests(t);
-    const jpegHeader = Buffer.from(
-        "ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000",
-        "hex"
-    );
     let bodyController;
     const body = new ReadableStream({
         start(controller) {
             bodyController = controller;
-            controller.enqueue(jpegHeader);
+            controller.enqueue(jpegHeader(6));
         }
     });
     requests[0].respond(body, { headers: { "content-type": "image/jpeg" } });
@@ -4082,7 +4058,7 @@ test("loads the original JPEG when reading its EXIF response body fails", async 
 test("bounds decoded EXIF bytes even when the encoded Content-Length is smaller", async t => {
     const { cropper, finishImageLoad, finishOriginalLoad, image$, requests } = setupOrientationRequests(t);
     const byteLimit = 8 * 1024 * 1024;
-    const jpeg = Buffer.from("ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffd9", "hex");
+    const jpeg = exifJpeg(6);
     const encode = t.mock.method(require("../dist/jpeg-url"), "correctedJpegUrl");
     const headers = { "content-type": "image/jpeg", "content-encoding": "gzip", "content-length": "16384" };
     const cancel = t.mock.fn();
