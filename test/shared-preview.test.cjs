@@ -6,6 +6,49 @@ const { installDOMGlobals } = require("./dom-globals.cjs");
 const { default: Stream } = require("xstream");
 const { finishLoading, mountImage } = require("./image-lifecycle.cjs");
 
+for (const rebuild of [false, true]) {
+    const scenario = rebuild ? "a selector stops matching on rebuild" : "no preview is configured";
+    test(`skips external attachments when ${scenario}`, t => {
+        const { window } = new JSDOM('<div><img></div><div class="preview">Original</div>', {
+            url: "https://example.test/",
+            pretendToBeVisual: true
+        });
+        installDOMGlobals(t, window, "CustomEvent");
+        const { CropperComponent } = require("..");
+        const sinks = CropperComponent({
+            DOM: {},
+            image$: Stream.of("/image.png"),
+            props$: Stream.of({ checkOrientation: false, ...(rebuild && { preview: ".preview" }) })
+        });
+        t.after(() => sinks.dispose());
+        const element = window.document.querySelector("img");
+        mountImage(sinks, element);
+        const { cropper } = element;
+        if (rebuild) {
+            const target = window.document.querySelector(".preview");
+            finishLoading(cropper, 320, 240);
+            assert.deepEqual(cropper.previews, [target]);
+            target.classList.remove("preview");
+            cropper.replace("/next.png");
+            assert.equal(target.textContent, "Original");
+        }
+
+        const getter = t.mock.getter(window.HTMLImageElement.prototype, "src");
+        finishLoading(cropper, 320, 240);
+        const image = cropper.viewBox.querySelector("img");
+        assert.equal(
+            getter.mock.calls.some(call => call.this === image),
+            false
+        );
+        assert.equal(cropper.previewHandle, undefined);
+        assert.deepEqual(cropper.previews, []);
+        assert.equal(image.getAttribute("src"), cropper.url);
+        const transform = image.style.transform;
+        moveCropBox(cropper);
+        assert.notEqual(image.style.transform, transform);
+    });
+}
+
 for (const [first, last, disabled] of [
     [0, 1],
     [1, 0],
