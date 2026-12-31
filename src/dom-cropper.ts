@@ -22,7 +22,7 @@ const RuntimeCropper = NativeCropper as ImageConstructor<CropperRuntime>;
 const emptyPreviews = Object.freeze([]);
 
 export class DOMCropper extends RuntimeCropper {
-    declare private previewHandle?: PreviewHandle;
+    declare private previewHandle: PreviewHandle | undefined;
     private resizeMeasurement: Cropper.ContainerData | undefined;
 
     get previews(): readonly PreviewElement[] {

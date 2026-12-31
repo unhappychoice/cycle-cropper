@@ -51,7 +51,9 @@ export const attachPreviews = (
     targets: PreviewElement[],
     cropper: PreviewCropper,
     createImage: () => HTMLImageElement
-): PreviewHandle => {
+): PreviewHandle | undefined => {
+    if (!targets.length) return undefined;
+
     const { src, referrerPolicy } = cropper.viewBoxImage;
     const owner: Owner = { cropper, src, referrerPolicy };
     const elements = [...targets];
