@@ -25,11 +25,14 @@ export const inlineOrientationEntry = (bytes: Uint8Array): OrientationEntry | un
 
 export const createOrientationScanner = () => {
     let offset = 0;
+    let pending: { entry: OrientationEntry; end: number } | undefined;
     const scanExif = createExifScanner(8);
 
     // Resume at the first incomplete marker before appending the incoming chunk.
     return (prefix: Uint8Array, chunk: Uint8Array): OrientationEntry | false | undefined => {
         const size = prefix.length + chunk.length;
+        if (pending) return size < pending.end ? undefined : pending.entry;
+
         const byte = (index: number) => (index < prefix.length ? prefix[index]! : chunk[index - prefix.length]!);
         const word = (index: number, littleEndian = false) =>
             littleEndian ? byte(index) | (byte(index + 1) << 8) : (byte(index) << 8) | byte(index + 1);
@@ -65,7 +68,13 @@ export const createOrientationScanner = () => {
                     if (start + i >= size) return undefined;
                     if (byte(start + i) !== exifSignature[i]) return false;
                 }
-                return scanExif(word, start + tiffOffset, start + payloadLength, size);
+                const end = start + payloadLength;
+                const entry = scanExif(word, start + tiffOffset, end, size);
+                if (!entry || size >= end) return entry;
+
+                // A truncated APP1 must never trigger correction.
+                pending = { entry, end };
+                return undefined;
             }
             offset += 2 + length;
         }
@@ -113,8 +122,6 @@ const createExifScanner = (maxOrientation: number) => {
             if (offset + 2 > size) return undefined;
             const orientation = word(offset, littleEndian);
             if (orientation < 2 || orientation > maxOrientation) return false;
-            // A truncated APP1 must never trigger correction.
-            if (size < end) return undefined;
             return { offset, littleEndian, orientation };
         }
         return false;

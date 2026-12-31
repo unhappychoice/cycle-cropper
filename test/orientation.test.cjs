@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { queryObjects } = require("node:v8");
-const { inlineOrientationEntry } = require("../dist/jpeg-orientation");
+const { createOrientationScanner, inlineOrientationEntry } = require("../dist/jpeg-orientation");
 const jpegUrl = require("../dist/jpeg-url");
 const { requestOrientation } = require("../dist/orientation");
 const { exifJpeg, jpegHeader, orientationOffset } = require("./fixtures/exif-jpeg.cjs");
@@ -49,6 +49,27 @@ for (const order of ["big", "little"]) {
         jpeg.fill(0);
         assert.deepEqual(other, exifJpeg(6, { order }));
         assert.notDeepEqual(jpeg, other);
+    });
+
+    test(`waits for APP1 completion without rereading the ${order}-endian JPEG header`, () => {
+        const jpeg = jpegHeader(6, order);
+        const scan = createOrientationScanner();
+        const validated = orientationOffset + 2;
+        assert.equal(scan(Buffer.alloc(0), jpeg.subarray(0, validated)), undefined);
+
+        const expected = { offset: orientationOffset, littleEndian: order === "little", orientation: 6 };
+        for (let size = validated; size < jpeg.length; size++) {
+            const prefix = new Proxy(jpeg.subarray(0, size), {
+                get(target, key) {
+                    assert.equal(key, "length");
+                    return target.length;
+                }
+            });
+            assert.deepEqual(
+                scan(prefix, jpeg.subarray(size, size + 1)),
+                size + 1 === jpeg.length ? expected : undefined
+            );
+        }
     });
 
     test(`stops at a split ${order}-endian orientation of 1 without reading the APP1 remainder`, async t => {
