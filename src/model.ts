@@ -23,14 +23,15 @@ export const model = (actions: Actions) => {
     const disposed$ = disposal$.take(1);
     const invalidated$ = Stream.never<typeof invalidated>();
     let disposed = false;
-    // Keep a failed mount for cleanup, but stop forwarding selections to it.
+    // Keep a failed mount for cleanup, but stop forwarding commands to it.
     let mounted: State | undefined;
     let inputsFailed = false;
+    const activeMount = () => (disposed || inputsFailed ? undefined : mounted);
     let latestRatio: number | undefined;
     const ratioSubscription = actions.onAspectRatioChanged$?.subscribe({
         next: selection => {
             latestRatio = Math.max(0, selection) || NaN;
-            if (!inputsFailed) mounted?.setAspectRatio(latestRatio);
+            activeMount()?.setAspectRatio(latestRatio);
         }
     });
     const destroyMounted = () => {
@@ -112,7 +113,7 @@ export const model = (actions: Actions) => {
         // An earlier listener can invalidate the mount during synchronous delivery.
         currentState$: () => state$.filter(state => state.isCurrent()),
         isDisposed: () => disposed,
-        handleCropKey: (event: KeyboardEvent) => mounted?.handleCropKey(event),
+        handleCropKey: (event: KeyboardEvent) => activeMount()?.handleCropKey(event),
         dispose() {
             if (disposed) return;
             disposed = true;
