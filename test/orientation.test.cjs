@@ -85,7 +85,7 @@ for (const order of ["big", "little"]) {
         assert.equal(reader.read.mock.callCount(), 2);
     });
 
-    for (const size of [40, 41]) {
+    for (const size of [40, 41, 16384, 16385]) {
         test(`matches native and fallback Base64 for a ${size}-byte ${order}-endian JPEG`, t => {
             const littleEndian = order === "little";
             const jpeg = Buffer.alloc(size, 0xab);
