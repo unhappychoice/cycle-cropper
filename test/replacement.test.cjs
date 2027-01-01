@@ -590,6 +590,38 @@ test("guards movement and transforms before and during the first image load", as
     assert.deepEqual({ rotate, scaleX, scaleY }, { rotate: 90, scaleX: -1, scaleY: -1 });
 });
 
+for (const axis of ["scaleX", "scaleY"]) {
+    test(`rejects zero and non-finite ${axis} without changing the image or selected PNG`, async t => {
+        const { cropper, requestExport } = setupPixelExport(t);
+        const snapshot = () => ({
+            data: cropper.getData(),
+            image: cropper.getImageData(),
+            canvas: cropper.getCanvasData(),
+            transform: cropper.image.style.transform
+        });
+        const before = snapshot();
+        for (const factor of [0, -0, Infinity, -Infinity, NaN]) {
+            assert.equal(cropper[axis](factor), cropper);
+            assert.deepEqual(snapshot(), before);
+            assert.equal(axis === "scaleX" ? cropper.scale(factor, -1) : cropper.scale(-1, factor), cropper);
+            assert.deepEqual(snapshot(), before);
+            assert.equal(cropper.setData({ x: 10, [axis]: factor }), cropper);
+            assert.deepEqual(snapshot(), before);
+        }
+
+        cropper[axis](-1);
+        const flipped = cropper.getData();
+        assert.deepEqual(flipped, { ...before.data, [axis]: -1 });
+        cropper.scale(1).setData(flipped);
+        assert.deepEqual(cropper.getData(), flipped);
+        const result = await requestExport();
+        assert.equal(result.ok, true);
+        assert.equal(result.blob.type, "image/png");
+        const pixels = await decodePixels(result.blob, 40, 50);
+        assert.deepEqual(Buffer.from(pixels), Buffer.alloc(40 * 50 * 4, Buffer.from([0, 0, 0, 255])));
+    });
+}
+
 test("zooms to an absolute ratio and keeps the supplied pivot fixed", async t => {
     const { window, element, image$, sinks, currentCropper } = setup(t);
     t.after(() => sinks.dispose());
