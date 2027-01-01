@@ -5,6 +5,7 @@
     },
     "rules": {
         "eqeqeq": "error",
+        "no-unsafe-optional-chaining": ["error", { "disallowArithmeticOperators": true }],
         "typescript/ban-ts-comment": "error",
         "typescript/no-explicit-any": "error"
     },
