@@ -206,12 +206,30 @@ Disposal stops new export requests. Pending PNG results can still reach an activ
 
 ## Options
 
-`Props` accepts [Cropper.js 1.x options](https://github.com/fengyuanchen/cropperjs/tree/v1.7.0#options)
+`Props` accepts [Cropper.js 1.7.1 options](https://github.com/fengyuanchen/cropperjs/tree/v1.7.1#options)
 except for `crop`, `cropend`, `cropmove`, `cropstart`, and `zoom`. Subscribe to
 the corresponding sinks to handle those events.
 
 - `checkOrientation` defaults to `false`. Set it to `true` to [check JPEG orientation](#jpeg-orientation).
 - `wheelZoomRation` is a deprecated alias for `wheelZoomRatio`. The alias applies when `wheelZoomRatio` is omitted or `undefined`.
+
+### Rounded crops
+
+Set `borderRadius` in `props$` at mount time to round both the crop box and
+the [exported PNG](#png-export-results). For a circular avatar, use a square
+selection with a 50% radius:
+
+```typescript
+const props$ = Stream.of<Props | null | undefined>({
+    aspectRatio: 1,
+    borderRadius: "50%"
+});
+```
+
+The PNG stays square, with transparent pixels outside the circle. On a
+non-square selection, `"50%"` produces an ellipse. For rounded corners, use
+a pixel radius such as `12` or `"12px"`. The radius scales with the crop box
+when exported. The default is `0` (square corners).
 
 ### JPEG orientation
 
