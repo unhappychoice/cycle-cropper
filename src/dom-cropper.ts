@@ -181,6 +181,11 @@ export class DOMCropper extends RuntimeCropper {
         this.previewHandle = attachPreviews(previews, this, createImage);
     }
 
+    override preview(): void {
+        super.preview();
+        this.previewHandle?.setVisible(this.cropped);
+    }
+
     resetPreview(): void {
         this.previewHandle?.release();
         cropperRoots.delete(this.cropper);

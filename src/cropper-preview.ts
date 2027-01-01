@@ -43,6 +43,7 @@ const activeAttachments = new WeakMap<PreviewElement, Attachment>();
 
 export type PreviewHandle = {
     readonly active: readonly PreviewElement[];
+    setVisible(visible: boolean): void;
     prepareReplacement(src: string, referrerPolicy: string): void;
     release(): void;
 };
@@ -58,10 +59,18 @@ export const attachPreviews = (
     const owner: Owner = { cropper, src, referrerPolicy };
     const elements = [...targets];
     elements.forEach(savePreview);
+    let visible = false;
     let attached = elements.map(element => attachPreview(element, owner, createImage));
     return {
         get active() {
             return (owner.cached ??= Object.freeze(attached.filter(entry => !entry.next).map(entry => entry.element)));
+        },
+        setVisible(next) {
+            if (visible === next) return;
+            visible = next;
+            attached.forEach(({ image }) => {
+                image.style.display = visible ? "block" : "none";
+            });
         },
         prepareReplacement(src, referrerPolicy) {
             owner.src = src;
@@ -101,7 +110,7 @@ const attachPreview = (element: PreviewElement, owner: Owner, createImage: () =>
     }
     const image = createImage();
     image.style.cssText =
-        "display:block;width:100%;height:auto;min-width:0!important;min-height:0!important;" +
+        "display:none;width:100%;height:auto;min-width:0!important;min-height:0!important;" +
         "max-width:none!important;max-height:none!important;image-orientation:0deg!important;";
     const entry = { element, owner, image, style: element.getAttribute("style"), previous: active, next: undefined };
     if (active) active.next = entry;
