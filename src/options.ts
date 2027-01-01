@@ -12,5 +12,10 @@ export type CropperOptions = Omit<Cropper.Options, LifecycleCallbacks> &
 export const toCropperOptions = (props: Props | null | undefined): CropperOptions => {
     const { wheelZoomRation, wheelZoomRatio = wheelZoomRation, checkOrientation = false, ...options } = props || {};
 
+    if (isInfiniteRatio(options.aspectRatio)) options.aspectRatio = NaN;
+    if (isInfiniteRatio(options.initialAspectRatio)) options.initialAspectRatio = NaN;
+
     return { ...options, ...(wheelZoomRatio === undefined ? {} : { wheelZoomRatio }), checkOrientation };
 };
+
+export const isInfiniteRatio = (ratio?: number): boolean => ratio === Infinity || ratio === -Infinity;

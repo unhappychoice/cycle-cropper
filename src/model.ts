@@ -5,7 +5,7 @@ import { type CropperRuntime, guardGesture, rebaseCropBoxDrag } from "./cropper-
 import { Actions } from "./intent";
 import { CropEndEvent, CropEvent, CropMoveEvent, CropStartEvent, EventSinks, Props, ZoomEvent } from "./interfaces";
 import { handleCropKey } from "./keyboard";
-import { CropperOptions, toCropperOptions } from "./options";
+import { CropperOptions, isInfiniteRatio, toCropperOptions } from "./options";
 
 interface State extends EventSinks {
     cropper: CropperRuntime | undefined;
@@ -29,6 +29,7 @@ export const model = (actions: Actions) => {
     let latestRatio: number | undefined;
     const ratioSubscription = actions.onAspectRatioChanged$?.subscribe({
         next: selection => {
+            if (isInfiniteRatio(selection)) return;
             latestRatio = Math.max(0, selection) || NaN;
             if (!inputsFailed) mounted?.setAspectRatio(latestRatio);
         }

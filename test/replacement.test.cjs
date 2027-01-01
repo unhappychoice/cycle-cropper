@@ -2862,6 +2862,59 @@ test("carries the ratio selected while disabled over to the first crop of the re
     assert.ok(Math.abs(ratio() - 16 / 9) < 0.001);
 });
 
+test("ignores infinite initial ratios and starts with a usable free-form crop", t => {
+    const { currentCropper, sinks } = setup(t, Stream.never(), {
+        initialImage: "first.png",
+        autoCrop: true,
+        aspectRatio: Infinity,
+        initialAspectRatio: Infinity
+    });
+    t.after(() => sinks.dispose());
+    const cropper = currentCropper();
+    assert.ok(Number.isNaN(cropper.options.aspectRatio));
+    assert.ok(Number.isNaN(cropper.options.initialAspectRatio));
+    finishLoading(cropper, 320, 240);
+    assert.ok(cropper.getData().height > 0);
+});
+
+test("ignores infinite presets before ready and keeps the last valid ratio across replacements and remounts", async t => {
+    const { document, element, image$, sinks, selectRatio, loadImage, ratio } = setupRatioSelection(t);
+    t.after(() => sinks.dispose());
+    image$.shamefullySendNext("first.png");
+    selectRatio(2);
+    selectRatio(Infinity);
+    await Promise.resolve();
+    loadImage();
+    assert.equal(ratio(), 2);
+
+    selectRatio(Infinity);
+    image$.shamefullySendNext("second.png");
+    await Promise.resolve();
+    loadImage();
+    assert.equal(ratio(), 2);
+
+    const container = element.parentNode;
+    element.remove();
+    unmountImage(sinks);
+    const remounted = document.createElement("img");
+    container.append(remounted);
+    mountImage(sinks, remounted);
+    loadImage();
+    assert.equal(ratio(), 2);
+});
+
+test("ignores infinite presets without changing the active crop or blocking PNG export", async t => {
+    const aspectRatio$ = Stream.never();
+    const { cropper, requestExport } = setupPixelExport(t, aspectRatio$);
+    aspectRatio$.shamefullySendNext(1);
+    const selection = cropper.getData();
+    aspectRatio$.shamefullySendNext(Infinity);
+    aspectRatio$.shamefullySendNext(-Infinity);
+    assert.equal(cropper.options.aspectRatio, 1);
+    assert.deepEqual(cropper.getData(), selection);
+    assert.equal((await requestExport()).ok, true);
+});
+
 test("preserves the crop for repeated presets and carries changes over to replacements and remounts", async t => {
     const {
         document,

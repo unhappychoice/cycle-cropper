@@ -129,7 +129,9 @@ coordinates and dimensions.
 ### When aspect ratio changes take effect
 
 A ready, enabled cropper normally applies a new `aspectRatio$` value immediately.
-Repeating the current ratio preserves the selection. Two cases defer changes:
+The stream ignores positive and negative infinity, preserving the current or
+queued ratio. Infinite `aspectRatio` and `initialAspectRatio` options are treated
+as `NaN`. Repeating the current ratio preserves the selection. Two cases defer changes:
 
 - If a crop or zoom listener emits a ratio, the component waits until all
   listeners have received the current event. For example, if the first
