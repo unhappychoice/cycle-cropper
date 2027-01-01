@@ -32,7 +32,7 @@ export const correctedJpegUrl = ({ bytes, offset, littleEndian }: OrientedJpeg):
 
     const chunks: string[] = [];
     for (let start = 0; start < bytes.length; start += 8192) {
-        chunks.push(String.fromCharCode(...bytes.subarray(start, start + 8192)));
+        chunks.push(Reflect.apply(String.fromCharCode, null, bytes.subarray(start, start + 8192)));
     }
     return inlineJpegPrefix + btoa(chunks.join(""));
 };
