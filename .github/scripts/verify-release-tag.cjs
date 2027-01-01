@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { valid } = require("semver");
 
 function verifyReleaseTag(version, tag) {
-    assert.ok(valid(version), "package.json must contain a valid SemVer version");
+    assert.ok(/^[0-9]/.test(version) && valid(version), "package.json must contain a valid SemVer version");
     assert.equal(tag, `v${version}`, "The release tag must match package.json");
 }
 
