@@ -1399,6 +1399,38 @@ test("emits a single initial crop after applying saved rotation and scaling", t 
     assert.deepEqual(crops, [data]);
 });
 
+for (const rotate of [Infinity, -Infinity, NaN]) {
+    for (const saved of [true, false]) {
+        test(`ignores ${rotate} rotation in ${saved ? "saved data" : "setData()"} and exports after rotating`, async t => {
+            const data = Object.freeze({ x: 20, y: 60, width: 100, height: 80, rotate });
+            const export$ = Stream.create();
+            const { window, sinks, currentCropper } = setup(t, export$, {
+                initialImage: "first.png",
+                autoCrop: true,
+                data: saved ? data : { rotate: -90 }
+            });
+            t.after(() => sinks.dispose());
+            const results = [];
+            sinks.exportResult$.addListener({ next: result => results.push(result) });
+            const cropper = currentCropper();
+            finishLoading(cropper, 320, 240);
+
+            if (!saved) assert.equal(cropper.setData(data), cropper);
+            assert.partialDeepStrictEqual(cropper.getData(true), { ...data, rotate: saved ? 0 : -90 });
+            assert.ok(Object.values(cropper.getCanvasData()).every(Number.isFinite));
+            assert.ok(Object.values(cropper.getCropBoxData()).every(Number.isFinite));
+
+            cropper.setData({ rotate: -22.5 });
+            assert.equal(cropper.getData().rotate, -22.5);
+            trackExportCanvases(t, window, cropper.image, () => createCanvas(320, 240));
+            export$.shamefullySendNext(null);
+            await setImmediate();
+            assert.equal(results[0].ok, true);
+            await decodePixels(results[0].blob, data.width, data.height);
+        });
+    }
+}
+
 test("restores a saved rectangle manually after the image is ready with autoCrop disabled", t => {
     const savedCrop = { x: 20, y: 30, width: 100, height: 80 };
     const { currentCropper } = setup(t, undefined, {

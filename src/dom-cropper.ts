@@ -29,6 +29,13 @@ export class DOMCropper extends RuntimeCropper {
         return this.previewHandle?.active ?? emptyPreviews;
     }
 
+    override setData(data: Cropper.SetDataOptions): this {
+        if (data?.rotate === undefined || Number.isFinite(data.rotate)) return super.setData(data);
+
+        const { rotate: _rotate, ...rest } = data;
+        return super.setData(rest);
+    }
+
     override clear(): this {
         // Finish hiding the box and removing the modal before a crop listener can recreate it.
         this.updateGeometry(() => super.clear());
