@@ -90,6 +90,7 @@ export const rebaseCropBoxDrag = (cropper: CropperRuntime) => {
     if (!cropper.cropBoxDragStartData) return;
     // Cropper.js snapshots the box on the next move and measures displacement from the pointer start.
     cropper.cropBoxDragStartData = null;
+    cropper.cropBoxDragStartAction = cropper.action;
     const { pointers } = cropper;
     Object.keys(pointers).forEach(key => {
         const pointer = pointers[key]!;
