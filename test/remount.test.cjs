@@ -278,6 +278,37 @@ test("stops delivering a cropper destroyed in a mount listener", t => {
     assert.equal(mapped.mock.callCount(), 0);
 });
 
+test("take and drop ignore a cropper destroyed by an earlier mount listener", t => {
+    const { props$, sinks, croppers } = setup();
+    t.after(sinks.dispose);
+    const firstImage = {};
+    const taken = [];
+    const dropped = [];
+    sinks.cropper$.addListener({
+        next: cropper => {
+            if (cropper.element === firstImage) cropper.destroy();
+        }
+    });
+    sinks.cropper$.take(1).addListener({
+        next: cropper => taken.push(cropper),
+        complete: () => taken.push("complete")
+    });
+    sinks.cropper$.drop(1).addListener({ next: cropper => dropped.push(cropper) });
+
+    props$.shamefullySendNext({});
+    mountImage(sinks, firstImage);
+    assert.equal(croppers[0].destroyed, true);
+    assert.deepEqual(taken, []);
+    unmountImage(sinks);
+    mountImage(sinks, {});
+    assert.deepEqual(taken, [croppers[1], "complete"]);
+    assert.deepEqual(dropped, []);
+
+    unmountImage(sinks);
+    mountImage(sinks, {});
+    assert.deepEqual(dropped, [croppers[2]]);
+});
+
 test("replays the synchronous remount after the previous mount notification resumes", t => {
     const { props$, sinks, croppers } = setup();
     const firstImage = {};
