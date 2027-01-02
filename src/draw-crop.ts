@@ -2,12 +2,14 @@ import Cropper from "cropperjs";
 import type { CropperRuntime } from "./cropper-runtime";
 import { applyRoundedMask } from "./rounded-mask";
 
+export type NaturalSize = Pick<Cropper.CanvasData, "naturalWidth" | "naturalHeight">;
+type CropImage = NaturalSize & Partial<Pick<Cropper.ImageData, "rotate" | "scaleX" | "scaleY">>;
 type CropperImage = Pick<CropperRuntime, "image" | "options">;
 
 export const drawCrop = (
     cropper: CropperImage,
-    source: Cropper.CanvasData,
-    image: Cropper.ImageData,
+    source: NaturalSize,
+    image: CropImage,
     crop: Cropper.Data,
     cropBoxWidth: number,
     output = cropOutputSize(source, crop)
@@ -42,7 +44,7 @@ export const drawCrop = (
     return canvas;
 };
 
-export const cropOutputSize = (source: Cropper.CanvasData, crop: Cropper.Data) => {
+export const cropOutputSize = (source: NaturalSize, crop: Cropper.Data) => {
     const sourceWidth = canvasInteger(source.naturalWidth);
     const sourceHeight = canvasInteger(source.naturalHeight);
     // Cropper.js fits the rescaled crop aspect ratio into the source canvas when its width rounds up.
@@ -60,7 +62,7 @@ export const cropOutputSize = (source: Cropper.CanvasData, crop: Cropper.Data) =
 const drawSelection = (
     context: CanvasRenderingContext2D,
     element: HTMLImageElement,
-    image: Cropper.ImageData,
+    image: CropImage,
     horizontal: CropAxis,
     vertical: CropAxis
 ): void => {
@@ -100,7 +102,7 @@ const cropAxis = (position: number, length: number, extent: number, scale: numbe
 const orientAxis = (axis: CropAxis, extent: number, direction: number): CropAxis =>
     direction === -1 ? { ...axis, start: extent - axis.start - axis.size, offset: axis.offset + axis.drawSize } : axis;
 
-const isDirectCrop = (source: Cropper.CanvasData, image: Cropper.ImageData): boolean => {
+const isDirectCrop = (source: NaturalSize, image: CropImage): boolean => {
     const { naturalWidth, naturalHeight, rotate = 0, scaleX = 1, scaleY = 1 } = image;
     const swap = Math.abs(rotate % 180) === 90;
     return (
