@@ -252,10 +252,13 @@ arrow key to resize. Tab to **Save** and press Enter to export the selection.
 See [PNG export troubleshooting](docs/troubleshooting.md#why-did-saving-a-png-fail)
 for the failure reasons and how to retry.
 
-`pixel-budget-exceeded` means the original image, the transformed
-source canvas, or the selected crop exceeds 8,388,608 pixels. The check rounds
-fractional dimensions up and runs before allocating an export canvas. Crops entirely
-outside the image use only the transparent output canvas. Overlapping crops
+The exporter checks the original image, transformed source canvas, selected
+crop, and calculated PNG output separately before allocating an export canvas.
+It rounds each dimension up and returns `pixel-budget-exceeded` if any size
+is invalid or exceeds 8,388,608 pixels.
+
+Crops entirely outside the image use only the transparent output canvas.
+Overlapping crops
 can be drawn directly into the output canvas when the rotation
 is a multiple of 90°, both natural dimensions are even, and each scale factor is 1 or -1. This
 includes horizontal and vertical flips and crops with rounded corners. Areas

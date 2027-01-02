@@ -180,7 +180,7 @@ order as `{ ok: true, blob }` for a PNG or `{ ok: false, reason }` for a failure
 | `busy` | The component already has two exports in progress. It rejects the request immediately. |
 | `not-ready` | The cropper or its canvas is unavailable, an image update is queued, or a replacement image is still loading. |
 | `no-crop` | The crop box is missing or its width or height is not positive. |
-| `pixel-budget-exceeded` | The original image, transformed source canvas, or crop has invalid dimensions or exceeds 8,388,608 pixels after rounding each dimension up. |
+| `pixel-budget-exceeded` | The original image, transformed source canvas, selected crop, or calculated PNG output has invalid dimensions or exceeds 8,388,608 pixels after rounding each dimension up. |
 | `encoding-failed` | Capturing or encoding the crop throws an exception, or `toBlob()` returns no blob through its callback. |
 
 The component checks for duplicate URLs in the [image update](#image-updates)
