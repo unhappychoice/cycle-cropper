@@ -49,6 +49,63 @@ for (const rebuild of [false, true]) {
     });
 }
 
+function mountPreview(element, index) {
+    const { CropperComponent } = require("..");
+    const sinks = CropperComponent({
+        DOM: {},
+        image$: Stream.of(`/image-${index}.png`),
+        props$: Stream.of({ preview: ".preview", checkOrientation: false })
+    });
+    mountImage(sinks, element);
+    const { cropper } = element;
+    finishLoading(cropper, 320, 240);
+    return { cropper, sinks };
+}
+
+for (const shared of [false, true]) {
+    const scenario = shared ? "when a shared preview resumes" : "in the active preview";
+    test(`hides a cleared selection ${scenario} until a new crop is drawn`, t => {
+        const { window } = new JSDOM('<div><img></div><div><img></div><div class="preview">Original</div>', {
+            url: "https://example.test/",
+            pretendToBeVisual: true
+        });
+        installDOMGlobals(t, window, "CustomEvent");
+        const preview = window.document.querySelector(".preview");
+        Object.defineProperties(preview, { offsetWidth: { value: 100 }, offsetHeight: { value: 80 } });
+        const original = preview.firstChild;
+        const [first, second] = window.document.querySelectorAll("img");
+        const { cropper, sinks } = mountPreview(first, 0);
+        cropper.setData({ x: 70, y: 50, width: 120, height: 100 });
+        const image = preview.firstChild;
+        assert.equal(image.style.display, "block");
+        assert.equal(preview.style.width, "96px");
+
+        const other = shared && mountPreview(second, 1);
+        const active = preview.firstChild;
+        cropper.clear();
+        if (other) {
+            assert.equal(preview.firstChild, active);
+            assert.equal(active.style.display, "block");
+            other.sinks.dispose();
+        }
+        assert.equal(preview.firstChild, image);
+        assert.equal(image.style.display, "none");
+        cropper.replace("/b.png", true);
+        assert.equal(image.src, "https://example.test/b.png");
+        assert.equal(image.style.display, "none");
+
+        cropper.crop();
+        assert.equal(image.style.display, "block");
+        cropper.setData({ x: 20, y: 30, width: 200, height: 100 });
+        assert.equal(preview.style.width, "100px");
+        assert.equal(preview.style.height, "50px");
+        assert.match(image.style.transform, /translateX\(-10px\) translateY\(-15px\)/);
+        sinks.dispose();
+        assert.equal(preview.firstChild, original);
+        assert.equal(preview.getAttribute("style"), null);
+    });
+}
+
 for (const [first, last, disabled] of [
     [0, 1],
     [1, 0],
@@ -68,16 +125,8 @@ for (const [first, last, disabled] of [
         Object.defineProperties(preview, { offsetWidth: { value: 100 }, offsetHeight: { value: 80 } });
         const originalStyle = preview.getAttribute("style");
         const originalChildren = Array.from(preview.childNodes);
-        const { CropperComponent } = require("..");
         const mounted = Array.from(document.querySelectorAll("img")).map((element, index) => {
-            const sinks = CropperComponent({
-                DOM: {},
-                image$: Stream.of(`/image-${index}.png`),
-                props$: Stream.of({ preview: ".preview", checkOrientation: false })
-            });
-            mountImage(sinks, element);
-            const { cropper } = element;
-            finishLoading(cropper, 320, 240);
+            const { cropper, sinks } = mountPreview(element, index);
             assert.equal(cropper.ready, true);
             assert.deepEqual(cropper.previews, [preview]);
             return { cropper, sinks, image: preview.firstElementChild, previews: cropper.previews };
