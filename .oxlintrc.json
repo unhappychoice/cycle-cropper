@@ -4,6 +4,7 @@
         "correctness": "error"
     },
     "rules": {
+        "array-callback-return": "error",
         "eqeqeq": "error",
         "no-unsafe-optional-chaining": ["error", { "disallowArithmeticOperators": true }],
         "typescript/ban-ts-comment": "error",
