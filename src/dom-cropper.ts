@@ -2,6 +2,7 @@ import Cropper from "cropperjs";
 import type { CropperRuntime } from "./cropper-runtime";
 import {
     attachPreviews,
+    containsSource,
     cropperRoots,
     overlapsCropper,
     resolvePreviews,
@@ -117,7 +118,7 @@ export class DOMCropper extends RuntimeCropper {
         let previews: PreviewElement[];
         try {
             previews = resolvePreviews(this.element.ownerDocument, this.options.preview);
-            if (previews.some(preview => preview.contains(this.element))) {
+            if (previews.some(preview => containsSource(preview, this.element))) {
                 throw new Error("A preview target cannot contain the cropper source element.");
             }
             if (previews.some(overlapsCropper)) {

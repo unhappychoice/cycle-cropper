@@ -30,14 +30,45 @@ type Attachment = {
     style: string | null;
 };
 
-export const cropperRoots = new WeakSet<Element>();
+const mountedRoots = new WeakSet<Element>();
+const shadowRoots = new WeakMap<Element, ShadowRoot>();
+
+const shadowRootOf = (element: Element): ShadowRoot | undefined => {
+    const root = element.getRootNode?.();
+    return root?.nodeType === 11 && "host" in root ? (root as ShadowRoot) : undefined;
+};
+
+export const cropperRoots = {
+    add(element: Element): void {
+        mountedRoots.add(element);
+        // Closed roots are only accessible from inside the shadow tree.
+        for (let root = shadowRootOf(element); root; root = shadowRootOf(root.host)) {
+            shadowRoots.set(root.host, root);
+        }
+    },
+    delete: (element: Element) => mountedRoots.delete(element)
+};
+
+export const containsSource = (target: Element, source: Element): boolean => {
+    if (target.contains(source)) return true;
+    for (let root = shadowRootOf(source); root; root = shadowRootOf(root.host)) {
+        if (target !== root.host && target.contains(root.host)) return true;
+    }
+    return false;
+};
 
 export const overlapsCropper = (target: PreviewElement): boolean => {
     for (let node: Element | null = target; node; node = node.parentElement) {
-        if (cropperRoots.has(node)) return true;
+        if (mountedRoots.has(node)) return true;
     }
-    return Array.from(target.querySelectorAll("*")).some(node => cropperRoots.has(node));
+    return containsCropper(target);
 };
+
+const containsCropper = (target: Element | ShadowRoot): boolean =>
+    Array.from(target.querySelectorAll("*")).some(node => {
+        const shadow = node.shadowRoot ?? shadowRoots.get(node);
+        return mountedRoots.has(node) || (!!shadow && containsCropper(shadow));
+    });
 
 const activeAttachments = new WeakMap<PreviewElement, Attachment>();
 

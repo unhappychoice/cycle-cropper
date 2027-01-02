@@ -182,6 +182,50 @@ for (const target of ["selector", "element"]) {
     });
 }
 
+for (const owner of ["source", "sibling"]) {
+    test(`rejects a ${owner} preview above a shadow host without detaching the cropper`, t => {
+        const { document, CropperComponent } = setupDOM(t);
+        const preview = document.createElement("div");
+        preview.id = "preview";
+        const host = document.createElement("div");
+        preview.append(host);
+        document.body.append(preview);
+        const shadow = host.attachShadow({ mode: owner === "source" ? "open" : "closed" });
+        const container = document.createElement("div");
+        const source = document.createElement("img");
+        container.append(source);
+        shadow.append(container);
+        const error = t.mock.fn();
+
+        function mount(element, target) {
+            const sinks = CropperComponent({
+                DOM: {},
+                image$: Stream.of("/photo.png"),
+                props$: Stream.of({ checkOrientation: false, preview: target, error })
+            });
+            t.after(() => sinks.dispose());
+            mountImage(sinks, element);
+            finishLoading(element.cropper, 320, 240);
+        }
+
+        const sibling = document.querySelector("#cropper-image");
+        if (owner === "sibling") mount(source, "");
+        const element = owner === "source" ? source : sibling;
+        mount(element, "#preview");
+
+        assert.equal(error.mock.callCount(), 1);
+        assert.equal(error.mock.calls[0].this, element);
+        const message = error.mock.calls[0].arguments[0].detail.message;
+        assert.match(message, owner === "source" ? /contain the cropper source/ : /overlap another mounted cropper/);
+        assert.equal(element.cropper.ready, false);
+        assert.equal(preview.firstChild, host);
+        assert.equal(preview.cropperPreview, undefined);
+        assert.equal(source.isConnected, true);
+        assert.equal(source.parentElement, container);
+        if (owner === "sibling") assert.equal(source.cropper.canvas.isConnected, true);
+    });
+}
+
 for (const target of ["selector", "element", "source ancestor"]) {
     test(`rejects a sibling cropper preview supplied by ${target} without disrupting its controls`, t => {
         const { document, element, sinks, currentCropper } = setup(t, undefined, {
