@@ -35,6 +35,11 @@ export class DOMCropper extends RuntimeCropper {
         return this;
     }
 
+    override setData(data: Cropper.SetDataOptions): this {
+        this.updateGeometry(() => super.setData(data));
+        return this;
+    }
+
     override enable(): this {
         const wasDisabled = this.disabled;
         super.enable();
