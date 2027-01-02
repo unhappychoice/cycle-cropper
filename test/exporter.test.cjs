@@ -37,6 +37,21 @@ test("rejects oversized crops before requesting a fallback canvas", async t => {
     assert.equal(render.mock.callCount(), 0);
 });
 
+test("releases slots immediately when normalized output rounds to zero pixels", async t => {
+    const cropper = makeCropper();
+    cropper.getCanvasData = () => ({ naturalWidth: 31.9999999999999, naturalHeight: 32 });
+    cropper.getData = () => ({ x: 0, y: 0, width: 1, height: 64 });
+    const createElement = t.mock.fn();
+    cropper.image = { ownerDocument: { createElement } };
+    const render = t.mock.method(cropper, "getCroppedCanvas");
+    const exportCrop = createExporter();
+
+    const results = await Promise.all(Array.from({ length: 3 }, () => resultOf(exportCrop(cropper))));
+    assert.deepEqual(results, Array(3).fill({ ok: false, reason: "encoding-failed" }));
+    assert.equal(createElement.mock.callCount(), 0);
+    assert.equal(render.mock.callCount(), 0);
+});
+
 test("rejects oversized normalized output before allocating a canvas", async t => {
     const cropper = makeCropper();
     // A source height that truncates to zero makes Cropper.js derive output height from width alone.
