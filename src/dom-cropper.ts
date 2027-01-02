@@ -165,8 +165,14 @@ export class DOMCropper extends RuntimeCropper {
             if (!selection) return;
 
             const ratio = resizeRatio(previous, this.containerData);
+            const restoredBox = scaleBox(selection.cropBox, ratio);
+            if (this.cropped && this.options.viewMode === 1) {
+                // Recompute the canvas minimum from the saved selection before setCanvasData clamps it.
+                Object.assign(this.cropBoxData, restoredBox);
+                this.limitCanvas(true, false);
+            }
             this.setCanvasData(scaleBox(selection.canvas, ratio));
-            this.setCropBoxData(scaleBox(selection.cropBox, ratio));
+            this.setCropBoxData(restoredBox);
         });
     }
 
