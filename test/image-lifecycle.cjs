@@ -1,6 +1,12 @@
+function findImage(vnode) {
+    if (/^img#cropper-image-\d+$/.test(vnode?.sel)) return vnode;
+    return vnode?.children?.reduce((image, child) => image ?? findImage(child), undefined);
+}
+
 function imageVNode(sinks) {
     let vnode;
-    sinks.DOM.addListener({ next: root => (vnode = root.children[0]) });
+    sinks.DOM.addListener({ next: root => (vnode = findImage(root)) });
+    if (!vnode) throw new Error("Source image VNode not found");
     return vnode;
 }
 

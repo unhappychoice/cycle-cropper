@@ -31,10 +31,10 @@ require.cache[cropperModule].exports = class {
 
 const { CropperComponent } = require("../dist/component");
 
-const setup = export$ => {
+const setup = (export$, keyboard) => {
     const image$ = Stream.create();
     const props$ = Stream.create();
-    const sinks = CropperComponent({ DOM: {}, image$, props$, export$ });
+    const sinks = CropperComponent({ DOM: {}, image$, props$, export$, keyboard });
     const croppers = [];
     const subscription = sinks.cropper$.subscribe({ next: cropper => croppers.push(cropper) });
 
@@ -68,6 +68,20 @@ test("replays the cropper only while its image is mounted", () => {
     assert.deepEqual(croppers, [firstCropper, secondCropper]);
     assert.deepEqual(mounted, [firstCropper, secondCropper]);
     assert.deepEqual(unmounted, [secondCropper]);
+});
+
+test("remounts the source image with keyboard controls enabled", t => {
+    const { props$, sinks, croppers } = setup(undefined, true);
+    t.after(sinks.dispose);
+    const first = {};
+    const second = {};
+    props$.shamefullySendNext({});
+    mountImage(sinks, first);
+    assert.equal(croppers[0].element, first);
+    unmountImage(sinks);
+    assert.equal(croppers[0].destroyed, true);
+    mountImage(sinks, second);
+    assert.equal(croppers[1].element, second);
 });
 
 const memoryOperators = {
