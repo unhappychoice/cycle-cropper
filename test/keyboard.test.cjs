@@ -304,3 +304,55 @@ test("disposing before first insertion leaves the keyboard control available for
     finishLoading(cropper, 320, 240);
     assert.ok(control.querySelector("img"));
 });
+
+for (const input of ["image$", "props$"]) {
+    test(`keyboard and ratio commands wait for a remount after an error from ${input}`, async t => {
+        const { window } = new JSDOM('<div tabindex="0"><p></p></div>', { pretendToBeVisual: true });
+        installDOMGlobals(t, window, "CustomEvent");
+        const { document } = window;
+        const { CropperComponent } = require("..");
+        const inputs = { image$: Stream.never(), props$: Stream.never() };
+        const aspectRatio$ = Stream.never();
+        const sinks = CropperComponent({ DOM: {}, ...inputs, aspectRatio$, keyboard: true });
+        t.after(sinks.dispose);
+        const control = document.querySelector("div");
+        let imageHook;
+        sinks.DOM.addListener({
+            next: ({ children: [keyboard, container] }) => {
+                keyboard.data.hook.insert({ elm: control });
+                imageHook = container.children[0].data.hook;
+            }
+        });
+        const mount = url => {
+            const element = document.createElement("img");
+            document.body.append(element);
+            sinks.cropper$.addListener({ error() {} });
+            inputs.props$.shamefullySendNext({ autoCrop: false, aspectRatio: 2 });
+            inputs.image$.shamefullySendNext(url);
+            imageHook.insert({ elm: element });
+            finishLoading(element.cropper, 320, 240);
+            return element.cropper;
+        };
+        const pressEnter = () =>
+            !control.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+
+        const first = mount("first.png");
+        const crop = t.mock.method(first, "crop");
+        const destroy = t.mock.method(first, "destroy");
+        control.focus();
+        inputs[input].shamefullySendError(new Error("Input failed"));
+        await setImmediate();
+        aspectRatio$.shamefullySendNext(3);
+        assert.equal(document.activeElement, control);
+        assert.equal(pressEnter(), false);
+        assert.equal(crop.mock.callCount(), 0);
+        assert.equal(first.options.aspectRatio, 2);
+        assert.equal(destroy.mock.callCount(), 0);
+
+        const second = mount("second.png");
+        assert.equal(destroy.mock.callCount(), 1);
+        assert.equal(second.options.aspectRatio, 3);
+        assert.equal(pressEnter(), true);
+        assert.equal(second.cropped, true);
+    });
+}
