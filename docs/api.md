@@ -110,7 +110,8 @@ before the new image appears. The last selected ratio remains in effect after
 the swap.
 
 If you only need a PNG, request it through `export$`. While the swap is pending,
-`exportResult$` reports `{ ok: false, reason: "not-ready" }` so you can retry.
+`exportResult$` emits `busy` synchronously if both export slots are occupied.
+Otherwise, it emits `not-ready` asynchronously. Retry after the swap finishes.
 
 `getImageData()` can return an empty object before Cropper.js determines the
 image dimensions. `getContainerData()` and `getCanvasData()` return empty
@@ -175,6 +176,12 @@ Subscribe to `exportResult$` before triggering `export$`. Without an `export$`
 source, the result stream completes immediately. Results arrive in completion
 order as `{ ok: true, blob }` for a PNG or `{ ok: false, reason }` for a failure.
 
+The component checks the two-export limit first. If both slots are occupied,
+`exportResult$` emits `busy` synchronously, even when an image update is pending.
+With a free slot, the component checks image readiness during the trigger.
+It delivers the result through a Promise, so even a `not-ready` failure arrives
+after the current call stack clears.
+
 | Reason | When it occurs |
 | --- | --- |
 | `busy` | The component already has two exports in progress. It rejects the request immediately. |
@@ -184,8 +191,9 @@ order as `{ ok: true, blob }` for a PNG or `{ ok: false, reason }` for a failure
 | `encoding-failed` | Capturing or encoding the crop throws an exception, or `toBlob()` returns no blob through its callback. |
 
 The component checks for duplicate URLs in the [image update](#image-updates)
-microtask. Even if you emit the current URL on `image$`, triggering `export$`
-synchronously returns `not-ready`. For an already loaded crop, retry after
+microtask. If you emit the current URL on `image$` and trigger `export$` before
+that microtask runs, the update is still queued. With a free slot, you receive
+`not-ready` asynchronously. For an already loaded crop, retry after
 that microtask runs. A duplicate does not fire `ready` again. If the update
 starts loading a replacement, wait for its `ready` callback before retrying.
 

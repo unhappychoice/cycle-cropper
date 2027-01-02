@@ -911,6 +911,36 @@ for (const entryPoint of ["image$", "replace() in a crop listener"]) {
     });
 }
 
+test("emits busy synchronously before checking a queued duplicate URL and not-ready asynchronously", async t => {
+    const export$ = Stream.never();
+    const url = "https://example.test/first.png";
+    const { window, image$, sinks, currentCropper } = setup(t, export$, { initialImage: url, autoCrop: true });
+    t.after(() => sinks.dispose());
+    finishLoading(currentCropper(), 320, 240);
+    const callbacks = [];
+    const canvas = window.HTMLCanvasElement.prototype;
+    t.mock.method(canvas, "getContext", () => ({ drawImage() {} }));
+    t.mock.method(canvas, "toBlob", callback => callbacks.push(callback));
+    const results = [];
+    sinks.exportResult$.addListener({ next: result => results.push(result) });
+
+    export$.shamefullySendNext(null);
+    export$.shamefullySendNext(null);
+    assert.equal(callbacks.length, 2);
+    image$.shamefullySendNext(url);
+    export$.shamefullySendNext(null);
+    const busy = { ok: false, reason: "busy" };
+    assert.deepEqual(results, [busy]);
+
+    const blob = new Blob(["crop"], { type: "image/png" });
+    callbacks[0](blob);
+    export$.shamefullySendNext(null);
+    assert.deepEqual(results, [busy]);
+    await setImmediate();
+    assert.deepEqual(results, [busy, { ok: true, blob }, { ok: false, reason: "not-ready" }]);
+    callbacks[1](blob);
+});
+
 test("retries PNG export after a duplicate URL microtask without another ready event", async t => {
     const { image$, firstURL, ready, requestExport } = setupPixelExport(t);
     image$.shamefullySendNext(firstURL);
