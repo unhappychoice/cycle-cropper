@@ -117,12 +117,7 @@ export class DOMCropper extends RuntimeCropper {
         let previews: PreviewElement[];
         try {
             previews = resolvePreviews(this.element.ownerDocument, this.options.preview);
-            if (previews.some(preview => preview.contains(this.element))) {
-                throw new Error("A preview target cannot contain the cropper source element.");
-            }
-            if (previews.some(overlapsCropper)) {
-                throw new Error("A preview target cannot overlap another mounted cropper.");
-            }
+            validatePreviews(previews, this.element);
         } catch (error) {
             this.stop();
             reportCropperError(this.element, this.options, error);
@@ -275,6 +270,22 @@ export class DOMCropper extends RuntimeCropper {
         return pending;
     }
 }
+
+const validatePreviews = (previews: PreviewElement[], source: HTMLImageElement): void => {
+    if (previews.some(preview => preview.contains(source))) {
+        throw new Error("A preview target cannot contain the cropper source element.");
+    }
+    if (previews.some(overlapsCropper)) {
+        throw new Error("A preview target cannot overlap another mounted cropper.");
+    }
+    if (previews.length < 2) return;
+    const targets = new Set(previews);
+    previews.forEach(preview => {
+        for (let parent = preview.parentElement; parent; parent = parent.parentElement) {
+            if (targets.has(parent)) throw new Error("A preview target cannot contain another preview target.");
+        }
+    });
+};
 
 const releaseSizingImage = (instance: CropperRuntime, sizingImage: HTMLImageElement): void => {
     sizingImage.onload = null;
