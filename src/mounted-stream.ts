@@ -72,10 +72,10 @@ export function createMountedStream<T>(
         if (isCurrentMount(replay) && !isDisposed()) subscriber._n(replay.value);
     };
 
-    const derive = <U>(values$: Stream<MountedValue<U>>): Stream<U> =>
+    const derive = <U>(values$: Stream<MountedValue<U>>, disposed = isDisposed): Stream<U> =>
         stream instanceof MemoryStream
-            ? createMountedStream(values$, isDisposed, MemoryStream)
-            : createMountedStream(values$, isDisposed);
+            ? createMountedStream(values$, disposed, MemoryStream)
+            : createMountedStream(values$, disposed);
 
     stream.map = project => {
         const source = target();
@@ -98,16 +98,18 @@ export function createMountedStream<T>(
     stream.remember = () =>
         target()?.remember() ??
         (stream instanceof MemoryStream ? stream : createMountedStream(mounted$.remember(), isDisposed, MemoryStream));
+    // Values from different sources must retain their own disposal checks.
+    const valuesWithLifecycle = () =>
+        mounted$.map<MountedValue<T>>(mounted =>
+            mounted === undefined
+                ? undefined
+                : { value: mounted.value, isCurrent: () => !isDisposed() && isCurrentMount(mounted) }
+        );
     stream.startWith = value => {
         const source = target();
         if (source) return source.startWith(value);
         const initial = { value };
-        const started$ = mounted$
-            .map(mounted =>
-                mounted === undefined
-                    ? undefined
-                    : { value: mounted.value, isCurrent: () => !isDisposed() && isCurrentMount(mounted) }
-            )
+        const started$ = valuesWithLifecycle()
             // Keep the seed until the source delivers its first value.
             .fold<MountedValue<T>>(
                 (latest, mounted) => (latest === initial && !isCurrentMount(mounted) ? initial : mounted),
@@ -120,11 +122,14 @@ export function createMountedStream<T>(
     };
     stream[mountedValues] = () => {
         const source = target();
-        return source ? valuesOf(source) : mounted$;
+        return source ? valuesOf(source) : valuesWithLifecycle();
     };
     stream.replaceError = replace =>
         target()?.replaceError(replace) ??
-        derive(mounted$.replaceError(error => valuesOf(replace(error)).startWith(undefined)));
+        derive(
+            valuesWithLifecycle().replaceError(error => valuesOf(replace(error)).startWith(undefined)),
+            () => false
+        );
     stream.take = amount => target()?.take(amount) ?? derive(takeMounted(mounted$, amount));
     stream.drop = amount => target()?.drop(amount) ?? createMountedStream(dropMounted(mounted$, amount), isDisposed);
     stream.endWhen = other => target()?.endWhen(other) ?? derive(mounted$.endWhen(other));

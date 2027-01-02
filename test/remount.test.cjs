@@ -588,6 +588,38 @@ test("replays croppers through replaceError only while mounted", () => {
     assert.deepEqual(listen(mountedFallback$), []);
 });
 
+test("keeps mounted and ordinary replaceError fallbacks active after source disposal", () => {
+    const source = setup();
+    const fallback = setup();
+    const plain$ = Stream.create();
+    const failed$ = source.sinks.cropper$.map(() => {
+        throw new Error("Projection failed");
+    });
+    const recovered$ = failed$.replaceError(() => fallback.sinks.cropper$);
+    const mounted = [];
+    const ordinary = [];
+    recovered$.addListener({ next: cropper => mounted.push(cropper) });
+    failed$.replaceError(() => plain$).addListener({ next: value => ordinary.push(value) });
+
+    source.props$.shamefullySendNext({});
+    fallback.props$.shamefullySendNext({});
+    mountImage(source.sinks, {});
+    mountImage(fallback.sinks, {});
+    assert.deepEqual(mounted, [fallback.croppers[0]]);
+
+    source.sinks.dispose();
+    unmountImage(fallback.sinks);
+    mountImage(fallback.sinks, {});
+    assert.deepEqual(mounted, [fallback.croppers[0], fallback.croppers[1]]);
+
+    fallback.sinks.dispose();
+    const replayed = [];
+    recovered$.addListener({ next: cropper => replayed.push(cropper) });
+    assert.deepEqual(replayed, []);
+    plain$.shamefullySendNext("still active");
+    assert.deepEqual(ordinary, ["still active"]);
+});
+
 test("supports xstream operators on the mounted cropper stream", () => {
     const { props$, sinks, croppers } = setup();
     const stop$ = Stream.create();
