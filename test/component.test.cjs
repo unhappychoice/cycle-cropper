@@ -166,7 +166,7 @@ test("rebuilds only when the URL changes and tracks each cropper separately", as
     );
 });
 
-test("retries a URL emitted while the cropper was disabled", async t => {
+async function mountReadyImage(t) {
     const { cropper, element, image$ } = mount();
     const load = t.mock.method(cropper, "load", () => {});
     t.mock.method(cropper, "resize", () => {});
@@ -175,6 +175,11 @@ test("retries a URL emitted while the cropper was disabled", async t => {
 
     cropper.ready = true;
     cropper.cropper = { classList: { add() {}, remove() {} } };
+    return { cropper, element, image$, load };
+}
+
+test("retries a URL emitted while the cropper was disabled", async t => {
+    const { cropper, element, image$, load } = await mountReadyImage(t);
     cropper.disable();
     image$.shamefullySendNext("B");
     assert.equal(element.src, "A");
@@ -185,6 +190,27 @@ test("retries a URL emitted while the cropper was disabled", async t => {
     assert.equal(load.mock.callCount(), 1);
     t.mock.method(cropper, "uncreate", () => {});
     image$.shamefullySendNext("B");
+    image$.shamefullySendNext("B");
+    await Promise.resolve();
+    assert.equal(element.src, "B");
+    assert.deepEqual(
+        load.mock.calls.map(call => call.arguments),
+        [["A"], ["B"]]
+    );
+});
+
+test("discards a queued URL if the cropper is disabled when the replacement microtask runs", async t => {
+    const { cropper, element, image$, load } = await mountReadyImage(t);
+    t.mock.method(cropper, "uncreate", () => {});
+    image$.shamefullySendNext("B");
+    cropper.disable();
+    await Promise.resolve();
+
+    cropper.enable();
+    await Promise.resolve();
+    assert.equal(element.src, "A");
+    assert.equal(load.mock.callCount(), 1);
+
     image$.shamefullySendNext("B");
     await Promise.resolve();
     assert.equal(element.src, "B");
