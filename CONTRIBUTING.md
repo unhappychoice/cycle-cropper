@@ -24,6 +24,8 @@ VitePress configuration in `docs/.vitepress/config.mjs`. The rules
 in `.oxlintrc.json` apply locally and in CI, and lint warnings fail the check.
 Remove unused `oxlint-disable` and `eslint-disable` comments before submitting a change.
 Use strict equality operators (`===` and `!==`) in all linted files.
+Return a value on every path in callbacks for array methods such as `map`,
+`filter`, and `reduce`. Use `forEach` for side effects.
 Check optional values before arithmetic. For example, use `(box?.width ?? 0) * 2`
 when a missing width should count as zero.
 Oxlint rejects undefined variables in CommonJS files and the VitePress config.
