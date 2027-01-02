@@ -239,6 +239,8 @@ const withReplacementUrl = <T>(cropper: CropperRuntime, url: string, run: (resol
     }
 };
 
+const isValidScale = (factor: number): boolean => Number.isFinite(factor) && factor !== 0;
+
 class ImageCropper extends DOMCropper {
     // Cropper calls load() from its constructor.
     declare private originalLoad: HTMLImageElement | undefined;
@@ -247,6 +249,17 @@ class ImageCropper extends DOMCropper {
     override zoomTo(ratio: number, pivot?: { x: number; y: number }): this {
         // Cropper.js divides by the previous canvas dimensions when zooming around a pivot.
         return this.ready && ratio > 0 ? super.zoomTo(ratio, pivot) : this;
+    }
+
+    // Cropper.js also routes scaleX() and scaleY() through scale().
+    override scale(scaleX: number, scaleY = scaleX): this {
+        return isValidScale(scaleX) && isValidScale(scaleY) ? super.scale(scaleX, scaleY) : this;
+    }
+
+    override setData(data: Cropper.SetDataOptions): this {
+        if (data?.scaleX !== undefined && !isValidScale(data.scaleX)) return this;
+        if (data?.scaleY !== undefined && !isValidScale(data.scaleY)) return this;
+        return super.setData(data);
     }
 
     override disable(): this {
