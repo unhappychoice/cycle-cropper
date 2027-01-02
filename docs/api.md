@@ -90,10 +90,18 @@ When window blur ends a drag, `detail.originalEvent` is the original
 `FocusEvent`. Use `originalEvent instanceof FocusEvent` to narrow the type
 before reading focus-specific fields such as `relatedTarget`.
 
-On initial loads and full replacements via `image$` or `cropper.replace(url)`,
-`getCroppedCanvas()` can return `null` while the image loads. Check the return
-value before reading canvas properties, or wait for the `ready` callback in
-`props$` before requesting the canvas.
+`getCroppedCanvas()` can return `null` while the initial image or a full
+replacement loads. **A non-null canvas can still contain the previous image**
+before a queued full replacement starts. This happens if you read the canvas
+immediately after emitting on `image$` or calling `cropper.replace(url)` from
+a crop or zoom stream listener. Both updates wait for a microtask.
+
+For a full replacement, wait for the intended image's `ready` callback in
+`props$` before reading the canvas. For example, if you request image B from
+image A's first `crop$` event, A's `ready` can still fire before B starts
+loading. If `image$` emits the [current URL](#image-updates) for an already
+loaded image, use the existing crop after the microtask. The component skips
+the reload, so `ready` does not fire again.
 
 During an initial load or a full replacement, the component uses the latest
 `aspectRatio$` selection to render the image. With `autoCrop: true`, the first
@@ -109,8 +117,9 @@ During an in-place swap, `aspectRatio$` changes can still trigger `crop$` events
 before the new image appears. The last selected ratio remains in effect after
 the swap.
 
-If you only need a PNG, request it through `export$`. While the swap is pending,
-`exportResult$` reports `{ ok: false, reason: "not-ready" }` so you can retry.
+If you only need a PNG, request it through `export$`. While an update is queued,
+a full replacement is loading, or an in-place swap is pending, `exportResult$`
+reports `{ ok: false, reason: "not-ready" }` so you can retry.
 
 `getImageData()` can return an empty object before Cropper.js determines the
 image dimensions. `getContainerData()` and `getCanvasData()` return empty
