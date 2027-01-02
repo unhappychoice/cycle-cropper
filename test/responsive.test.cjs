@@ -99,6 +99,24 @@ async function exportedPNG(results) {
     return blob;
 }
 
+for (const [name, data] of [
+    ["rotation", { rotate: 180, x: 20, y: 30 }],
+    ["scaling", { scaleX: 2, scaleY: 2, x: 180, y: 130 }]
+]) {
+    test(`exports only the final selection when setData combines ${name} with a new rectangle`, async t => {
+        const { window, cropper, sinks, export$ } = mountCropper(t, { width: 320, height: 240 });
+        const source = createCanvas(320, 240);
+        trackExportCanvases(t, window, cropper.image, () => source);
+        const { crops, results } = exportFirstCrop(sinks, export$);
+        const selection = { ...data, width: 100, height: 80 };
+        const expected = { ...cropper.getData(), ...selection };
+
+        assert.equal(cropper.setData(selection), cropper);
+        assert.deepEqual(crops, [expected]);
+        await decodePixels(await exportedPNG(results), selection.width, selection.height);
+    });
+}
+
 test("exports the restored selection from the first crop after a proportional resize", async t => {
     const size = { width: 320, height: 240 };
     const { window, cropper, sinks, export$, resize } = mountCropper(t, size, { autoCropArea: 0.8 });
