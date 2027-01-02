@@ -164,9 +164,9 @@ export class DOMCropper extends RuntimeCropper {
             this.renderCanvas(false, true);
             if (!selection) return;
 
-            const ratio = resizeRatio(previous, this.containerData);
-            this.setCanvasData(scaleBox(selection.canvas, ratio));
-            this.setCropBoxData(scaleBox(selection.cropBox, ratio));
+            const transform = resizeTransform(previous, current, selection.cropBox);
+            this.setCanvasData(transform(selection.canvas));
+            this.setCropBoxData(transform(selection.cropBox));
         });
     }
 
@@ -327,18 +327,28 @@ const effectiveSize = (size: number, minimum: number | undefined, fallback: numb
     return Math.max(size, configured >= 0 ? configured : fallback);
 };
 
-const resizeRatio = (previous: Cropper.ContainerData, current: Cropper.ContainerData) => {
+const resizeTransform = (
+    previous: Cropper.ContainerData,
+    current: Cropper.ContainerData,
+    crop: Cropper.CropBoxData
+) => {
     const ratioX = current.width / previous.width;
     const ratioY = current.height / previous.height;
-    return Math.abs(ratioX - 1) > Math.abs(ratioY - 1) ? ratioX : ratioY;
-};
+    const ratio = Math.abs(ratioX - 1) > Math.abs(ratioY - 1) ? ratioX : ratioY;
+    const overflows =
+        (crop.left + crop.width) * ratio > current.width || (crop.top + crop.height) * ratio > current.height;
+    // Fit the previous container as a unit so Cropper.js cannot clamp the crop independently.
+    const scale = overflows ? Math.min(ratioX, ratioY) : ratio;
+    const offsetX = overflows ? (current.width - previous.width * scale) / 2 : 0;
+    const offsetY = overflows ? (current.height - previous.height * scale) / 2 : 0;
 
-const scaleBox = ({ left, top, width, height }: Cropper.CropBoxData, ratio: number): Cropper.CropBoxData => ({
-    left: left * ratio,
-    top: top * ratio,
-    width: width * ratio,
-    height: height * ratio
-});
+    return ({ left, top, width, height }: Cropper.CropBoxData): Cropper.CropBoxData => ({
+        left: left * scale + offsetX,
+        top: top * scale + offsetY,
+        width: width * scale,
+        height: height * scale
+    });
+};
 
 const buildUI = (document: Document, options: Cropper.Options) => {
     const create = (tag: "div" | "span", name: string) => {
