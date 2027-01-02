@@ -234,9 +234,29 @@ be the source image or one of its ancestors.
 A target also cannot be a mounted cropper root, an ancestor of that root, or
 one of its descendants. Roots include the source image, the generated
 `.cropper-container`, and the optional `.cropper-keyboard-control`. If a target
-overlaps another mounted cropper, initialization stops and the `error` callback
-receives `A preview target cannot overlap another mounted cropper.` in
-`event.detail.message`.
+overlaps another mounted cropper, initialization stops and the component sends
+a `CustomEvent` with an `Error` in `detail`. Its message is
+`A preview target cannot overlap another mounted cropper.`
+
+The same `error` callback can receive a native image error with no `detail` or
+a `CustomEvent` carrying the original image error event. Check both the event and its
+payload before reading a preview error message.
+
+```typescript
+import type { Props } from "cycle-cropper";
+
+export const props: Props = {
+    preview: "#avatar-preview",
+    error(event) {
+        if (event instanceof CustomEvent && event.detail instanceof Error) {
+            console.error(event.detail.message);
+        } else {
+            console.error("Cropper error", event);
+        }
+    }
+};
+```
+
 See [preview troubleshooting](troubleshooting.md#why-does-the-cropper-fail-to-appear-when-i-set-preview)
 for an example layout.
 
