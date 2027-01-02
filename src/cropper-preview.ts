@@ -67,8 +67,11 @@ export const attachPreviews = (
             owner.src = src;
             owner.referrerPolicy = referrerPolicy;
             attached.forEach(entry => {
-                if (entry.next) entry.needsRefresh = true;
-                else applyReferrerPolicy(entry);
+                if (!entry.next) applyReferrerPolicy(entry);
+                else if (!entry.needsRefresh) {
+                    entry.image.removeAttribute("src");
+                    entry.needsRefresh = true;
+                }
             });
         },
         release() {
