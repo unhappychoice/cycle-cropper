@@ -231,6 +231,18 @@ or a `NodeListOf<HTMLElement>`. For example, `preview: ".preview"` uses every
 element with the `preview` class in the source image's document. No target may
 be the source image or one of its ancestors.
 
+Each target must be a container that can display the generated image as a
+child. For example, place this container beside the app and set
+`preview: "#avatar-preview"` in `props$`:
+
+```html
+<div id="avatar-preview" style="width: 100px; height: 100px; overflow: hidden;"></div>
+```
+
+An `<img>` displays its own source and cannot show the generated child image.
+If any target is an `<img>`, initialization stops and the `error` callback
+receives a configuration error before any target is changed.
+
 A target also cannot be a mounted cropper root, an ancestor of that root, or
 one of its descendants. Roots include the source image, the generated
 `.cropper-container`, and the optional `.cropper-keyboard-control`. If a target

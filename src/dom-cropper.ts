@@ -123,6 +123,9 @@ export class DOMCropper extends RuntimeCropper {
             if (previews.some(overlapsCropper)) {
                 throw new Error("A preview target cannot overlap another mounted cropper.");
             }
+            if (previews.some(preview => preview.localName === "img")) {
+                throw new Error("A preview target cannot be an <img> element. Use a container such as a <div>.");
+            }
         } catch (error) {
             this.stop();
             reportCropperError(this.element, this.options, error);

@@ -138,6 +138,37 @@ test("reports a malformed preview selector and cleans up the failed build", t =>
     assert.equal(element.classList.contains("cropper-hidden"), false);
 });
 
+for (const target of ["selector", "element", "mixed list"]) {
+    test(`rejects an image preview supplied by ${target} before changing any target`, t => {
+        const ready = t.mock.fn();
+        const { document, sinks, currentCropper, error } = setup(t, undefined, { initialImage: "/initial.png", ready });
+        t.after(() => sinks.dispose());
+        const container = document.createElement("div");
+        const original = document.createTextNode("Original");
+        container.append(original);
+        const image = document.createElement("img");
+        image.id = "avatar-preview";
+        image.src = "placeholder.png";
+        document.body.append(container, image);
+        const cropper = currentCropper();
+        cropper.options.preview = { selector: "#avatar-preview", element: image, "mixed list": [container, image] }[
+            target
+        ];
+
+        finishLoading(cropper, 320, 240);
+
+        assert.equal(error.mock.callCount(), 1);
+        assert.match(error.mock.calls[0].arguments[0].detail.message, /preview target cannot be an <img>/);
+        assert.equal(ready.mock.callCount(), 0);
+        assert.equal(image.getAttribute("src"), "placeholder.png");
+        assert.equal(image.hasChildNodes(), false);
+        assert.equal(image.cropperPreview, undefined);
+        assert.equal(container.firstChild, original);
+        assert.equal(container.cropperPreview, undefined);
+        assert.equal(document.querySelector(".cropper-container"), null);
+    });
+}
+
 for (const target of ["selector", "element"]) {
     test(`rejects a preview ancestor supplied by ${target} before changing any target`, t => {
         const ready = t.mock.fn();
